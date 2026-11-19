@@ -441,10 +441,13 @@ codebases:
 				"Delivered styles are required",
 			);
 			for (const path of assetPaths) {
-				assert.ok(path && /^\/assets\/[\w.-]+-[-\w]+\.(js|css)$/.test(path));
+				assert.ok(path && /^\/assets\/[\w.-]+-[-\w]+\.(js|css|svg)$/.test(path));
 				const asset = await request(path);
 				assert.equal(asset.status, 200);
-				assert.match(asset.headers.get("content-type") ?? "", path.endsWith(".js") ? /javascript/ : /text\/css/);
+				assert.match(
+					asset.headers.get("content-type") ?? "",
+					path.endsWith(".js") ? /javascript/ : path.endsWith(".svg") ? /image\/svg\+xml/ : /text\/css/,
+				);
 				assert.ok((await asset.text()).length > 0);
 				const head = await request(path, { method: "HEAD" });
 				assert.equal(head.status, 200);

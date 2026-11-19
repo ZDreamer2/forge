@@ -68,6 +68,17 @@ export function useExpansion(
 
 	return {
 		expanded,
+		expandSubtree(path: string) {
+			const subtree = new Set<string>();
+			function visit(path: string) {
+				const entry = projection.nodes.get(path);
+				if (!entry?.visible || !projection.branches.has(path) || subtree.has(path)) return;
+				subtree.add(path);
+				for (const child of entry.children) visit(child);
+			}
+			visit(path);
+			setExpanded((current) => new Set([...current, ...subtree]));
+		},
 		toggle(path: string) {
 			setExpanded((current) => {
 				const next = new Set(current);

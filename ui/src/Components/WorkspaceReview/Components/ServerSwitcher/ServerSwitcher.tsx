@@ -117,28 +117,22 @@ export function ServerSwitcher({ workspaceIdentity }: { workspaceIdentity: React
 					</span>
 				</div>
 				{servers.slice(0, visibleCount).map((server, index) => (
-					<Tooltip
+					<a
 						key={server.id}
-						multiline
-						classNames={{ tooltip: styles.tooltip }}
-						label={`${availabilityText(server.availability)}. Hub observation at page load; reload the page to update.${server.availability.error ? ` ${server.availability.error}` : ""}`}
-						events={{ hover: true, focus: true, touch: false }}
+						className={styles.tile}
+						href={server.url}
+						data-current={current[index] || undefined}
+						aria-current={current[index] ? "page" : undefined}
+						aria-label={`${server.name} · ${availabilityText(server.availability)}`}
 					>
-						<a
-							className={styles.tile}
-							href={server.url}
-							data-current={current[index] || undefined}
-							aria-current={current[index] ? "page" : undefined}
-						>
-							<span
-								className={styles.dot}
-								data-status={server.availability.status}
-								data-stale={server.availability.stale}
-								aria-hidden="true"
-							/>
-							{server.name}
-						</a>
-					</Tooltip>
+						<span
+							className={styles.dot}
+							data-status={server.availability.status}
+							data-stale={server.availability.stale}
+							aria-hidden="true"
+						/>
+						{server.name}
+					</a>
 				))}
 				{overflow && (
 					<Menu opened={opened} onChange={setOpened} position="bottom-end" withinPortal>

@@ -132,7 +132,7 @@ export function ChangesNavigator({
 						selectedPath={selectedPath}
 						codebases={analysis.codebases}
 						onSelect={onSelect}
-						onToggle={expansion.toggle}
+						onToggle={(path, recursive) => (recursive ? expansion.expandSubtree(path) : expansion.toggle(path))}
 					/>
 				) : (
 					<div className={styles.unknown}>

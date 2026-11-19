@@ -159,7 +159,10 @@ it("copies full path prefixes by click and keyboard, and displays Workspace whil
 	expect(copy.mock.calls).toEqual([["src"], ["src/deep"], ["src/deep/file.ts"]]);
 	await user.keyboard("{Enter} ");
 	expect(copy).toHaveBeenCalledTimes(5);
-	expect(await screen.findByRole("tooltip")).toHaveTextContent("Drag to select text.");
+	const help = await screen.findByRole("tooltip");
+	expect(help).toHaveTextContent("src/deep/file.ts");
+	expect(help).toHaveTextContent("Click · Copy path");
+	expect(help).toHaveTextContent("Drag · Select text");
 	view.rerender(
 		<ForgeTheme env="test">
 			<PathHeader path="." onCopy={copy} />

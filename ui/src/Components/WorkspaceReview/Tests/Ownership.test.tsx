@@ -656,12 +656,12 @@ it("restores the sidebar preference across remounts without losing it to tempora
 	expect(window.localStorage.getItem("forge-sidebar-width")).toBe("490");
 	Object.defineProperty(window, "innerWidth", { configurable: true, value: 600 });
 	act(() => window.dispatchEvent(new Event("resize")));
-	expect(divider).toHaveAttribute("aria-valuenow", "360");
+	expect(divider).toHaveAttribute("aria-valuenow", "355");
 	expect(window.localStorage.getItem("forge-sidebar-width")).toBe("490");
 	rendered.unmount();
 	rendered = mount();
 	divider = screen.getByRole("separator", { name: "Resize changes sidebar" });
-	expect(divider).toHaveAttribute("aria-valuenow", "360");
+	expect(divider).toHaveAttribute("aria-valuenow", "355");
 	Object.defineProperty(window, "innerWidth", { configurable: true, value: 1200 });
 	act(() => window.dispatchEvent(new Event("resize")));
 	expect(divider).toHaveAttribute("aria-valuenow", "490");
@@ -669,12 +669,12 @@ it("restores the sidebar preference across remounts without losing it to tempora
 	for (const saved of ["", " ", "not-a-width", "Infinity", "0", "-20"]) {
 		window.localStorage.setItem("forge-sidebar-width", saved);
 		rendered = mount();
-		expect(screen.getByRole("separator")).toHaveAttribute("aria-valuenow", "390");
+		expect(screen.getByRole("separator")).toHaveAttribute("aria-valuenow", "480");
 		rendered.unmount();
 	}
 	for (const [saved, displayed] of [
 		["1", "240"],
-		["900", "600"],
+		["900", "835"],
 	] as const) {
 		window.localStorage.setItem("forge-sidebar-width", saved);
 		rendered = mount();
@@ -708,12 +708,12 @@ it("keeps resizing usable when storage access, reads or writes are blocked", asy
 			</QueryClientProvider>,
 		);
 		const divider = screen.getByRole("separator", { name: "Resize changes sidebar" });
-		expect(divider).toHaveAttribute("aria-valuenow", "390");
+		expect(divider).toHaveAttribute("aria-valuenow", "480");
 		divider.focus();
 		await user.keyboard("{ArrowRight}");
-		expect(divider).toHaveAttribute("aria-valuenow", "410");
+		expect(divider).toHaveAttribute("aria-valuenow", "500");
 		await user.keyboard("{ArrowLeft}{ArrowLeft}");
-		expect(divider).toHaveAttribute("aria-valuenow", "370");
+		expect(divider).toHaveAttribute("aria-valuenow", "460");
 		rendered.unmount();
 		vi.restoreAllMocks();
 	}

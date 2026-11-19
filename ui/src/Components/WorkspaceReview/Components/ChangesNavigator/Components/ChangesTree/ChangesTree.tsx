@@ -37,7 +37,7 @@ export function ChangesTree({
 	onInspect?: ((path: string) => void) | undefined;
 	expanded: ReadonlySet<string>;
 	selectedPath?: string | undefined;
-	onToggle: (path: string) => void;
+	onToggle: (path: string, recursive: boolean) => void;
 	onSelect: (path: string, copy: boolean) => void;
 	codebases?: Codebases | undefined;
 }) {
@@ -76,7 +76,7 @@ export function ChangesTree({
 							className={styles.disclosure}
 							aria-label={`${isExpanded ? "Collapse" : "Expand"} ${path}`}
 							aria-expanded={isExpanded}
-							onClick={() => onToggle(path)}
+							onClick={(event) => onToggle(path, event.ctrlKey)}
 						>
 							{isExpanded ? "▾" : "▸"}
 						</button>

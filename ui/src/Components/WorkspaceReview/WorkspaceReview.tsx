@@ -34,13 +34,13 @@ export function WorkspaceReview({ selectedPath, invalidSelection, onNavigate }: 
 	const [sidebarWidth, setSidebarWidth] = useState(() => {
 		try {
 			const saved = Number(window.localStorage.getItem("forge-sidebar-width"));
-			return Number.isFinite(saved) && saved > 0 ? saved : 390;
+			return Number.isFinite(saved) && saved > 0 ? saved : Math.max(480, window.innerWidth * 0.4);
 		} catch {
-			return 390;
+			return Math.max(480, window.innerWidth * 0.4);
 		}
 	});
 	const sidebarMin = Math.min(240, Math.floor(viewport * 0.55));
-	const sidebarMax = Math.max(sidebarMin, Math.min(600, viewport - Math.min(280, viewport * 0.4)));
+	const sidebarMax = Math.max(sidebarMin, viewport - 5 - Math.min(360, viewport * 0.4));
 	const width = Math.max(sidebarMin, Math.min(sidebarMax, sidebarWidth));
 	// memo-reason: canonical subtree and repository summaries traverse all entries;
 	// divider drags and clipboard acknowledgements must reuse the same derived facts.
@@ -137,8 +137,44 @@ export function WorkspaceReview({ selectedPath, invalidSelection, onNavigate }: 
 					}
 				/>
 				<Tooltip
-					label="Click a name to select or clear. Ctrl+Click selects and copies its path. Use Left/Right on the divider to resize."
+					label={
+						<ul className={styles.shortcuts}>
+							<li>
+								<kbd>Click name</kbd>
+								<span>Select or clear selection</span>
+							</li>
+							<li>
+								<kbd>Ctrl+Click name</kbd>
+								<span>Select and copy path</span>
+							</li>
+							<li>
+								<kbd>Ctrl+Click triangle</kbd>
+								<span>Expand folder and all matching descendants</span>
+							</li>
+							<li>
+								<kbd>Click path</kbd>
+								<span>Copy path prefix</span>
+							</li>
+							<li>
+								<kbd>Drag path</kbd>
+								<span>Select text</span>
+							</li>
+							<li>
+								<kbd>Enter / Space</kbd>
+								<span>Activate focused control</span>
+							</li>
+							<li>
+								<kbd>Left / Right</kbd>
+								<span>Resize focused divider</span>
+							</li>
+							<li>
+								<kbd>Escape</kbd>
+								<span>Dismiss help</span>
+							</li>
+						</ul>
+					}
 					events={{ hover: true, focus: true, touch: false }}
+					classNames={{ tooltip: styles.helpTooltip }}
 				>
 					<Button className={styles.help} variant="subtle" size="compact-xs" color="gray" aria-label="Keyboard help">
 						⌨︎

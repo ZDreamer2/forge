@@ -116,17 +116,43 @@ async function expectNoTooltip(page: Page, target: Locator, focusable = false) {
 	await target.hover();
 	// Cross Mantine's hover delay and transition before observing absence.
 	await page.waitForTimeout(400);
-	assert.equal(await page.getByRole("tooltip").count(), 0, "Names and change counters have no hover tooltip");
+	assert.equal(await page.getByRole("tooltip").count(), 0, "This control has no hover tooltip");
 	assert.equal(await target.getAttribute("aria-describedby"), null);
 	if (focusable) {
 		await page.keyboard.press("Tab");
 		await target.focus();
 		await page.waitForTimeout(400);
-		assert.equal(await page.getByRole("tooltip").count(), 0, "Tree names have no focus tooltip");
+		assert.equal(await page.getByRole("tooltip").count(), 0, "This control has no focus tooltip");
 		await target.blur();
 	} else {
 		assert.equal(await target.evaluate((element) => element.matches("button, [tabindex]")), false);
 	}
+	await page.mouse.move(1090, 1);
+}
+
+async function workingGeometry(page: Page) {
+	return Promise.all([
+		page.getByRole("complementary", { name: "Changes navigator", exact: true }).boundingBox(),
+		page.getByRole("separator", { name: "Resize changes sidebar", exact: true }).boundingBox(),
+		page.getByRole("region", { name: "Selection details", exact: true }).boundingBox(),
+	]);
+}
+
+async function expectPathHelp(page: Page, target: Locator) {
+	await expectPortal(page, target, async (tooltip) => {
+		assert.match(await tooltip.innerText(), /Click.*Copy path.*Drag.*Select text/s);
+	});
+	assert.equal(
+		await target.evaluate((element) => element.ownerDocument.defaultView.getComputedStyle(element).cursor),
+		"text",
+		"Path prefixes retain a text-selection cursor",
+	);
+	await target.hover();
+	assert.equal(
+		await target.evaluate((element) => element.ownerDocument.defaultView.getComputedStyle(element).textDecorationLine),
+		"none",
+		"Path hover is restrained rather than underlined",
+	);
 	await page.mouse.move(1090, 1);
 }
 
@@ -255,11 +281,10 @@ async function verifyInstalledSwitcher(browser: Browser, address: string, screen
 		const more = page.getByRole("button", { name: "More workspaces", exact: true });
 		await tiles.nth(names.length - 1).waitFor();
 		assert.deepEqual(await tiles.allTextContents(), names, "Wide strip preserves every registration in order");
-		await expectPortal(page, tiles.first(), async (tooltip) => {
-			assert.match(await tooltip.innerText(), /Reachable.*page load/s);
-			const bounds = await tooltip.boundingBox();
-			assert.ok(bounds && bounds.width <= 300, "Observation help stays bounded");
-		});
+		await expectNoTooltip(page, tiles.first(), true);
+		assert.match((await tiles.first().getAttribute("aria-label")) ?? "", /reachable/i);
+		assert.match((await tiles.nth(3).getAttribute("aria-label")) ?? "", /unavailable.*stale/i);
+		assert.match((await tiles.nth(4).getAttribute("aria-label")) ?? "", /unknown.*stale/i);
 		assert.equal(
 			await navigation.locator('a[aria-current="page"]:visible').count(),
 			2,
@@ -271,6 +296,7 @@ async function verifyInstalledSwitcher(browser: Browser, address: string, screen
 		const separator = page.getByRole("separator", { name: "Resize changes sidebar" });
 		await separator.focus();
 		const sidebarWidth = Number(await separator.getAttribute("aria-valuenow"));
+		assert.equal(sidebarWidth, 720, "Wide desktop defaults to 40% of the viewport");
 		await separator.press("ArrowRight");
 		assert.ok(Number(await separator.getAttribute("aria-valuenow")) > sidebarWidth);
 		assert.deepEqual(
@@ -476,6 +502,18 @@ export async function verifyInstalledUi({ address, workspace, workspaceName, sou
 		assert.equal((await page.goto(address))?.status(), 200);
 		await page.getByRole("heading", { name: workspaceName, exact: true }).waitFor();
 		await settled(page);
+		assert.equal(
+			Number(await page.getByRole("separator", { name: "Resize changes sidebar" }).getAttribute("aria-valuenow")),
+			480,
+			"Ordinary desktop default retains the 480px floor",
+		);
+		const favicon = await page.locator('link[rel="icon"]').getAttribute("href");
+		assert.ok(favicon);
+		assert.ok(favicon.startsWith("/assets/") && favicon.endsWith(".svg"));
+		const faviconResponse = await page.request.get(new URL(favicon, address).href);
+		assert.equal(faviconResponse.status(), 200, "Installed favicon resolves through bundled assets");
+		assert.match(faviconResponse.headers()["content-type"] ?? "", /image\/svg\+xml/);
+		assert.match(await faviconResponse.text(), /<svg/);
 		await page.getByRole("heading", { name: "Changes", exact: true }).waitFor();
 		await page.getByRole("complementary", { name: "Changes navigator" }).getByText("0 of 0", { exact: true }).waitFor();
 		assert.deepEqual(sourceState(workspace), before);
@@ -544,6 +582,25 @@ export async function verifyInstalledUi({ address, workspace, workspaceName, sou
 		await summary(page, ". visible subtree", visible.files, visible.removed, visible.added);
 		await page.getByRole("button", { name: "Expand .", exact: true }).click();
 		await page.getByRole("button", { name: "Expand app", exact: true }).waitFor();
+		const beforeDisclosureUrl = page.url();
+		await page
+			.locator("body")
+			.evaluate((element) =>
+				element.ownerDocument.defaultView.navigator.clipboard.writeText("disclosure must not copy"),
+			);
+		await page.getByRole("button", { name: "Expand app", exact: true }).click({ modifiers: ["Control"] });
+		await select(page, "app/Tests/low/only.test.ts").waitFor();
+		await page.getByRole("button", { name: "Collapse app/Tests", exact: true }).click();
+		assert.equal(await select(page, "app/Tests/low/only.test.ts").count(), 0);
+		await page.getByRole("button", { name: "Collapse app", exact: true }).click({ modifiers: ["Control"] });
+		await select(page, "app/Tests/low/only.test.ts").waitFor();
+		assert.equal(page.url(), beforeDisclosureUrl, "Recursive disclosure preserves selection and navigation");
+		assert.equal(
+			await page
+				.locator("body")
+				.evaluate((element) => element.ownerDocument.defaultView.navigator.clipboard.readText()),
+			"disclosure must not copy",
+		);
 		await page.getByRole("button", { name: "Expand all", exact: true }).click();
 		await select(page, "app/Tests/low/only.test.ts").waitFor();
 		await summary(page, "Shown changes", visible.files, visible.removed, visible.added);
@@ -798,6 +855,7 @@ export async function verifyInstalledUi({ address, workspace, workspaceName, sou
 		await guidance.getByRole("button", { name: "app", exact: true }).click();
 		await waitSelected(page, "app");
 		await page.screenshot({ path: join(screenshots, "folder-context.png") });
+		await expectPathHelp(page, page.getByRole("button", { name: "Copy app", exact: true }));
 		await page.getByRole("button", { name: "Copy app", exact: true }).click();
 		assert.equal(
 			await page
@@ -895,8 +953,14 @@ export async function verifyInstalledUi({ address, workspace, workspaceName, sou
 				},
 			}),
 		);
+		const beforeCopyFailure = await workingGeometry(page);
 		await select(page, unusual).click({ modifiers: ["Control"] });
 		await page.getByRole("status").filter({ hasText: "Could not copy path" }).waitFor();
+		assert.deepEqual(
+			await workingGeometry(page),
+			beforeCopyFailure,
+			"Clipboard failure leaves all working panes fixed",
+		);
 		await waitSelected(page, unusual);
 		await page
 			.locator("body")
@@ -1024,9 +1088,15 @@ export async function verifyInstalledUi({ address, workspace, workspaceName, sou
 		assert.ok(bounds);
 		await page.mouse.move(bounds.x + bounds.width / 2, bounds.y + 100);
 		await page.mouse.down();
-		await page.mouse.move(bounds.x + 50, bounds.y + 100);
+		await page.mouse.move(650, bounds.y + 100);
 		await page.mouse.up();
-		assert.ok(Number(await separator.getAttribute("aria-valuenow")) > initialWidth);
+		assert.equal(
+			Number(await separator.getAttribute("aria-valuenow")),
+			650,
+			"Pointer resize supports widths beyond 600px",
+		);
+		const viewerBounds = await page.getByRole("region", { name: "Selection details", exact: true }).boundingBox();
+		assert.ok(viewerBounds && viewerBounds.width >= 360, "Desktop resize preserves usable viewer space");
 		const header = await page.locator("header[data-workspace-header]").boundingBox();
 		assert.ok(header);
 		assert.equal(header.x, 0);
@@ -1084,7 +1154,7 @@ export async function verifyInstalledUi({ address, workspace, workspaceName, sou
 		await page.evaluate(() => sessionStorage.setItem("forge-test-block-storage", "yes"));
 		await page.reload();
 		await settled(page);
-		assert.equal(Number(await separator.getAttribute("aria-valuenow")), 390, "Blocked storage getter uses fallback");
+		assert.equal(Number(await separator.getAttribute("aria-valuenow")), 480, "Blocked storage getter uses fallback");
 		const blockedFolderToggle = page.getByRole("button", { name: "Show folder counters", exact: true });
 		assert.equal(await blockedFolderToggle.getAttribute("aria-pressed"), "false");
 		await blockedFolderToggle.click();
@@ -1099,7 +1169,7 @@ export async function verifyInstalledUi({ address, workspace, workspaceName, sou
 		await separator.press("ArrowRight");
 		assert.equal(
 			Number(await separator.getAttribute("aria-valuenow")),
-			410,
+			500,
 			"Keyboard resize survives blocked storage",
 		);
 		const blockedBounds = await separator.boundingBox();
@@ -1108,7 +1178,7 @@ export async function verifyInstalledUi({ address, workspace, workspaceName, sou
 		await page.mouse.down();
 		await page.mouse.move(blockedBounds.x + 40, blockedBounds.y + 100);
 		await page.mouse.up();
-		assert.ok(Number(await separator.getAttribute("aria-valuenow")) > 410, "Pointer resize survives blocked storage");
+		assert.ok(Number(await separator.getAttribute("aria-valuenow")) > 500, "Pointer resize survives blocked storage");
 		await page.evaluate(() => sessionStorage.removeItem("forge-test-block-storage"));
 		await page.reload();
 		await settled(page);
@@ -1135,7 +1205,7 @@ export async function verifyInstalledUi({ address, workspace, workspaceName, sou
 		await page.evaluate(() => Reflect.deleteProperty(localStorage, "setItem"));
 		await separator.press("ArrowLeft");
 		assert.equal(Number(await separator.getAttribute("aria-valuenow")), preferredWidth);
-		await expectPortal(page, page.getByRole("button", { name: `Copy ${unusual}`, exact: true }));
+		await expectPathHelp(page, page.getByRole("button", { name: `Copy ${unusual}`, exact: true }));
 
 		const folderToggle = page.getByRole("button", { name: "Show folder counters", exact: true });
 		const folderCount = row(page, "app").getByLabel(/^app visible subtree:/);
@@ -1240,7 +1310,27 @@ export async function verifyInstalledUi({ address, workspace, workspaceName, sou
 			"Shown totals retain ordinary count colors",
 		);
 
-		await expectPortal(page, page.getByRole("button", { name: "Keyboard help", exact: true }));
+		const keyboardHelp = page.getByRole("button", { name: "Keyboard help", exact: true });
+		await expectPortal(page, keyboardHelp, async (tooltip) => {
+			assert.ok((await tooltip.getByRole("listitem").count()) >= 6, "Gesture help is a readable list");
+			assert.match(
+				await tooltip.innerText(),
+				/Ctrl.*name.*Ctrl.*(?:triangle|disclosure).*Drag.*Enter.*Space.*(?:Left|←).*Escape/is,
+			);
+			const helpBounds = await tooltip.boundingBox();
+			assert.ok(helpBounds && helpBounds.width <= 500, "Shortcut help stays compact");
+		});
+		await keyboardHelp.hover();
+		await page.getByRole("tooltip").waitFor();
+		await page.keyboard.press("Escape");
+		await page.getByRole("tooltip").waitFor({ state: "hidden" });
+		await page.mouse.move(1090, 1);
+		await page.keyboard.press("Tab");
+		await keyboardHelp.focus();
+		await page.getByRole("tooltip").waitFor();
+		await keyboardHelp.press("Escape");
+		await page.getByRole("tooltip").waitFor({ state: "hidden" });
+		await keyboardHelp.blur();
 		await page.screenshot({ path: join(screenshots, "normal.png") });
 		await page.setViewportSize({ width: 360, height: 740 });
 		const width = await page
@@ -1260,19 +1350,55 @@ export async function verifyInstalledUi({ address, workspace, workspaceName, sou
 		await waitSelected(page, "app/tracked.txt");
 		await inspect(page, "app/tracked.txt", "warnings").click();
 		await signalDetails(page).getByText("Tracked source warning", { exact: true }).waitFor();
+		const beforeRefreshFailure = await workingGeometry(page);
 		renameSync(nested, suspended);
 		moved = true;
-		await refresh.click();
+		let releaseRefresh = () => {};
+		const heldRefresh = new Promise<void>((resolve) => {
+			releaseRefresh = resolve;
+		});
+		const analysisUrl = `${address}/api/changes/analysis`;
+		await page.route(analysisUrl, async (route) => {
+			await heldRefresh;
+			await route.continue();
+		});
+		try {
+			await refresh.click();
+			await page.getByRole("status").filter({ hasText: "Updating…" }).waitFor();
+			assert.deepEqual(
+				await workingGeometry(page),
+				beforeRefreshFailure,
+				"Loading feedback leaves all working panes fixed",
+			);
+		} finally {
+			releaseRefresh();
+		}
 		await page.getByRole("alert").filter({ hasText: "Change summary is stale." }).waitFor();
+		await page.unroute(analysisUrl);
+		assert.deepEqual(await workingGeometry(page), beforeRefreshFailure, "Stale failure leaves all working panes fixed");
+		await page.screenshot({ path: join(screenshots, "floating-stale-feedback.png") });
 		await summary(page, ". visible subtree", visible.files, visible.removed, visible.added);
 		await signalDetails(page).getByText("Tracked source warning", { exact: true }).waitFor();
 		assert.equal(new URL(page.url()).searchParams.get("path"), "app/tracked.txt");
 		renameSync(suspended, nested);
 		moved = false;
 		writeFileSync(tracked, original);
-		await page.getByRole("button", { name: "Retry changes", exact: true }).click();
+		const retryChanges = page.getByRole("button", { name: "Retry changes", exact: true });
+		await retryChanges.focus();
+		assert.equal(await retryChanges.evaluate((element) => element === element.ownerDocument.activeElement), true);
+		await retryChanges.press("Enter");
 		await page.getByText(/selection.*unavailable|selected.*disappeared/i).waitFor();
 		await waitSelected(page);
+		assert.deepEqual(
+			await workingGeometry(page),
+			beforeRefreshFailure,
+			"Navigation notices leave all working panes fixed",
+		);
+		assert.equal(
+			await page.getByRole("alert").filter({ hasText: "Change summary is stale." }).count(),
+			0,
+			"Retry recovers the stale summary",
+		);
 		assert.equal(await signalDetails(page).count(), 0, "Disappearing source removes obsolete signal details");
 		await select(page, "nested").click();
 		await inspect(page, "nested", "notices").click();

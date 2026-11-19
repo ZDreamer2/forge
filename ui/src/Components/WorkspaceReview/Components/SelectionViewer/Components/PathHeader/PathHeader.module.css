@@ -18,11 +18,11 @@
 	color: #34483b;
 }
 .segment {
-	cursor: copy;
+	cursor: text;
 	user-select: text;
 }
 .segment:hover {
-	text-decoration: underline;
+	background: #f1f5f2;
 }
 .segment:focus-visible {
 	outline: 1px solid #267553;

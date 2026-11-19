@@ -66,7 +66,9 @@ export function PathHeader({ path, onCopy }: { path: string; onCopy?: ((path: st
 								<>
 									<code>{prefix}</code>
 									<br />
-									Click or press Enter/Space to copy this workspace-relative path. Drag to select text.
+									<b>Click</b> · Copy path
+									<br />
+									<b>Drag</b> · Select text
 								</>
 							}
 							events={{ hover: true, focus: true, touch: true }}

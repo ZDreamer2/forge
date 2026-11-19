@@ -206,10 +206,13 @@ it("keeps retained destinations and each recorded stale status actionable throug
 	for (const entry of entries) {
 		const link = switcher().getByRole("link", { name: new RegExp(entry.name) });
 		expect(link).toHaveAttribute("href", entry.url);
+		expect(link).toHaveAccessibleName(new RegExp(`${entry.availability.status}.*stale observation`, "i"));
 		await user.hover(link);
-		expect(await screen.findByRole("tooltip")).toHaveTextContent(/stale/i);
-		expect(screen.getByRole("tooltip")).toHaveTextContent(new RegExp(entry.availability.status, "i"));
+		expect(screen.queryByRole("tooltip")).not.toBeInTheDocument();
 		await user.unhover(link);
+		await user.tab();
+		expect(link).toHaveFocus();
+		expect(screen.queryByRole("tooltip")).not.toBeInTheDocument();
 	}
 	await user.hover(header().getByText(/Hub list unavailable/i));
 	expect(await screen.findByRole("tooltip")).toHaveTextContent("<script>hub offline</script>");

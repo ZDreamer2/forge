@@ -13,7 +13,7 @@
 	min-width: 0;
 	display: grid;
 	grid-template-columns: var(--sidebar-width) 5px minmax(0, 1fr);
-	grid-template-rows: 58px auto minmax(0, 1fr);
+	grid-template-rows: 58px minmax(0, 1fr);
 	background: #fff;
 	color: #30343b;
 	font-size: 13px;
@@ -45,9 +45,21 @@
 }
 
 .feedback {
-	grid-column: 1 / -1;
+	position: fixed;
+	bottom: 18px;
+	left: 50%;
+	transform: translateX(-50%);
+	z-index: 35;
+	width: max-content;
+	max-width: calc(100vw - 36px);
+	max-height: min(40dvh, 300px);
+	overflow: auto;
+	overflow-wrap: anywhere;
 	font-size: 12px;
 	background: #fffbef;
+	border: 1px solid #eadbb7;
+	border-radius: 7px;
+	box-shadow: 0 5px 22px #16302016;
 }
 .feedback p,
 .feedback > div {
@@ -62,7 +74,7 @@
 	border: 0;
 	margin: 0;
 	grid-column: 2;
-	grid-row: 3;
+	grid-row: 2;
 	background: #e1e4e9;
 	cursor: col-resize;
 	touch-action: none;
@@ -75,7 +87,7 @@
 }
 .details {
 	grid-column: 3;
-	grid-row: 3;
+	grid-row: 2;
 	display: flex;
 	min-width: 0;
 	min-height: 0;
@@ -95,4 +107,38 @@
 .help {
 	flex-shrink: 0;
 	margin-left: auto;
+}
+
+.helpTooltip {
+	max-width: calc(100vw - 16px);
+	max-height: calc(100dvh - 74px);
+	overflow: auto;
+	background: #fff;
+	color: #45594b;
+	border: 1px solid #e3e8e4;
+	box-shadow: 0 5px 22px #16302016;
+	padding: 13px 16px;
+}
+.shortcuts {
+	list-style: none;
+	margin: 0;
+	padding: 0;
+	font:
+		12px / 1.6 system-ui,
+		sans-serif;
+}
+.shortcuts li {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 4px 18px;
+}
+.shortcuts li + li {
+	margin-top: 8px;
+}
+.shortcuts kbd {
+	font:
+		11px / 1.8 "JetBrains Mono",
+		Consolas,
+		monospace;
+	font-weight: 600;
 }

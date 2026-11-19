@@ -103,7 +103,18 @@ it.each([".", "src", "src/a.ts", "repos/empty", "missing", special, "123", "true
 );
 
 it("separates disclosure, toggling, silent Ctrl+Click copying and history", async () => {
-	serve();
+	const analysis = fixture([
+		"src/a.ts",
+		"src/b.ts",
+		"repos/empty/deep/child.ts",
+		"repos/empty/sibling.ts",
+		"repos/filtered/hidden.ts",
+		"unrelated/child.ts",
+	]);
+	const hidden = analysis.nodes["repos/filtered/hidden.ts"];
+	if (!hidden) throw new Error("Missing filtered fixture node");
+	hidden.effectiveEmphasis = { value: "hidden" };
+	serve(analysis);
 	const user = observe();
 	const copy = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue();
 	await screen.findByRole("button", { name: "Select src/a.ts" });
@@ -112,6 +123,35 @@ it("separates disclosure, toggling, silent Ctrl+Click copying and history", asyn
 	await user.click(screen.getByRole("button", { name: "Collapse src" }));
 	expect(selectedPath()).toBe("src/a.ts");
 	await user.click(screen.getByRole("button", { name: "Expand src" }));
+	await user.click(screen.getByRole("button", { name: "Collapse unrelated" }));
+	await user.click(screen.getByRole("button", { name: "Collapse repos/empty/deep" }));
+	await user.click(screen.getByRole("button", { name: "Collapse repos/empty" }));
+	await user.click(screen.getByRole("button", { name: "Collapse repos" }));
+	expect(
+		screen.getByRole("img", { name: "Shown changes: 2 changed files, 0 removed lines, 2 added lines" }),
+	).toBeInTheDocument();
+	const historyLength = window.history.length;
+	await user.keyboard("{Control>}");
+	await user.click(screen.getByRole("button", { name: "Expand repos" }));
+	await user.keyboard("{/Control}");
+	expect(screen.getByRole("button", { name: "Select repos/empty/deep/child.ts" })).toBeInTheDocument();
+	expect(screen.queryByRole("button", { name: "Select repos/filtered" })).not.toBeInTheDocument();
+	expect(screen.getByRole("button", { name: "Expand unrelated" })).toBeInTheDocument();
+	expect(screen.getByRole("button", { name: "Collapse src" })).toBeInTheDocument();
+	expect(
+		screen.getByRole("img", { name: "Shown changes: 4 changed files, 0 removed lines, 4 added lines" }),
+	).toBeInTheDocument();
+	await user.click(screen.getByRole("button", { name: "Collapse repos/empty/deep" }));
+	await user.keyboard("{Control>}");
+	await user.click(screen.getByRole("button", { name: "Collapse repos" }));
+	await user.keyboard("{/Control}");
+	expect(screen.getByRole("button", { name: "Select repos/empty/deep/child.ts" })).toBeInTheDocument();
+	expect(screen.getByRole("button", { name: "Select src/a.ts", pressed: true })).toBeInTheDocument();
+	expect(selectedPath()).toBe("src/a.ts");
+	expect(window.history.length).toBe(historyLength);
+	expect(copy).not.toHaveBeenCalled();
+	await user.click(screen.getByRole("button", { name: "None" }));
+	expect(screen.getByRole("button", { name: "Expand repos/filtered" })).toBeInTheDocument();
 	await user.keyboard("{Control>}");
 	await user.click(screen.getByRole("button", { name: "Select src/a.ts" }));
 	await user.keyboard("{/Control}");
