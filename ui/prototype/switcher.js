@@ -24,7 +24,6 @@
 		button.type = "button";
 		button.className = `server-destination${inMenu ? " server-menu-item" : ""}`;
 		button.dataset.server = server.id;
-		button.title = `${server.name} · ${statusLabel(server)} (example)`;
 		button.setAttribute(
 			"aria-label",
 			`${server.name}, ${statusLabel(server)}${server.id === current ? ", current workspace" : ""}`,

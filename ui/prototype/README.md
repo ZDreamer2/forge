@@ -17,15 +17,16 @@ Both modes use bundled assets and fictional workspace data; the page does not in
 - Select files or folders; click the selected name again to clear selection. Ctrl+Click selects and copies its workspace-relative path.
 - Low/None-only matching branches start collapsed; branches containing Medium/High changes start expanded. Filter changes preserve established expansion choices.
 - Use the right-aligned Folder counters toggle in the second row of filter actions to show ordinary folder totals, hidden by default with their space reserved to keep signal columns aligned. File and repository counters stay visible. The preference survives reloads through LocalStorage; the toggle still works if storage is unavailable.
-- Use disclosure arrows or the collapse/expand icons beside Changes. Shown counts line changes in matching files exposed by expansion, not the scroll viewport; hover or focus its label for an explanation. Folder counters always include all matching descendants.
+- Use disclosure arrows or the collapse/expand icons beside Changes. Ctrl+Click a disclosure to expand its entire matching subtree without selecting or copying. Shown counts line changes in matching files exposed by expansion, not the scroll viewport; hover or focus its label for an explanation. Folder counters always include all matching descendants.
 - Hover or focus a bordered `c` beside a folder name to see its codebase and guide directory. Repository roots use the colored folder icon without a separate badge.
 - Select a folder for Context and the Type-by-Importance matrix. Context separates the repository from explicit guide composition, including workspace parents; hover or focus guide names for their directories. Root links select their folders. All totals come first in the matrix; a filtered file count appears inline beside its title. Hover or focus the title for cell-value help.
-- Click a header path segment to copy the workspace-relative path through it, or focus it and press Enter/Space. Drag to select text normally; long paths scroll horizontally.
-- Resize the sidebar by dragging the divider or focusing it and using Left/Right. Its width is restored from LocalStorage on subsequent visits.
+- Path segments use a text cursor, quiet hover tint and short Click / Drag help. Click a header path segment to copy the workspace-relative path through it, or focus it and press Enter/Space. Drag to select text normally; long paths scroll horizontally.
+- Resize the initially wider sidebar by dragging the divider or focusing it and using Left/Right. It can exceed 600px when the window leaves room for the viewer; its width is restored from LocalStorage on subsequent visits.
+- Markdown files show signed current-minus-baseline character change directly after the filename: `WorkspaceReviewGuide.md +842`. Zero deltas, including the unchanged rename `tender-search.md`, have no marker. Enable None to see the added design notes. The 100-file scenario includes negative deltas and an unavailable `—` example. No other file types, folders, repositories or Shown summaries show character counts. Character fixtures are authored independently from line counts and excerpts; no byte/line conversion is performed.
 - Switch unified/split views; TenderList includes long text and an unbroken URL to demonstrate wrapping. Tree names and change counters have no tooltips; hover or focus signal icons for structured messages.
 - Click a signal icon to open details below the main header. BiCo includes a warning on filtered-out plans; Reveal file enables the needed categories and expands its ancestors. Forge includes a direct repository notice and a located file notice.
 - Use browser Back/Forward to revisit selections. The keyboard icon lists shortcuts.
-- Open the information button for the Example menu: normal, 100-file, failed-refresh, and empty-workspace scenarios. Retry restores the normal example.
+- Open the information button for the Example menu: normal, 100-file, failed-refresh, and empty-workspace scenarios. Retry restores the normal example. Failure messages and workspace-navigation previews float without shifting either pane. The browser tab uses the Forge emblem favicon.
 
 ## Importance examples
 
@@ -46,6 +47,7 @@ Core/Domain folders containing High files remain expanded while their Low-only b
 ## Files and assets
 
 - `index.html`: application shell.
+- `favicon.svg`: existing application Forge emblem, reused for the browser tab.
 - `styles.css`: appearance and pane layout.
 - `fixtures.js`: example changes and analysis signals across two repositories.
 - `app.js`: HTML rendering and review interaction state.
@@ -56,7 +58,7 @@ Core/Domain folders containing High files remain expanded while their Low-only b
 
 ## Prototype limits
 
-Types, importance, guide composition, tree construction, and analysis signals are authored fixtures; the page does not implement the production server contract. Counts and excerpts are authored separately.
+Types, importance, guide composition, tree construction, and analysis signals are authored fixtures; the page does not implement the production server contract. Line counts, character deltas and excerpts are authored separately. Unavailable fixtures exercise presentation, not a finalized server policy for character units, content limits or decoding.
 
 Diff rendering has no syntax highlighting, aligned split rows, patch parsing, or real context loading. Refresh, failure, and empty states are demonstrations, not API integration. Production retains the accepted API/data owner and uses Pierre.
 

@@ -59,6 +59,13 @@
 		const count = totals(entries);
 		return `<span class="line-counts" aria-label="${count.removed} removed lines, ${count.added} added lines"><span class="removed">${count.removed ? `−${count.removed}` : ""}</span><span class="added">${count.added ? `+${count.added}` : ""}</span></span>`;
 	}
+	function characterMarker(file) {
+		if (!/\.md$/i.test(file.path) || file.characters === 0) return "";
+		const delta = file.characters;
+		const value =
+			delta == null ? "—" : `${delta > 0 ? "+" : delta < 0 ? "−" : ""}${Math.abs(delta).toLocaleString("en-US")}`;
+		return `<span class="character-marker" aria-label="${delta == null ? "Character change unavailable" : `Net character change: ${delta}`}">${value}</span>`;
+	}
 	const within = (path, scope) => !scope || scope === "." || path === scope || path.startsWith(`${scope}/`);
 	const directSignals = (entry, folder = false) =>
 		(entry.signals || []).map((signal) => ({ ...signal, path: entry.path, repo: entry.repo, folder }));
@@ -234,7 +241,7 @@
 				node.files
 					.map(
 						(file) =>
-							`<div class="tree-row change-${file.kind} importance-${file.importance} ${selected === file.path ? "active" : ""}" style="--depth:${depth + 1}"><span class="disclosure-spacer"></span>${icon(file)}<button class="node-label" data-file="${escapeHtml(file.path)}" aria-pressed="${selected === file.path}">${escapeHtml(file.path.split("/").pop())}</button>${signalBadges(directSignals(file), file.path)}${counters([file])}</div>`,
+							`<div class="tree-row change-${file.kind} importance-${file.importance} ${selected === file.path ? "active" : ""}" style="--depth:${depth + 1}"><span class="disclosure-spacer"></span>${icon(file)}<span class="file-name-group"><button class="node-label" data-file="${escapeHtml(file.path)}" aria-pressed="${selected === file.path}">${escapeHtml(file.path.split("/").pop())}</button>${characterMarker(file)}</span>${signalBadges(directSignals(file), file.path)}${counters([file])}</div>`,
 					)
 					.join("")
 			);
@@ -243,7 +250,7 @@
 			? branch(prepare(root))
 			: '<div class="empty"><strong>No matching changes</strong>Adjust the type or importance filters.</div>';
 		$("visible-summary").innerHTML =
-			`<span class="shown-label" tabindex="0" data-tooltip="Line changes in matching files exposed by expanded folders. Files inside collapsed folders are excluded. Scrolling does not affect this total.">Shown</span>${counters(shown)}`;
+			`<span class="shown-label" tabindex="0" data-tooltip="Line changes in matching files exposed by expanded folders. Collapsed descendants are excluded; scrolling does not affect totals.">Shown</span>${counters(shown)}`;
 		const selectedFile = all.find((file) => file.path === selected);
 		if (selected && !visible.some((file) => file.path === selected) && !folders.has(selected)) {
 			$("tree").insertAdjacentHTML(
@@ -285,7 +292,7 @@
 			.map((part, index) => {
 				const prefix = path === "." ? "." : parts.slice(0, index + 1).join("/");
 				const label = index === parts.length - 1 ? `<strong>${escapeHtml(part)}</strong>` : escapeHtml(part);
-				return `<span class="path-copy" role="button" tabindex="0" data-copy-prefix="${escapeHtml(prefix)}" aria-label="Copy ${escapeHtml(prefix)}" data-tooltip="${escapeHtml(`<code>${escapeHtml(prefix)}</code><br>Click to copy this workspace-relative path. Drag to select text.`)}">${label}</span>${index < parts.length - 1 || folder ? "/" : ""}`;
+				return `<span class="path-copy" role="button" tabindex="0" data-copy-prefix="${escapeHtml(prefix)}" aria-label="Copy ${escapeHtml(prefix)}" data-tooltip="${escapeHtml(`<code>${escapeHtml(prefix)}</code><br><b>Click</b> · Copy path<br><b>Drag</b> · Select text`)}">${label}</span>${index < parts.length - 1 || folder ? "/" : ""}`;
 			})
 			.join("")}</h2>`;
 	}
@@ -463,7 +470,12 @@
 		const toggle = event.target.closest("[data-toggle]");
 		if (toggle) {
 			const key = toggle.dataset.toggle;
-			if (closed.has(key)) closed.delete(key);
+			if (event.ctrlKey) {
+				const scope = folders.get(key).path;
+				for (const [childKey, node] of folders) {
+					if (within(node.path, scope)) closed.delete(childKey);
+				}
+			} else if (closed.has(key)) closed.delete(key);
 			else closed.add(key);
 			renderTree();
 		}
@@ -587,7 +599,9 @@
 	});
 	const resize = $("resize");
 	function setWidth(width) {
-		const bounded = Math.max(240, Math.min(600, width));
+		const maximum = Math.max(240, innerWidth - 365);
+		const bounded = Math.round(Math.max(240, Math.min(maximum, width)));
+		resize.setAttribute("aria-valuemax", maximum);
 		document.body.style.setProperty("--sidebar-width", `${bounded}px`);
 		resize.setAttribute("aria-valuenow", bounded);
 		try {
@@ -596,12 +610,15 @@
 			// Resizing remains usable when browser storage is unavailable.
 		}
 	}
+	let preferredWidth;
 	try {
 		const saved = localStorage.getItem("forge-prototype-sidebar-width");
-		if (saved !== null && Number.isFinite(Number(saved))) setWidth(Number(saved));
+		if (saved !== null && Number.isFinite(Number(saved))) preferredWidth = Number(saved);
 	} catch {
 		// Keep the default width when browser storage is unavailable.
 	}
+	setWidth(preferredWidth ?? Math.max(480, innerWidth * 0.4));
+	addEventListener("resize", () => setWidth($("sidebar").offsetWidth));
 	resize.addEventListener("pointerdown", (event) => {
 		resize.setPointerCapture(event.pointerId);
 		document.body.classList.add("dragging");

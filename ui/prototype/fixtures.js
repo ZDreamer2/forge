@@ -290,7 +290,7 @@ window.forgeFixtures.push({
 	signals: [
 		{
 			severity: "warning",
-			message: "Markdown file is larger than 20 KiB (24 KiB). Consider splitting it into focused documents.",
+			message: "Markdown file exceeds 20 KiB (24,576 bytes). Consider splitting it into focused documents.",
 			handler: "builtin:large-markdown",
 		},
 	],
@@ -478,6 +478,16 @@ window.forgeFixtures.push(
 	},
 );
 
+// Authored current-minus-baseline character deltas, independent of excerpt/line counts.
+const markdownDeltas = {
+	"docs/tender-search.md": 0,
+	"plans/forge-viewer/DesignNotes.md": 1280,
+	"docs/architecture/WorkspaceReviewGuide.md": 842,
+};
+window.forgeFixtures.forEach((file) => {
+	if (/\.md$/i.test(file.path)) file.characters = markdownDeltas[file.path];
+});
+
 // A bounded 100-file design example, not a suggested review batch size.
 window.forgeLargeFixtures = [...window.forgeFixtures];
 const exampleModules = ["Tender", "Search", "Notifications", "Accounts", "Reports", "Subscriptions"];
@@ -503,6 +513,9 @@ for (let index = 0; window.forgeLargeFixtures.length < 100; index++) {
 		...(kind === "R" ? { from: `${folder}/Previous${filename}` } : {}),
 		added: kind === "D" || type === "assets" ? 0 : 4 + (index % 27),
 		removed: kind === "A" || type === "assets" ? 0 : 1 + (index % 13),
+		...(type === "doc"
+			? { characters: index === 9 ? null : kind === "D" ? -(120 + index) : kind === "A" ? 240 + index : -42 }
+			: {}),
 		...(type === "assets"
 			? { message: "Binary image file." }
 			: {

@@ -13,7 +13,7 @@
 	--line: #e3e8e4;
 	--green: #267553;
 	--tree-font: "JetBrains Mono", Consolas, ui-monospace, monospace;
-	--sidebar-width: 430px;
+	--sidebar-width: 40vw;
 }
 * {
 	box-sizing: border-box;
@@ -276,6 +276,14 @@ h2 {
 	color: #7a847d;
 }
 .switch-preview {
+	position: fixed;
+	bottom: 18px;
+	right: 18px;
+	max-width: min(520px, calc(100vw - 36px));
+	z-index: 35;
+	border: 1px solid var(--line);
+	border-radius: 7px;
+	box-shadow: 0 5px 22px #16302016;
 	display: flex;
 	align-items: center;
 	justify-content: space-between;
@@ -354,7 +362,7 @@ select {
 aside {
 	width: var(--sidebar-width);
 	min-width: 240px;
-	max-width: 600px;
+	max-width: max(240px, calc(100vw - 365px));
 	display: flex;
 	flex-direction: column;
 	background: #fafbf9;
@@ -604,14 +612,16 @@ body:not(.show-folder-counters) .folder-row:not(.repository-row) > .line-counts 
 	background: #e6eee5;
 	color: #315e42;
 }
-.folder-name-group {
+.folder-name-group,
+.file-name-group {
 	display: flex;
 	align-items: center;
 	gap: 4px;
 	flex: 1;
 	min-width: 0;
 }
-.folder-name-group > .node-label {
+.folder-name-group > .node-label,
+.file-name-group > .node-label {
 	flex: 0 1 auto;
 }
 .codebase-boundary {
@@ -953,8 +963,20 @@ body:not(.show-folder-counters) .folder-row:not(.repository-row) > .line-counts 
 	font-weight: 550;
 	margin-bottom: 9px;
 }
+#notice {
+	position: fixed;
+	bottom: 18px;
+	left: 50%;
+	transform: translateX(-50%);
+	width: max-content;
+	max-width: calc(100vw - 36px);
+	z-index: 35;
+}
 .notice {
-	padding: 10px 28px;
+	border: 1px solid #eadbb7;
+	border-radius: 7px;
+	box-shadow: 0 5px 22px #16302016;
+	padding: 10px 18px;
 	background: #fff6df;
 	color: #8c6a23;
 	font-size: 11px;
@@ -1021,9 +1043,6 @@ body:not(.show-folder-counters) .folder-row:not(.repository-row) > .line-counts 
 	padding-right: 0;
 }
 @media (max-width: 1000px) {
-	:root {
-		--sidebar-width: 370px;
-	}
 	.line-counts {
 		font-size: 10px;
 	}
@@ -1098,11 +1117,11 @@ body:not(.show-folder-counters) .folder-row:not(.repository-row) > .line-counts 
 	scrollbar-width: thin;
 }
 .path-copy {
-	cursor: copy;
+	cursor: text;
 	user-select: text;
 }
 .path-copy:hover {
-	text-decoration: underline;
+	background: #f1f5f2;
 }
 .path-copy:focus-visible {
 	outline: 1px solid #879286;
@@ -1167,6 +1186,20 @@ body:not(.show-folder-counters) .folder-row:not(.repository-row) > .line-counts 
 	pointer-events: none;
 }
 
+.character-marker {
+	color: #7c8791;
+	font: 10px / 1.6 var(--tree-font);
+	white-space: nowrap;
+	flex-shrink: 0;
+}
+.shortcut-list {
+	margin: 7px 0 0;
+	padding-left: 18px;
+	max-width: 360px;
+}
+.shortcut-list li + li {
+	margin-top: 8px;
+}
 .breakdown-tooltip .shortcut-table {
 	width: auto;
 	max-width: 330px;

@@ -4,6 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>Forge · Workspace review prototype</title>
+  <link rel="icon" type="image/svg+xml" href="favicon.svg">
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
@@ -14,7 +15,7 @@
       <details id="server-overflow" class="server-overflow" hidden><summary>More <span aria-hidden="true">▾</span></summary><div class="server-menu"><div class="server-menu-heading">Workspaces</div><div id="server-list"></div><p>Availability observed by the hub, not agent readiness.</p></div></details>
     </nav>
     <div class="workspace-actions">
-      <button type="button" class="icon-button shortcut-help" aria-label="Keyboard shortcuts" data-tooltip="&lt;table class=&quot;shortcut-table&quot;&gt;&lt;caption&gt;Shortcuts&lt;/caption&gt;&lt;tbody&gt;&lt;tr&gt;&lt;th scope=&quot;row&quot;&gt;&lt;kbd&gt;Ctrl&lt;/kbd&gt; + click&lt;/th&gt;&lt;td&gt;Select and copy a tree item’s path&lt;/td&gt;&lt;/tr&gt;&lt;tr&gt;&lt;th scope=&quot;row&quot;&gt;&lt;kbd&gt;←&lt;/kbd&gt; / &lt;kbd&gt;→&lt;/kbd&gt;&lt;/th&gt;&lt;td&gt;Resize sidebar when divider is focused&lt;/td&gt;&lt;/tr&gt;&lt;tr&gt;&lt;th scope=&quot;row&quot;&gt;&lt;kbd&gt;Esc&lt;/kbd&gt;&lt;/th&gt;&lt;td&gt;Dismiss tooltip&lt;/td&gt;&lt;/tr&gt;&lt;/tbody&gt;&lt;/table&gt;"><svg viewBox="0 0 20 20" aria-hidden="true"><rect x="2" y="4" width="16" height="12" rx="2"/><path d="M5 7h1m3 0h1m3 0h1M5 10h1m3 0h1m3 0h1M6 13h8"/></svg></button>
+      <button type="button" class="icon-button shortcut-help" aria-label="Keyboard shortcuts" data-tooltip="&lt;b&gt;Review shortcuts&lt;/b&gt;&lt;ul class=&quot;shortcut-list&quot;&gt;&lt;li&gt;&lt;b&gt;Ctrl + click a name&lt;/b&gt; — select and copy its path&lt;/li&gt;&lt;li&gt;&lt;b&gt;Ctrl + click a triangle&lt;/b&gt; — expand every descendant&lt;/li&gt;&lt;li&gt;&lt;b&gt;Click a path segment&lt;/b&gt; — copy its prefix; drag to select text&lt;/li&gt;&lt;li&gt;&lt;b&gt;Enter / Space on a path segment&lt;/b&gt; — copy its prefix&lt;/li&gt;&lt;li&gt;&lt;b&gt;← / → on the divider&lt;/b&gt; — resize sidebar&lt;/li&gt;&lt;li&gt;&lt;b&gt;Esc&lt;/b&gt; — dismiss help&lt;/li&gt;&lt;/ul&gt;"><svg viewBox="0 0 20 20" aria-hidden="true"><rect x="2" y="4" width="16" height="12" rx="2"/><path d="M5 7h1m3 0h1m3 0h1M5 10h1m3 0h1m3 0h1M6 13h8"/></svg></button>
       <details class="prototype-info"><summary title="Prototype information and examples" aria-label="Prototype information and examples">i</summary><div class="prototype-panel"><strong>Design prototype</strong><p>Fictional workspace data. This page does not read your checkout.</p><label class="scenario-label">Example <select id="scenario"><option value="normal">Workspace changes</option><option value="large">100-file workspace</option><option value="failed">Refresh failed</option><option value="empty">No changes</option></select></label><p>Counts and excerpts are authored separately. Diff rendering and context expansion are illustrative; production will use Pierre.</p></div></details>
     </div>
   </header>
@@ -34,7 +35,7 @@
         <nav id="tree" aria-label="Changed files"></nav>
       </div>
     </aside>
-    <hr id="resize" tabindex="0" aria-label="Resize changes sidebar" aria-orientation="vertical" aria-valuemin="240" aria-valuemax="600" aria-valuenow="430">
+    <hr id="resize" tabindex="0" aria-label="Resize changes sidebar" aria-orientation="vertical" aria-valuemin="240" aria-valuemax="1200" aria-valuenow="640">
     <section class="viewer" aria-label="Selected file"><div id="file-header"></div><div id="file-signals"></div><div id="diff"></div></section>
   </main>
   <div id="copy-status" class="copy-status" role="status" hidden></div>
