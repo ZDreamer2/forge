@@ -451,6 +451,8 @@ codebases:
 				assert.equal(await head.text(), "");
 			}
 			assert.equal((await request("/assets/missing-123.js")).status, 404);
+			for (const path of ["/prototype", "/prototype/", "/prototype/index.html", "/prototype/app.js"])
+				assert.equal((await request(path)).status, 404, "source prototype is not shipped in the package");
 			const head = await request("/", { method: "HEAD" });
 			assert.equal(head.status, 200);
 			assert.equal(await head.text(), "");

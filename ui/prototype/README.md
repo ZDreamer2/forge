@@ -1,6 +1,11 @@
 # Forge interface design sandbox
 
-Open `index.html` in a browser. No installation, build, live Forge server, or network access is needed. Classic scripts and bundled assets support direct local-file opening. All workspace data is fictional; this page does not inspect your checkout.
+Open the sandbox in either mode:
+
+- HTTP: [run Forge from this checkout](../../README.md#run-the-source-server) and open `/prototype/` on its printed address. Reload to see source edits without rebuilding. Published packages omit the preview.
+- Local file: open `index.html` directly; no installation, build or server is needed.
+
+Both modes use bundled assets and fictional workspace data; the page does not inspect your checkout.
 
 [UiSpec](UiSpec.md) explains the intended experience, behavior, and rationale. [DesignDecisions](DesignDecisions.md) retains concrete presentation and asset notes.
 
@@ -55,4 +60,4 @@ Types, importance, guide composition, tree construction, and analysis signals ar
 
 Diff rendering has no syntax highlighting, aligned split rows, patch parsing, or real context loading. Refresh, failure, and empty states are demonstrations, not API integration. Production retains the accepted API/data owner and uses Pierre.
 
-For browser automation that blocks local-file navigation, serve this directory over loopback HTTP. Prototype visual and fixture-interaction checks are not production application acceptance.
+Use the HTTP preview for browser automation that blocks local-file navigation. Prototype visual and fixture-interaction checks are not production application acceptance.

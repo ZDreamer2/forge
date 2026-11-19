@@ -36,6 +36,73 @@ test("built UI files have exact paths, content types, HEAD and known-resource me
 	}
 });
 
+test("prototype serves fresh source assets with isolated scope, MIME types and method handling", async (t) => {
+	const directory = await mkdtemp(join(tmpdir(), "forge-prototype-"));
+	t.after(() => rm(directory, { recursive: true, force: true }));
+	const prototypeDirectory = join(directory, "prototype");
+	await mkdir(join(prototypeDirectory, "fonts"), { recursive: true });
+	await mkdir(join(prototypeDirectory, "icons"));
+	const app = new Hono().route("/", createUiAssetRoutes({ directory, prototypeDirectory }));
+	for (const [file, contentType] of [
+		["index.html", "text/html"],
+		["app.js", "text/javascript"],
+		["styles.css", "text/css"],
+		["icons/folder.svg", "image/svg+xml"],
+		["fonts/Mono.woff2", "font/woff2"],
+		["favicon.ico", "image/x-icon"],
+		["image.png", "image/png"],
+	] as const) {
+		await writeFile(join(prototypeDirectory, file), file);
+		const path = `/prototype/${file}`;
+		const response = await app.request(path);
+		assert.equal(response.status, 200, path);
+		assert.ok(response.headers.get("content-type")?.startsWith(contentType));
+		assert.equal(response.headers.get("cache-control"), "no-store");
+		assert.equal(await response.text(), file);
+		const head = await app.request(path, { method: "HEAD" });
+		assert.equal(head.status, 200);
+		assert.equal(await head.text(), "");
+		const post = await app.request(path, { method: "POST" });
+		assert.equal(post.status, 405);
+		assert.equal(post.headers.get("allow"), "GET, HEAD");
+	}
+	assert.equal(await (await app.request("/prototype/")).text(), "index.html");
+	const redirect = await app.request("/prototype");
+	assert.equal(redirect.status, 308);
+	assert.equal(redirect.headers.get("location"), "/prototype/");
+	await writeFile(join(prototypeDirectory, "index.html"), "edited prototype");
+	assert.equal(await (await app.request("/prototype/")).text(), "edited prototype");
+	await writeFile(join(directory, "secret.js"), "secret");
+	await writeFile(join(prototypeDirectory, "private.json"), "secret");
+	await symlink(join(directory, "secret.js"), join(prototypeDirectory, "escaped.js"));
+	await symlink(directory, join(prototypeDirectory, "outside"));
+	for (const path of [
+		"/prototype/missing.js",
+		"/prototype/private.json",
+		"/prototype/README.md",
+		"/prototype/icons/",
+		"/prototype/escaped.js",
+		"/prototype/outside/secret.js",
+		"/prototype/%2e%2e%2fsecret.js",
+		"/prototype/%2fsecret.js",
+		"/prototype/%5csecret.js",
+		"/prototype/.hidden.js",
+		"/prototype/file..js",
+		"/prototype/%ZZ.js",
+	]) {
+		for (const method of ["GET", "HEAD", "POST"]) {
+			const response = await app.request(path, { method });
+			assert.equal(response.status, 404, `${method} ${path}`);
+			assert.doesNotMatch(await response.text(), /secret|edited prototype/);
+		}
+	}
+	for (const prototypeDirectory of [undefined, join(directory, "missing")]) {
+		const unavailable = new Hono().route("/", createUiAssetRoutes({ directory, prototypeDirectory }));
+		assert.equal((await unavailable.request("/prototype/")).status, 404);
+		assert.equal((await unavailable.request("/prototype")).status, 404);
+	}
+});
+
 test("asset scope rejects missing files, directories, encoded paths and symlink escape without HTML fallback", async (t) => {
 	const directory = await mkdtemp(join(tmpdir(), "forge-ui-containment-"));
 	t.after(() => rm(directory, { recursive: true, force: true }));

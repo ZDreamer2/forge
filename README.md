@@ -141,8 +141,16 @@ See [UI architecture](ui/docs/architecture.md#selected-file-observations) for
 selection, refresh and recovery behavior, the
 [API file contract](server/docs/protocol/changes.md#read-file-diff) for patches and limits,
 and the [viewer design specification](ui/prototype/UiSpec.md) for interaction and
-presentation design. The prototype demonstrates intended behavior with fictional
-data; it does not establish production implementation or performance.
+presentation design.
+
+### Live design prototype
+
+For the fictional [design sandbox](ui/prototype/README.md), open `/prototype/` on
+the printed address. The checkout's compiled server reads its own `ui/prototype/`
+source files with caching disabled: prototype edits need only a browser reload.
+The preview is independent of the selected workspace, exposes no workspace files,
+and does not establish production behavior or performance. Published packages omit
+the prototype and return 404 for this route.
 
 ## Local configuration and reload
 
@@ -174,8 +182,7 @@ bytes (URL checked before and after normalization). Editing files does not activ
 hosting. On an active host, accepted registration reloads change background probes.
 Every server consumes its explicitly selected `serverHubUrl` independently of
 hosting. A host with no URL selected learns no list; to consume itself, set its own
-base URL in `config.yaml`. Selection does not change the hosted list. UI switching
-remains deferred.
+base URL in `config.yaml`. Selection does not change the hosted list.
 
 After editing a file, use the server's printed address:
 

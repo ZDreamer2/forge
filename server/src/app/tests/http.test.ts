@@ -16,8 +16,12 @@ test("HTTP page and API operations have consistent routing failures", async (t) 
 		'<div id="root"></div><script type="module" src="/assets/index-abcd.js"></script>',
 	);
 	await writeFile(join(uiDirectory, "assets/index-abcd.js"), "export {};\n");
+	const prototypeDirectory = join(uiDirectory, "prototype");
+	await mkdir(prototypeDirectory);
+	await writeFile(join(prototypeDirectory, "index.html"), "prototype fixture");
 	let collections = 0;
 	const app = createHttpApp({
+		prototypeDirectory,
 		inspectSelectedHub: () => ({
 			source: { status: "unconfigured", url: null },
 			servers: null,
@@ -83,6 +87,8 @@ test("HTTP page and API operations have consistent routing failures", async (t) 
 	for (const path of [
 		"/",
 		"/assets/index-abcd.js",
+		"/prototype/",
+		"/prototype/index.html",
 		"/api/workspace",
 		"/api/changes",
 		"/api/changes/analysis",
@@ -99,6 +105,11 @@ test("HTTP page and API operations have consistent routing failures", async (t) 
 			assert.equal(unsupported.headers.get("access-control-allow-origin"), null);
 		}
 	}
+	const prototype = await app.request("/prototype/", { headers });
+	assert.equal(prototype.status, 200);
+	assert.equal(await prototype.text(), "prototype fixture");
+	await writeFile(join(prototypeDirectory, "index.html"), "edited prototype");
+	assert.equal(await (await app.request("/prototype/", { headers })).text(), "edited prototype");
 	const page = await app.request("/", { headers });
 	assert.equal(page.status, 200);
 	assert.match(await page.text(), /<div id="root"><\/div><script type="module"/);
@@ -185,6 +196,10 @@ test("access rejection precedes all paths and unexpected failures reveal no diag
 		"/",
 		"/assets/index-abcd.js",
 		"/assets/missing.js",
+		"/prototype",
+		"/prototype/",
+		"/prototype/app.js",
+		"/prototype/missing.js",
 		"/explode",
 		"/api/workspace",
 		"/api/changes",

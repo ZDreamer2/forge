@@ -17,6 +17,7 @@ type Deps = import("../components/http-api/index.ts").WorkspaceRouteDeps &
 		port: number;
 		serverHub?: import("../components/http-api/index.ts").ServerHubRouteDeps;
 		uiDirectory?: string;
+		prototypeDirectory?: string;
 		reportError?: (error: Error) => void;
 	};
 
@@ -39,6 +40,10 @@ export function createHttpApp({
 	serverHub,
 	reportError,
 	uiDirectory = fileURLToPath(new URL("../../../ui/", import.meta.url)),
+	// Compiled checkout runs serve the live source prototype, not a build-time copy.
+	prototypeDirectory = fileURLToPath(
+		new URL(import.meta.url.endsWith(".ts") ? "../../../ui/prototype/" : "../../../../ui/prototype/", import.meta.url),
+	),
 }: Deps) {
 	const app = new Hono();
 	app.onError((error, context) => {
@@ -50,7 +55,7 @@ export function createHttpApp({
 		);
 	});
 	app.use("*", createRequestGuard({ port }));
-	app.route("/", createUiAssetRoutes({ directory: uiDirectory }));
+	app.route("/", createUiAssetRoutes({ directory: uiDirectory, prototypeDirectory }));
 	app.route("/api", createConfigurationRoutes({ reloadConfiguration }));
 	app.route("/api", createSelectedHubRoutes({ inspectSelectedHub }));
 	if (serverHub) app.route("/api", createServerHubRoutes(serverHub));
