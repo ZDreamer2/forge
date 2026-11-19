@@ -101,6 +101,7 @@ export function workspaceAnalysis(
 					...(node.renameContentChanged === undefined ? {} : { renameContentChanged: node.renameContentChanged }),
 					...(node.base === undefined ? {} : { base: side(node.base) }),
 					...(node.current === undefined ? {} : { current: side(node.current) }),
+					...(node.characterDelta === undefined ? {} : { characterDelta: node.characterDelta }),
 					...(node.statistics === undefined ? {} : { statistics: { ...node.statistics } }),
 					...(node.emphasis === undefined
 						? {}

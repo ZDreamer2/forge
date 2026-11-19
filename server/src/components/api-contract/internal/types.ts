@@ -50,6 +50,7 @@ export type AnalysisWireNode = {
 	base?: AnalysisSide;
 	current?: AnalysisSide;
 	statistics?: { added: number; removed: number; binary: boolean };
+	characterDelta?: number | null;
 	emphasis?: AnalysisSetting;
 	signals: AnalysisSignal[];
 	effectiveEmphasis: { value: AnalysisEmphasis; reason?: string; handler?: string; origin?: string };

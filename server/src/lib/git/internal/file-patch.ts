@@ -17,7 +17,7 @@ export interface FilePatchInput {
 	readonly oldMode: string;
 	readonly newMode: string;
 	readonly comparison: FileComparison;
-	readonly context?: 3 | "all";
+	readonly context?: 0 | 3 | "all";
 	readonly headerOldPath?: string;
 	readonly headerNewPath?: string;
 }
@@ -32,9 +32,19 @@ function quote(path: string): string {
 function header(input: FilePatchInput, patch: Buffer): Buffer {
 	const boundary = patch.indexOf("\n@@ ");
 	const hunk = boundary < 0 ? -1 : boundary + 1;
-	const metadata = patch.subarray(0, hunk < 0 ? patch.length : hunk).toString();
+	const metadata = patch.subarray(0, hunk < 0 ? patch.length : hunk).toString("latin1");
 	if (patch.length && (metadata.match(/^diff --git /gm) ?? []).length !== 1)
 		throw new Error("Unexpected per-file patch frame");
+	// Remapping must not turn a truncated payload header into evidence of equality.
+	if (
+		patch.length &&
+		hunk < 0 &&
+		!/^diff --git .+\n(?:(?:new file mode [0-7]{6}|deleted file mode [0-7]{6})\n|old mode [0-7]{6}\nnew mode [0-7]{6}\n)?(?:index [0-9a-f]+\.\.[0-9a-f]+(?: [0-7]{6})?\n)?$/.test(
+			metadata,
+		)
+	) {
+		throw new Error("Incomplete per-file patch frame");
+	}
 	const oldPath = input.headerOldPath ?? input.oldPath,
 		newPath = input.headerNewPath ?? input.newPath,
 		old = quote(`a/${oldPath}`),
@@ -65,7 +75,7 @@ export async function createFilePatch(
 	const flags = [
 		"--patch",
 		"--text",
-		`--unified=${input.context === "all" ? 2147483647 : 3}`,
+		`--unified=${input.context === "all" ? 2147483647 : (input.context ?? 3)}`,
 		"--inter-hunk-context=0",
 		"--no-color",
 		"--src-prefix=a/",

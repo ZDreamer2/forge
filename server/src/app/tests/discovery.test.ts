@@ -227,3 +227,86 @@ for (const operation of ["file", "analysis", "changes"] as const) {
 		assert.equal((await service.request(path)).status, 500, "shutdown stops request admission");
 	});
 }
+
+test("analysis alone acquires character patches and supplemental failures leave light and selected reads usable", async (t) => {
+	let patches = 0;
+	let fail = false;
+	const service = await fixture(t, (git) => async (root, args, options) => {
+		if (args.includes("--unified=0")) {
+			patches++;
+			if (fail) throw new Error("supplemental filter failed");
+		}
+		return git(root, args, options);
+	});
+	await writeFile(join(service.root, "characters.MD"), "😀é\n");
+	await writeFile(join(service.root, "binary.md"), Buffer.from([0, 1, 2]));
+	await writeFile(join(service.root, "invalid.md"), Buffer.from([255, 10]));
+	const light = await service.request("");
+	assert.equal(light.status, 200);
+	const selected = await service.request("/file?path=selected.txt");
+	assert.equal(selected.status, 200);
+	assert.equal("characterDelta" in ((await selected.json()) as WorkspaceFileDiff), false);
+	assert.equal(patches, 0);
+	const response = await service.request("/analysis");
+	assert.equal(response.status, 200);
+	const analysis = (await response.json()) as WorkspaceAnalysis;
+	assert.equal(analysis.nodes["characters.MD"]?.characterDelta, 4);
+	assert.equal(analysis.nodes["binary.md"]?.characterDelta, null);
+	assert.equal(analysis.nodes["invalid.md"]?.characterDelta, null);
+	assert.equal("characterDelta" in (analysis.nodes["selected.txt"] ?? {}), false);
+	assert.equal("characterDelta" in (analysis.nodes["."] ?? {}), false);
+	assert.ok(patches > 0);
+	fail = true;
+	const failed = await service.request("/analysis");
+	assert.equal(failed.status, 500);
+	assert.deepEqual(await failed.json(), { error: { code: "internal_error", message: "Internal server error" } });
+	const previous = patches;
+	const listing = await service.request("");
+	assert.equal(listing.status, 200);
+	for (const entry of ((await listing.json()) as { changes: object[] }).changes)
+		assert.equal("characterDelta" in entry, false);
+	assert.equal((await service.request("/file?path=selected.txt")).status, 200);
+	assert.equal(patches, previous);
+});
+
+test("aborted analysis retains ownership until supplemental character acquisition drains", async (t) => {
+	const started = Promise.withResolvers<void>();
+	const aborted = Promise.withResolvers<void>();
+	const reaped = Promise.withResolvers<void>();
+	t.after(() => reaped.resolve());
+	let patchSignal: AbortSignal | undefined;
+	const service = await fixture(t, (git) => async (root, args, options) => {
+		if (args.includes("--unified=0")) {
+			patchSignal = options?.signal;
+			patchSignal?.addEventListener("abort", () => aborted.resolve(), { once: true });
+			started.resolve();
+			await reaped.promise;
+			patchSignal?.throwIfAborted();
+		}
+		return git(root, args, options);
+	});
+	await writeFile(join(service.root, "blocked.md"), "blocked\n");
+	const client = new AbortController();
+	let settled = false;
+	const pending = service.request("/analysis", client.signal).then((response) => {
+		settled = true;
+		return response;
+	});
+	await started.promise;
+	assert.equal((await service.request("")).status, 200);
+	assert.equal((await service.request("/file?path=selected.txt")).status, 200);
+	client.abort(new Error("disconnected"));
+	await aborted.promise;
+	assert.equal(patchSignal?.aborted, true);
+	let closed = false;
+	const closing = service.close().then(() => {
+		closed = true;
+	});
+	await new Promise((resolve) => setImmediate(resolve));
+	assert.equal(settled, false);
+	assert.equal(closed, false);
+	reaped.resolve();
+	assert.equal((await pending).status, 500);
+	await closing;
+	assert.equal(closed, true);
+});

@@ -82,6 +82,16 @@
 		sans-serif;
 	color: #78877c;
 }
+.characterMarker {
+	flex-shrink: 0;
+	color: #7c8791;
+	font:
+		10px / 1.6 "JetBrains Mono",
+		Consolas,
+		ui-monospace,
+		monospace;
+	white-space: nowrap;
+}
 .disclosure {
 	position: absolute;
 	left: calc(var(--depth) * var(--tree-indent));

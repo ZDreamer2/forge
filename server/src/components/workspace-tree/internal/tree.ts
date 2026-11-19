@@ -90,8 +90,16 @@ export class WorkspaceTree {
 		) {
 			throw new TypeError("Line statistics must be nonnegative safe integers");
 		}
+		if (
+			entry.characterDelta !== undefined &&
+			entry.characterDelta !== null &&
+			!Number.isSafeInteger(entry.characterDelta)
+		) {
+			throw new TypeError("Character delta must be a signed safe integer or null");
+		}
 		const node: StoredEntryNode = {
 			path: entry.path,
+			...(entry.characterDelta === undefined ? {} : { characterDelta: entry.characterDelta }),
 			repo: entry.repo,
 			...(entry.kind === undefined ? {} : { kind: entry.kind }),
 			...(entry.from === undefined ? {} : { from: entry.from }),

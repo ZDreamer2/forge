@@ -718,3 +718,94 @@ it("keeps resizing usable when storage access, reads or writes are blocked", asy
 		vi.restoreAllMocks();
 	}
 });
+
+it("shows source character facts beside canonical Markdown files while retaining selection and line summaries", async () => {
+	const paths = [
+		"positive.md",
+		"negative.MD",
+		"unavailable.md",
+		"zero.md",
+		"unknown.md",
+		"renamed-in.md",
+		"renamed-out.txt",
+		"link.md",
+		"transition.md",
+	];
+	const entries = paths.map((path) =>
+		node(path, {
+			kind: "modified",
+			repo: ".",
+			statistics: { added: 2, removed: 1, binary: false },
+		}),
+	);
+	const facts = analysis([node(".", { children: paths, characterDelta: 999 }), ...entries]);
+	Object.assign(facts.nodes["positive.md"] ?? {}, { characterDelta: 12 });
+	Object.assign(facts.nodes["negative.MD"] ?? {}, { characterDelta: -8 });
+	Object.assign(facts.nodes["unavailable.md"] ?? {}, { characterDelta: null });
+	Object.assign(facts.nodes["zero.md"] ?? {}, { characterDelta: 0 });
+	Object.assign(facts.nodes["renamed-in.md"] ?? {}, { kind: "renamed", from: "old.txt", characterDelta: 3 });
+	Object.assign(facts.nodes["renamed-out.txt"] ?? {}, { kind: "renamed", from: "old.md", characterDelta: 99 });
+	Object.assign(facts.nodes["link.md"] ?? {}, {
+		characterDelta: -4,
+		current: { path: "link.md", kind: "symlink", repository: "." },
+	});
+	Object.assign(facts.nodes["transition.md"] ?? {}, {
+		characterDelta: 100,
+		base: { path: "transition.md", kind: "file", repository: "." },
+		current: { path: "transition.md", kind: "directory", repository: "." },
+	});
+	const filters = initialFilters();
+	const onSelect = vi.fn();
+	render(
+		<QueryClientProvider client={client}>
+			<ForgeTheme env="test">
+				<ChangesNavigator
+					onRefresh={() => {}}
+					updating={false}
+					review={analyzeChanges(facts, identity, filters)}
+					analysis={facts}
+					identity={identity}
+					filters={filters}
+					onFiltersChange={() => {}}
+					selectedPath="positive.md"
+					onSelect={onSelect}
+				/>
+				<SelectionViewer onRefresh={() => {}} review={analyzeChanges(facts, identity, filters)} selectedPath="." />
+			</ForgeTheme>
+		</QueryClientProvider>,
+	);
+	const navigation = screen.getByRole("navigation", { name: "Changed files" });
+	for (const [path, marker] of [
+		["positive.md", "+12"],
+		["negative.MD", "−8"],
+		["unavailable.md", "—"],
+		["renamed-in.md", "+3"],
+		["link.md", "−4"],
+	]) {
+		const button = within(navigation).getByRole("button", { name: `Select ${path}` });
+		expect(button.nextElementSibling).toHaveTextContent(marker ?? "");
+		expect(button.nextElementSibling).toHaveAttribute("aria-hidden", "true");
+		expect(button).toHaveAccessibleDescription(
+			marker === "—" ? "Net character change unavailable" : `Net character change: ${marker}`,
+		);
+	}
+	for (const path of [".", "zero.md", "unknown.md", "renamed-out.txt", "transition.md"]) {
+		const button = within(navigation).getByRole("button", { name: `Select ${path}` });
+		expect(button).not.toHaveAttribute("aria-description");
+		expect(button.nextElementSibling).toBeNull();
+	}
+	expect(within(navigation).queryByText("+999")).not.toBeInTheDocument();
+	expect(
+		screen.getByRole("img", { name: "Shown changes: 9 changed files, 9 removed lines, 18 added lines" }),
+	).toBeInTheDocument();
+	const details = screen.getByRole("region", { name: "Selection details" });
+	expect(within(details).getByRole("table", { name: "Matching changes by type and importance" })).toBeInTheDocument();
+	expect(details).not.toHaveTextContent("Net character change");
+	const user = userEvent.setup();
+	await user.click(within(navigation).getByRole("button", { name: "Select positive.md", pressed: true }));
+	expect(onSelect).toHaveBeenLastCalledWith("positive.md", false);
+	await user.keyboard("{Control>}");
+	await user.click(within(navigation).getByRole("button", { name: "Select positive.md" }));
+	await user.keyboard("{/Control}");
+	expect(onSelect).toHaveBeenLastCalledWith("positive.md", true);
+});

@@ -14,12 +14,13 @@ import {
 	type TreeNode,
 	type WorkspaceTree,
 } from "../../../../workspace-tree/index.ts";
+import { createCharacterDelta } from "./character-delta.ts";
 import { compare } from "./comparison.ts";
 import { line } from "./comparison-records.ts";
 import { createCurrentFileSize } from "./current-file-size.ts";
-import type { Descriptor } from "./file-diff.ts";
 import { createFileDiff } from "./file-diff.ts";
 import { materializeChange } from "./pair-statistics.ts";
+import type { Descriptor } from "./types.ts";
 
 export interface WorkingChangesDiscovery {
 	readonly kind: "working-changes-discovery";
@@ -46,6 +47,7 @@ export function createWorkingChanges(deps: Deps) {
 	const discoveries = new WeakMap<WorkingChangesDiscovery, WorkspaceTree>();
 
 	const fileDiff = createFileDiff({ ...deps, root, repositories, descriptors });
+	const characterDelta = createCharacterDelta({ ...deps, root, repositories });
 	const currentByteSize = createCurrentFileSize({ ...deps, root, repositories, collectedTrees });
 	async function discover(signal?: AbortSignal): Promise<WorkingChangesDiscovery> {
 		if ((await realpath(root)) !== root) throw new Error("Workspace location changed");
@@ -147,12 +149,18 @@ export function createWorkingChanges(deps: Deps) {
 		return discovery;
 	}
 
-	async function materialize(discovery: WorkingChangesDiscovery, signal?: AbortSignal): Promise<WorkspaceTree> {
+	async function materialize(
+		discovery: WorkingChangesDiscovery,
+		signal?: AbortSignal,
+		options?: { readonly characterDeltas?: boolean },
+	): Promise<WorkspaceTree> {
 		const authority = discoveries.get(discovery);
 		if (!authority) throw new Error("Unknown source discovery");
 		const pending = descriptors.get(authority);
 		if (!pending) throw new Error("Unknown source discovery");
+		const canonicalNodes = authority.nodes;
 		const completed = new Map<string, Descriptor>();
+		const characterDeltas = new Map<string, number | null>();
 		const batches = repositories.map((repository) =>
 			[...pending].filter(([, item]) => item.repository.path === repository.path),
 		);
@@ -168,6 +176,16 @@ export function createWorkingChanges(deps: Deps) {
 					try {
 						const change = await materializeChange(deps.git, descriptor.repository.gitRoot, descriptor.change, signal);
 						completed.set(path, { ...descriptor, change });
+						const node = canonicalNodes.get(path);
+						if (
+							options?.characterDeltas &&
+							node &&
+							/\.md$/i.test(node.path) &&
+							node.base?.kind !== "directory" &&
+							node.current?.kind !== "directory"
+						) {
+							characterDeltas.set(path, await characterDelta({ ...descriptor, change }, node, signal));
+						}
 					} catch (cause) {
 						const error = new Error(`Change collection failed for repository ${descriptor.repository.path}`, { cause });
 						firstFailure ??= error;
@@ -194,6 +212,7 @@ export function createWorkingChanges(deps: Deps) {
 				base: entry.base,
 				current: entry.current,
 				statistics: descriptor.change.statistics,
+				...(characterDeltas.has(entry.path) ? { characterDelta: characterDeltas.get(entry.path) } : {}),
 			});
 		}
 		descriptors.set(tree, completed);
@@ -204,8 +223,8 @@ export function createWorkingChanges(deps: Deps) {
 		currentByteSize,
 		discover,
 		materialize,
-		async collect(signal?: AbortSignal): Promise<WorkspaceTree> {
-			return materialize(await discover(signal), signal);
+		async collect(signal?: AbortSignal, options?: { readonly characterDeltas?: boolean }): Promise<WorkspaceTree> {
+			return materialize(await discover(signal), signal, options);
 		},
 		async fileDiff(
 			observation: WorkingChangesDiscovery | WorkspaceTree,

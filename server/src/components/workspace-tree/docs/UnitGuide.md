@@ -20,6 +20,8 @@ A tree records its two sides, such as HEAD and the working copy or two commits. 
 
 Owners (repository and codebase) are resolved here per side from registered roots by the closest-root rule; clients never resolve membership. A rename across codebases belongs to both sides' codebases.
 
+Insertion accepts an optional source-owned `characterDelta` (signed safe integer or `null`). Analysis exposes it readonly and preserves zero, `null` and absence as distinct states. Line totals ignore it.
+
 ### Metadata
 
 The metadata set is fixed: classification (`code`, `tests`, `docs`, `config`, `assets`), emphasis (`emphasized`, `normal`, `deemphasized`, `hidden`, with reasons), signals (severity, message, source) and totals. Handlers express themselves through this set. A new kind is a deliberate change across this unit, `api-contract` and its consumers. Explicit metadata records which handler produced it.

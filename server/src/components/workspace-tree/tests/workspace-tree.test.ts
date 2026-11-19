@@ -187,3 +187,26 @@ test("rejects duplicate or malformed insertions while preserving literal POSIX n
 		/previous path/,
 	);
 });
+
+test("character facts preserve signed safe integers, zero and unavailable without line aggregation", () => {
+	const value = tree();
+	for (const [index, characterDelta] of [-12, 0, 25, null].entries()) {
+		const entry = value.insert({
+			repo: ".",
+			path: `docs/${index}.md`,
+			current: { kind: "file" },
+			characterDelta,
+			statistics: { added: 1, removed: 2, binary: false },
+		});
+		assert.equal(entry.characterDelta, characterDelta);
+		assert.equal(value.nodes.get(entry.path)?.characterDelta, characterDelta);
+	}
+	assert.equal("characterDelta" in (value.nodes.get("docs") ?? {}), false);
+	assert.deepEqual(value.totals(), { added: 4, removed: 8 });
+	for (const characterDelta of [NaN, Infinity, 1.5, Number.MAX_SAFE_INTEGER + 1, Number.MIN_SAFE_INTEGER - 1]) {
+		assert.throws(
+			() => value.insert({ repo: ".", path: "invalid.md", current: { kind: "file" }, characterDelta }),
+			/signed safe integer/,
+		);
+	}
+});

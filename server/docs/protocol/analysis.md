@@ -6,9 +6,8 @@ owner definitions and observation/effects. The endpoint path is relative to `/ap
 
 ## Analyze workspace changes
 
-`GET /changes/analysis` acquires complete statistics, then returns
-`{root: ".", nodes, codebases, handlers, guidance}`. Every node, including hidden
-ones, has an entry in the path-indexed `nodes` table:
+`GET /changes/analysis` returns `{root: ".", nodes, codebases, handlers, guidance}`.
+Every node, including hidden ones, has an entry in the path-indexed `nodes` table:
 
 | Fields | Shape/meaning |
 | --- | --- |
@@ -16,6 +15,7 @@ ones, has an entry in the path-indexed `nodes` table:
 | `repo?`, `kind?`, `from?` | Change identity as defined by [change listing](overview.md#list-workspace-changes); directory ancestors need no own change. |
 | `renameContentChanged?` | Rename content identity differs, based on source-observed blobs rather than similarity/line counts. |
 | `statistics?` | Own `{added, removed, binary}` counts. |
+| `characterDelta?` | [Markdown character delta](#markdown-character-delta): signed safe integer (including known zero), `null` if unavailable, or omitted if ineligible. |
 | `base?`, `current?` | Present-side `{path, kind, repository?, codebase?, repositoryRoot?, codebaseRoot?}`; kind is `directory`, `file` or `symlink`. |
 | `emphasis?` | Direct `{value, handler, reason?}` annotation. |
 | `classification` | Node-local `{value, reason?, handler?}`; value is `code`, `tests`, `docs`, `config` or `assets`. |
@@ -23,6 +23,26 @@ ones, has an entry in the path-indexed `nodes` table:
 | `signals` | Direct signals in handler order. |
 | `signalCounts` | Inclusive `{notice, warning}` counts. |
 | `rawTotals`, `attentionTotals` | Inclusive `{added, removed}` line totals. |
+
+## Markdown character delta
+
+Eligible nodes are changed files or symlinks with a canonical filename ending
+in `.md`, case-insensitively, and no directory side. For a rename, use the destination
+name; for a deletion, use the old name. Eligibility is independent of classification.
+This is an own-entry fact, not a total, and appears only in analysis.
+
+The signed delta is current minus baseline Unicode code points as represented by
+[Git comparison](changes.md#participation-and-comparison). Missing sides contribute
+zero; symlinks contribute target text. Count represented whitespace, BOM and line
+endings without Unicode normalization. Physical line endings may differ from the
+represented text because of clean filters and EOL rules.
+
+Binary classification, invalid UTF-8 or NUL in changed payload, or refusal at the
+8 MiB raw-current regular-file or 4 MiB patch limit yields `null`. Proven equal
+payloads can establish zero independently of those checks; a delta is not a
+whole-file validity check. Acquisition uses the same deadline as the rest of the
+analysis request. Required source failures fail the request rather than producing
+`null`.
 
 ## Guidance composition
 

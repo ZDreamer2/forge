@@ -287,6 +287,8 @@ export default {
 	writeFileSync(join(workspace, "app/tracked.txt"), "original\n");
 	writeFileSync(join(workspace, "app/old.txt"), "rename content\n");
 	writeFileSync(join(workspace, "app/transition"), "original file\n");
+	writeFileSync(join(workspace, "app/character-shrink.MD"), "before shrink 🧪\n");
+	writeFileSync(join(workspace, "app/character-zero.md"), "before\n");
 	writeFileSync(
 		join(workspace, "app/diff-context.ts"),
 		Array.from({ length: 160 }, (_, i) => `export const line${i + 1} = ${i + 1};\n`).join(""),

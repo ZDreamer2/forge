@@ -201,14 +201,12 @@ and review metadata; use the analyzed tree for structural meaning.
 
 #### Analyze workspace changes
 
-`GET /changes/analysis` acquires complete statistics, then returns
-`{root: ".", nodes, codebases, handlers, guidance}`. Path-indexed nodes expose
-change identity, present sides, statistics, classification, emphasis, signals and
-inclusive totals; top-level guidance is startup-resolved. Analysis returns no
-partial result on failure; light `/changes` remains independently available.
+`GET /changes/analysis` returns `{root: ".", nodes, codebases, handlers, guidance}`:
+a path-indexed review tree with side identities, line statistics and totals, Markdown
+character deltas, and handler annotations. Analysis returns no partial result;
+`/changes` does not run analysis work.
 
-The [analysis contract](analysis.md) owns response fields, guidance composition,
-annotation behavior and failures.
+The [analysis contract](analysis.md) defines the node fields, guidance and failures.
 
 #### Read file diff
 

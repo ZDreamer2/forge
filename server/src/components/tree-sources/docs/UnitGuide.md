@@ -1,7 +1,7 @@
 # tree-sources Guide
 
 Builds workspace trees from source observations. The working-changes source owns
-fresh discovery, statistics materialization and bounded selected-file patches.
+fresh discovery, request-local change facts and bounded selected-file patches.
 
 ## Discovery and materialization
 
@@ -11,11 +11,12 @@ Its opaque token keeps comparison descriptors and a canonical ownership tree
 private. Bulk tracked numstat and exceptional comparisons needed for reconciliation
 remain discovery work; whole-addition/deletion statistics are deferred.
 
-`materialize()` acquires complete statistics into a new tree. `fileDiff()` acquires
-only the selected final pair's missing statistics and patch. Both use the discovered
-baseline and comparison context without mutating shared descriptors or storing
-selected statistics on them. Discovered facts and collected changes have distinct
-types; only complete trees become analysis inputs and authorize `currentByteSize`.
+`materialize()` acquires complete statistics into a new tree. With `characterDeltas`,
+it also measures eligible entries from canonical node paths and side kinds, including
+inferred directory sides. `fileDiff()` acquires only the selected final pair's missing
+statistics and patch. Both reuse the discovered baseline and comparison context
+without mutating shared descriptors. Discovered facts and collected changes have
+distinct types; only complete trees become analysis inputs and authorize `currentByteSize`.
 
 App ownership shares active discovery and clears it on settlement. Each request
 owns its materialization/patch work independently. Bounded repository lanes cancel
@@ -46,7 +47,15 @@ additions or deletions.
 File reads validate the current reconciled leaf before statistics and before/after
 patch acquisition, using strict traversal and no-follow regular-file metadata.
 An absent collected side stays absent despite an ignored physical recreation.
-Short/all context uses one bounded acquisition path.
+Character acquisition shares current-side validation and the bounded patch path,
+using zero context so unchanged payload need not be read into the counter. It runs
+serially within the existing repository lanes. After validating the current side,
+proven equal-blob renames can return zero without a patch; otherwise check the raw
+input limit and Git binary statistics before requesting forced-text output. Count
+only hunk payload; a missing-final-newline marker removes the synthetic LF, not a
+represented CR. Invalid framing fails acquisition rather than becoming `null`.
+The [analysis contract](../../../../docs/protocol/analysis.md#markdown-character-delta)
+owns the public measurement and availability rules.
 
 ## Current-file size
 

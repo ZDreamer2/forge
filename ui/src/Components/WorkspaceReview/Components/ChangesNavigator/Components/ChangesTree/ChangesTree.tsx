@@ -50,6 +50,13 @@ export function ChangesTree({
 			!!entry.repository || node?.base?.repositoryRoot !== undefined || node?.current?.repositoryRoot !== undefined;
 		const isExpanded = expanded.has(path);
 		const name = path === "." ? workspaceName : path.slice(path.lastIndexOf("/") + 1);
+		const characterDelta = !folder && !actualRepository && /\.md$/i.test(name) ? node?.characterDelta : undefined;
+		const characterMarker =
+			characterDelta === null
+				? "—"
+				: characterDelta
+					? `${characterDelta > 0 ? "+" : "−"}${Math.abs(characterDelta)}`
+					: undefined;
 		const count = entry.shown;
 		const boundaries = (["base", "current"] as const).flatMap((side) => {
 			const facts = node?.[side];
@@ -96,12 +103,24 @@ export function ChangesTree({
 							type="button"
 							className={styles.name}
 							aria-label={`Select ${path}`}
+							aria-description={
+								characterMarker
+									? characterDelta === null
+										? "Net character change unavailable"
+										: `Net character change: ${characterMarker}`
+									: undefined
+							}
 							aria-pressed={selectedPath === path}
 							onClick={(event) => onSelect(path, event.ctrlKey)}
 						>
 							{name}
 							{node?.kind && folder && <span className={styles.ownChange}> · {node.kind}</span>}
 						</button>
+						{characterMarker && (
+							<span className={styles.characterMarker} aria-hidden="true">
+								{characterMarker}
+							</span>
+						)}
 						{boundaries.length > 0 && (
 							<Tooltip
 								events={{ hover: true, focus: true, touch: true }}

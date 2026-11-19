@@ -6,16 +6,16 @@ rules remain with their respective owners.
 
 Change routes await shared fresh discovery under independent app-owned request
 budgets. After discovery, each route checks its signal before starting source work.
-Statistics materialization, patch acquisition and source-size probes register with
+Source work (tree materialization, file patches and size probes) registers with
 the request owner for abort and drain before disposal. Shared discovery remains
 independently owned; arbitrary authored-handler promises may be abandoned when
 they do not cooperate. `app` owns admission, controllers, shutdown, mounting and
 Host/Origin protection.
 
-`/changes` materializes a complete tree before projecting a flat change list,
-without handlers. `/changes/analysis` also materializes complete statistics before
-running handlers. Its current-size capability authorizes nodes from that same
-materialized tree.
+`/changes` materializes a tree with line statistics and projects a flat list
+without handlers. Only `/changes/analysis` requests character deltas during
+materialization, before handlers run. Its current-size capability authorizes nodes
+from that same tree.
 
 The file route validates literal canonical paths and optional short/all context,
 then requests selected statistics and patch acquisition directly from discovery.

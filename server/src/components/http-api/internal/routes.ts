@@ -69,7 +69,7 @@ export function createWorkspaceRoutes({
 		const result = await analysis.run(async (signal, own) => {
 			const discovery = await discoverChanges();
 			signal.throwIfAborted();
-			const tree = await own(materializeChanges(discovery, signal));
+			const tree = await own(materializeChanges(discovery, signal, { characterDeltas: true }));
 			return analyze(tree, {
 				signal,
 				currentByteSize: (node, readSignal) => {

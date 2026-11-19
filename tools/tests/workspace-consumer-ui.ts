@@ -441,12 +441,16 @@ export async function verifyInstalledUi({ address, workspace, workspaceName, sou
 	const tracked = join(workspace, "app/tracked.txt");
 	const original = readFileSync(tracked);
 	const originalTransition = readFileSync(join(workspace, "app/transition"));
+	const originalMarkdown = new Map(
+		["app/character-shrink.MD", "app/character-zero.md"].map((path) => [path, readFileSync(join(workspace, path))]),
+	);
 	const index = readFileSync(join(workspace, ".git/index"));
 	const nested = join(workspace, "nested");
 	const suspended = `${workspace}-suspended-repository`;
 	const created = new Set<string>();
 	const unusual = `app/deep/${"long-directory-".repeat(7)}/Unicode café # % ? \\ file.ts`;
 	const screenshots = mkdtempSync(join(tmpdir(), "forge-navigator-chromium-"));
+	const longMarkdown = `app/character-${"long-name-".repeat(13)}.Md`;
 	let moved = false;
 	let renamed = false;
 	let transitioned = false;
@@ -549,12 +553,70 @@ export async function verifyInstalledUi({ address, workspace, workspaceName, sou
 		write("app/tests/critical.txt", "restored normal\n");
 		write("app/settings.json", "{}\n");
 		write("app/readme.md", "browser docs\n");
+		write("app/character-shrink.MD", "x\n");
+		write("app/character-zero.md", "after!\n");
+		write("app/character-unavailable.md", Buffer.from([0, 4, 5]));
+		write(longMarkdown, "supplementary 🧪 and combining é\n");
 		write("app/logo.svg", "<svg/>\n");
 		write(unusual, "encoded browser path\n");
 		for (let i = 0; i < 100; i++) write(`app/bulk/file-${String(i).padStart(3, "0")}.ts`, `bulk ${i}\n`);
 		const edited = sourceState(workspace);
 		const refresh = page.getByRole("button", { name: "Refresh", exact: true });
 		const analysis = await refreshAnalysis(page);
+		for (const [path, expected] of [
+			["app/readme.md", 13],
+			["app/character-shrink.MD", -14],
+			["app/character-zero.md", 0],
+			["app/character-unavailable.md", null],
+			[longMarkdown, Array.from("supplementary 🧪 and combining é\n").length],
+		] as const) {
+			assert.equal(analysis.nodes[path]?.characterDelta, expected);
+			const button = select(page, path);
+			await button.waitFor();
+			if (expected === 0) {
+				assert.equal(await button.getAttribute("aria-description"), null);
+			} else {
+				const marker = expected === null ? "—" : `${expected > 0 ? "+" : "−"}${Math.abs(expected)}`;
+				assert.equal(await button.evaluate((element) => element.nextElementSibling?.textContent), marker);
+				assert.equal(
+					await button.getAttribute("aria-description"),
+					expected === null ? "Net character change unavailable" : `Net character change: ${marker}`,
+				);
+			}
+		}
+		assert.equal(analysis.nodes.app?.characterDelta, undefined, "Character facts have no folder aggregate");
+		assert.equal(analysis.nodes["app/tracked.txt"]?.characterDelta, undefined);
+		for (const width of [1100, 360]) {
+			await page.setViewportSize({ width, height: 800 });
+			const button = select(page, longMarkdown);
+			await button.scrollIntoViewIfNeeded();
+			const geometry = await button.evaluate((element) => {
+				const marker = element.nextElementSibling;
+				if (!marker) throw new Error("Missing character marker");
+				const name = element.getBoundingClientRect();
+				const count = marker.getBoundingClientRect();
+				const row = element.closest("[data-path]")?.getBoundingClientRect();
+				return {
+					nameRight: name.right,
+					markerLeft: count.left,
+					markerRight: count.right,
+					markerWidth: count.width,
+					rowRight: row?.right ?? 0,
+					truncated: element.scrollWidth > element.clientWidth,
+				};
+			});
+			assert.ok(geometry.truncated, "Long Markdown name truncates");
+			assert.ok(
+				geometry.markerLeft >= geometry.nameRight && geometry.markerLeft - geometry.nameRight <= 5,
+				"Character marker immediately follows the name",
+			);
+			assert.ok(
+				geometry.markerWidth > 0 && geometry.markerRight <= geometry.rowRight,
+				"Character marker survives filename truncation",
+			);
+			await page.screenshot({ path: join(screenshots, `characters-${width}.png`) });
+		}
+		await page.setViewportSize({ width: 1100, height: 800 });
 		const changes = Object.values(analysis.nodes).filter((node) => node.kind);
 		const all = totals(changes);
 		const visible = totals(changes.filter((node) => node.effectiveEmphasis.value !== "hidden"));
@@ -1480,7 +1542,7 @@ export async function verifyInstalledUi({ address, workspace, workspaceName, sou
 		await verifyInstalledSwitcher(browser, address, screenshots);
 
 		console.log(
-			`Installed Chromium navigator: real guide policies, importance defaults, expansion-visible Shown totals/help, filters/counts, mixed direct/descendant signals, hidden source navigation/reveal, located rename messages, bounded signal details, repository placeholders, ownership/rename/transition, encoded direct loads/history, fresh/stale recovery, retained help portals, name/counter tooltip absence, matching folder matrix/zero/empty/overflow states, authoritative guide context/order/tooltips and root navigation, deduplicated adjacent codebase badges, copyable native-selectable path prefixes, larger bold file counters, bold Shown totals, muted aggregate counters, persisted folder-counter toggle with reserved space and blocked-storage fallback, compact tree geometry, page-load workspace switching, responsive ordered tile/More overflow and restoration, duplicate current destinations, menu keyboard/focus dismissal, same-tab unavailable destination navigation, full-width header independence, local assets and persisted/blocked-storage resize/scroll/narrow layout passed. Screenshots: ${screenshots}`,
+			`Installed Chromium navigator: source-produced signed Markdown character markers, Unicode code points, unavailable/zero semantics, accessible meaning and desktop/narrow long-name geometry, real guide policies, importance defaults, expansion-visible Shown totals/help, filters/counts, mixed direct/descendant signals, hidden source navigation/reveal, located rename messages, bounded signal details, repository placeholders, ownership/rename/transition, encoded direct loads/history, fresh/stale recovery, retained help portals, name/counter tooltip absence, matching folder matrix/zero/empty/overflow states, authoritative guide context/order/tooltips and root navigation, deduplicated adjacent codebase badges, copyable native-selectable path prefixes, larger bold file counters, bold Shown totals, muted aggregate counters, persisted folder-counter toggle with reserved space and blocked-storage fallback, compact tree geometry, page-load workspace switching, responsive ordered tile/More overflow and restoration, duplicate current destinations, menu keyboard/focus dismissal, same-tab unavailable destination navigation, full-width header independence, local assets and persisted/blocked-storage resize/scroll/narrow layout passed. Screenshots: ${screenshots}`,
 		);
 	} finally {
 		try {
@@ -1493,6 +1555,7 @@ export async function verifyInstalledUi({ address, workspace, workspaceName, sou
 			if (renamed) renameSync(join(workspace, "other/renamed.txt"), join(workspace, "app/old.txt"));
 			writeFileSync(join(workspace, ".git/index"), index);
 			writeFileSync(tracked, original);
+			for (const [path, content] of originalMarkdown) writeFileSync(join(workspace, path), content);
 		} finally {
 			await browser.close();
 		}

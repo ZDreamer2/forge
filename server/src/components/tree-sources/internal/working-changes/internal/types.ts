@@ -1,4 +1,5 @@
 import type { FileComparison } from "../../../../../lib/git/index.ts";
+import type { RepositoryResolution } from "../../../../workspace-repositories/index.ts";
 
 /** Facts parsed from Git before boundary corrections and pair reconciliation. */
 export interface ComparedChange {
@@ -30,3 +31,8 @@ export type DiscoveredChange = ReconciledChange & {
 export type CollectedChange = DiscoveredChange & {
 	readonly statistics: ComparedChange["statistics"];
 };
+
+export interface Descriptor {
+	readonly repository: Extract<RepositoryResolution, { status: "available" }>;
+	readonly change: DiscoveredChange;
+}

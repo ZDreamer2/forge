@@ -69,6 +69,10 @@ test("direct normalized patches use the captured baseline, filter once, and expa
 	assert.match(partial, /@@ -48,7 \+48,7 @@/);
 	assert.match(partial, /-line50\n\+\ufeffchanged\n/);
 	assert.ok(!partial.includes("line0\n"));
+	const zero = (await createFilePatch(observed, root, { ...input, context: 0 })).toString();
+	assert.match(zero, /@@ -51 \+51 @@/);
+	assert.match(zero, /-line50\n\+\ufeffchanged\n/);
+	assert.doesNotMatch(zero, /\n line49|\n line51/);
 	const full = (await createFilePatch(observed, root, { ...input, context: "all" })).toString();
 	assert.match(full, /@@ -1,100 \+1,100 @@/);
 	assert.ok(full.includes(" clean:line0\n") && full.includes(" line99\n"));
@@ -100,7 +104,7 @@ test("whole additions match the collector's no-index clean/eol conversion; norma
 		if (args.includes("hash-object")) inputs.push(options?.input ?? Buffer.alloc(0));
 		return git(cwd, args, options);
 	};
-	const whole = await createFilePatch(observed, root, { ...input, comparison: { kind: "whole-addition" } });
+	const whole = await createFilePatch(observed, root, { ...input, context: 0, comparison: { kind: "whole-addition" } });
 	assert.match(
 		whole.toString(),
 		/new file mode 100644\n--- \/dev\/null\n\+\+\+ b\/new.txt\n@@ -0,0 \+1,2 @@\n\+clean-line\n\+raw\n/,
