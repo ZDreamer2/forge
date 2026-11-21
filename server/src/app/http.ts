@@ -3,6 +3,7 @@ import { Hono } from "hono";
 import {
 	apiError,
 	createConfigurationRoutes,
+	createCurrentIssueRoutes,
 	createSelectedHubRoutes,
 	createServerHubRoutes,
 	createWorkspaceRoutes,
@@ -13,6 +14,7 @@ import { AccessRejectedError, createRequestGuard } from "../lib/loopback-access/
 
 type Deps = import("../components/http-api/index.ts").WorkspaceRouteDeps &
 	import("../components/http-api/index.ts").ConfigurationRouteDeps &
+	import("../components/http-api/index.ts").CurrentIssueRouteDeps &
 	import("../components/http-api/index.ts").SelectedHubRouteDeps & {
 		port: number;
 		serverHub?: import("../components/http-api/index.ts").ServerHubRouteDeps;
@@ -36,6 +38,7 @@ export function createHttpApp({
 	fileRequests,
 	fileDiff,
 	reloadConfiguration,
+	inspectCurrentIssue,
 	inspectSelectedHub,
 	serverHub,
 	reportError,
@@ -57,6 +60,7 @@ export function createHttpApp({
 	app.use("*", createRequestGuard({ port }));
 	app.route("/", createUiAssetRoutes({ directory: uiDirectory, prototypeDirectory }));
 	app.route("/api", createConfigurationRoutes({ reloadConfiguration }));
+	app.route("/api", createCurrentIssueRoutes({ inspectCurrentIssue }));
 	app.route("/api", createSelectedHubRoutes({ inspectSelectedHub }));
 	if (serverHub) app.route("/api", createServerHubRoutes(serverHub));
 	app.route(

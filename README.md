@@ -224,6 +224,15 @@ review remains usable during an outage. The
 defines fields, validation limits and the separate host-observation and consumer-cache
 freshness rules. Reload each process that should adopt shared user-file edits.
 
+The header shows the active server's selected issue directory beside the workspace
+buttons, without tracker links. It is workspace-relative when inside the workspace,
+otherwise absolute. No selection and unavailable configuration are distinct;
+retained context is marked stale after a failed reload or read. Workspace Refresh
+reloads local configuration (including hub settings), then rereads issue context
+and switcher inspection independently of change-analysis success. It does not wait
+for fresh hub probes. `GET /api/current-issue` exposes accepted context; see the
+[current-issue contract](server/docs/protocol/overview.md#inspect-current-issue).
+
 Current-issue storage stays in the selected guidance folder's `.local/state.json`,
 including with a relative or external guidance override. Compatible Python/server
 writers preserve unrelated fields under the shared `.local/state.json.lock`

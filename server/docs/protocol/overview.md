@@ -65,6 +65,32 @@ toggle hosting, edit configuration files, write current-issue selection or repla
 workspace registries, guidance selection, extensions, repositories, ports or service
 installation; those retain their startup/restart lifecycle.
 
+### Inspect current issue
+
+Every server exposes `GET /current-issue` and HEAD. Queries return 400; other
+methods return 405 with `Allow: GET, HEAD`. Shared access checks apply. Success
+returns 200 with `Cache-Control: no-store` and `{status, issue, stale}`:
+
+- `status: "selected"`: `issue` is `{id: string | null, forgeDirectory: string}`.
+  The ID is the leading basename number followed by `-` or the end of the name;
+  leading zeroes are preserved. Nonmatching names have a null ID. The directory
+  is workspace-relative inside the workspace (`.` for its root), otherwise absolute.
+- `status: "none"`: accepted absence, with `issue: null`.
+- `status: "unavailable"`: selection has never been accepted, with `issue: null`
+  and `stale: true`.
+- Selected/absent context has `stale: true` after a rejected current-issue reload
+  retained its accepted value. Successful reload or a successful programmatic
+  selection write clears staleness. Selection value and freshness are observed
+  together from the configuration owner.
+
+Reads expose accepted selection without rereading disk, looking up external
+trackers, parsing IssueSpec, validating existence or writing state. Explicit
+`POST /configuration/reload` rereads selection and other local configuration;
+read current issue afterward for the result. Other concerns' rejection does not
+prevent valid issue context from updating. Responses omit configuration sources,
+diagnostics and unrelated state. Selection denotes intended work, not verified
+issue existence.
+
 ### Inspect hosted server hub
 
 On an explicitly activated host, `GET /server-hub/servers` and HEAD return the

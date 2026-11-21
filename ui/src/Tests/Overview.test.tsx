@@ -6,7 +6,7 @@ import { createTestSuiteLifecycle } from "@zdreamer/forge-ts-react-frontend/test
 import { http } from "msw";
 import { expect, it, vi } from "vitest";
 import App from "../App";
-import { unconfiguredHubHandler } from "../Lib/Testing/Testing";
+import { reviewContextHandlers } from "../Lib/Testing/Testing";
 
 const suite = createTestSuiteLifecycle({
 	browser: { documentAttributes: ["data-mantine-color-scheme"] },
@@ -70,7 +70,7 @@ const analysisHandler = (empty = false) =>
 
 it("distinguishes unknown from empty changes, then refreshes literal identity and canonical entries", async () => {
 	const user = userEvent.setup();
-	const network = suite.createHttpScenario(unconfiguredHubHandler(), identityHandler());
+	const network = suite.createHttpScenario(...reviewContextHandlers(), identityHandler());
 	const pending = network.deferResponse();
 	network.use(http.get("http://localhost/api/changes/analysis", ({ request }) => pending.handle(request)));
 	start();
@@ -110,7 +110,7 @@ it("recovers malformed analysis and failed identity independently without invent
 	const report = vi.spyOn(console, "error");
 	try {
 		const network = suite.createHttpScenario(
-			unconfiguredHubHandler(),
+			...reviewContextHandlers(),
 			http.get("http://localhost/api/workspace", () => new Response("unavailable", { status: 503 })),
 			http.get(
 				"http://localhost/api/changes/analysis",
@@ -149,7 +149,7 @@ it("retains observations through online and offline Refresh failures and accepts
 	const user = userEvent.setup();
 	const requests: string[] = [];
 	const network = suite.createHttpScenario(
-		unconfiguredHubHandler(),
+		...reviewContextHandlers(),
 		http.get("http://localhost/api/workspace", ({ request }) => {
 			requests.push(new URL(request.url).pathname);
 			return Response.json(identity);
@@ -207,7 +207,7 @@ it("retains observations through online and offline Refresh failures and accepts
 		await user.click(screen.getByRole("button", { name: "Refresh" }));
 		await waitFor(() => expect(failed.request).toBeDefined());
 		expect(screen.getByRole("button", { name: "Refresh" })).toBeDisabled();
-		expect(screen.getByRole("status")).toHaveTextContent("Updating");
+		expect(screen.getByRole("status", { name: "" })).toHaveTextContent("Updating");
 		await workspaceSummary(3);
 		await act(async () => failed.release(new Response("failed", { status: 500 })));
 		expect(await screen.findByRole("alert")).toHaveTextContent("Change summary is stale.");
@@ -239,7 +239,7 @@ it("retains observations through online and offline Refresh failures and accepts
 it("does not refresh on focus, reconnect or cached remount", async () => {
 	const seen = vi.fn();
 	const network = suite.createHttpScenario(
-		unconfiguredHubHandler(),
+		...reviewContextHandlers(),
 		http.get("http://localhost/api/workspace", () => {
 			seen();
 			return Response.json(identity);
@@ -276,7 +276,7 @@ it("does not refresh on focus, reconnect or cached remount", async () => {
 });
 
 it("cancels pending reads when the last rendered consumer unmounts", async () => {
-	const network = suite.createHttpScenario(unconfiguredHubHandler());
+	const network = suite.createHttpScenario(...reviewContextHandlers());
 	const workspace = network.deferResponse();
 	const changes = network.deferResponse();
 	network.use(

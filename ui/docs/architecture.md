@@ -20,6 +20,9 @@ URL is the only record of selected path.
 | --- | --- |
 | WorkspaceReview | Composes panes; owns filters, cross-pane selection/copy actions, layout with persisted sidebar preference and coordinated explicit Refresh |
 | Owned WorkspaceData | Workspace identity and repository-context reads, independent failure/retry and freshness |
+| Owned CurrentIssueData | Accepted current-issue reads, cancellation and fresh-observation refresh |
+| Owned LocalConfigurationData | Full local-configuration reload and reconciliation through issue/switcher public data capabilities; preserves per-concern outcomes independently of change-analysis success |
+| CurrentIssue | Active server's selected directory, absent/unavailable context and visibly stale retained context |
 | Owned ChangeSetData | Comparison analysis and selected short/complete patch reads, cancellation, freshness and coordinated Refresh |
 | ServerSwitcher | Configured destination navigation, responsive overflow and header-local hub feedback; owned ServerHubData reads the selected-hub inspection |
 | ChangesNavigator | Controlled filters, hierarchy presentation, private tree projection and expansion/reveal lifecycle |
@@ -32,9 +35,20 @@ URL is the only record of selected path.
 The DataLibs use the same QueryClient and manual/offline policy. They own endpoint
 and query definitions. The review coordinates WorkspaceData and ChangeSetData
 refresh operations rather than maintaining another cache or refresh controller.
-ServerHubData belongs to ServerSwitcher and reads one initial same-origin hub
-snapshot through ordinary query caching. Review navigation and Refresh do not
-refresh that snapshot; page reload picks up hub changes and recovery. The
+ServerHubData belongs to ServerSwitcher and reads its same-origin hub
+snapshot through ordinary query caching. Explicit workspace Refresh reloads local
+configuration, then refreshes current-issue context and the selected-hub inspection.
+Review navigation, focus and reconnect do not refresh these snapshots. The reload
+and its follow-up reads run independently of change analysis; neither failure can
+prevent the other's attempt. Retained issue context is visibly stale after a failed
+reload or inspection. Initial absence and unavailability remain distinct.
+LocalConfigurationData owns the reload mutation and its required reconciliation,
+including after its initiating consumer unmounts. Completion retains the typed
+per-concern response after dependent reads settle; partial concern rejection is not
+transport failure, and a follow-up read failure stays on that read rather than
+reclassifying the completed reload. WorkspaceReview composes this operation with
+workspace/change reads and supplies reload failure separately to issue
+presentation. The
 [viewer specification](../prototype/UiSpec.md#initial-production-integration) owns
 its status presentation and accepted snapshot limitations. Data access stays local to
 this feature; external consumers enter through the feature's public interfaces.
@@ -115,7 +129,8 @@ header control shares only that presentation scope. Query caches renderer-neutra
 API responses; mutable Pierre models stay inside FileDiff. File-response sides,
 modes, ownership and baseline describe the displayed patch; analysis continues to
 own the canonical tree, signals and totals. A disagreement labels the older summary
-and offers coordinated Refresh.
+and offers **Refresh summary**, which rereads analysis and the selected short patch
+without reloading local configuration or workspace identity.
 
 Complete context is another live observation. Before hydrating short Git hunks,
 the adapter verifies canonical side/baseline identity, changed-block coordinates,

@@ -52,6 +52,7 @@ async function fixture(t: TestContext, decorate: (git: GitProcess) => GitProcess
 		await rm(root, { recursive: true, force: true });
 	});
 	const app = createHttpApp({
+		inspectCurrentIssue: () => ({ status: "none", issue: null, stale: false }),
 		inspectSelectedHub: () => ({
 			source: { status: "unconfigured", url: null },
 			servers: null,

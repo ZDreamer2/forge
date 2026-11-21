@@ -69,6 +69,7 @@ export default {
 				"api-contract",
 				"configuration",
 				"server-hub",
+				"current-issue",
 			],
 		}).map(([component, dependencies]) => ({
 			name: `${component}-component-edges`,

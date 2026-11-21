@@ -1,0 +1,26 @@
+.root {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	flex: 1;
+	min-width: 0;
+	font-size: 12px;
+	color: #64716a;
+}
+.directory {
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	cursor: text;
+}
+.directory[data-path="true"] {
+	font-family: var(--tree-font);
+}
+.root[data-warning="true"] {
+	color: #906c29;
+}
+.stale {
+	flex-shrink: 0;
+	font-size: 11px;
+}

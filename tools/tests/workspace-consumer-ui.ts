@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { type Browser, chromium, type Locator, type Page } from "playwright";
@@ -225,8 +225,81 @@ async function treeGeometry(page: Page) {
 	assert.ok(disclosure && disclosure.x + disclosure.width <= app.x, "Disclosure stays in the icon's left gutter");
 }
 
+async function verifyInstalledCurrentIssue(browser: Browser, address: string, workspace: string, screenshots: string) {
+	const stateDirectory = join(workspace, "docs/forge/workspace/.local");
+	const statePath = join(stateDirectory, "state.json");
+	const directoryExisted = existsSync(stateDirectory);
+	const original = existsSync(statePath) ? readFileSync(statePath) : undefined;
+	const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+	page.setDefaultTimeout(10_000);
+	try {
+		await page.goto(address);
+		await settled(page);
+		const issue = page.getByRole("status", { name: "Current issue", exact: true });
+		await issue.getByText("No current issue", { exact: true }).waitFor();
+		mkdirSync(stateDirectory, { recursive: true });
+		const directory = `plans/Team/777-${"long-issue-name-".repeat(15)}`;
+		writeFileSync(statePath, JSON.stringify({ current_issue: { directory } }));
+		await refreshAnalysis(page);
+		const label = issue.getByText(directory, { exact: true });
+		await label.waitFor();
+		assert.equal(await label.getAttribute("title"), directory);
+		assert.equal(await issue.getByRole("link").count(), 0);
+		const response = await page.request.get(`${address}/api/current-issue`);
+		assert.deepEqual(await response.json(), {
+			status: "selected",
+			issue: { id: "777", forgeDirectory: directory },
+			stale: false,
+		});
+		const header = page.locator("header[data-workspace-header]");
+		const navigation = header.getByRole("navigation", { name: "Workspaces", exact: true });
+		const navBounds = await navigation.boundingBox();
+		const issueBounds = await issue.boundingBox();
+		assert.ok(
+			navBounds && issueBounds && navBounds.x + navBounds.width <= issueBounds.x,
+			"Issue follows switching controls",
+		);
+		await page.setViewportSize({ width: 600, height: 800 });
+		assert.equal(
+			await label.evaluate((element) => element.scrollWidth > element.clientWidth),
+			true,
+			"Long issue directory truncates",
+		);
+		await page.screenshot({ path: join(screenshots, "current-issue-narrow.png") });
+		writeFileSync(statePath, "{invalid");
+		await refreshAnalysis(page);
+		await issue.getByText("(stale)", { exact: true }).waitFor();
+		assert.equal(await label.isVisible(), true, "Failed reload retains the accepted path");
+		rmSync(statePath);
+		await refreshAnalysis(page);
+		await issue.getByText("No current issue", { exact: true }).waitFor();
+		writeFileSync(statePath, JSON.stringify({ current_issue: { directory: "plans/888-AnalysisFailed" } }));
+		await page.route(`${address}/api/changes/analysis`, (route) => route.fulfill({ status: 503, body: "failed" }));
+		await page.getByRole("button", { name: "Refresh", exact: true }).click();
+		await issue.getByText("plans/888-AnalysisFailed", { exact: true }).waitFor();
+		await page.getByRole("button", { name: "Retry changes", exact: true }).waitFor();
+		assert.equal(await issue.getByText("(stale)", { exact: true }).count(), 0);
+		console.log(
+			`Installed Chromium current issue: external selection Refresh, parsed ID, literal nonlinked directory, long-path truncation/hover, retained stale selection and recovery, analysis-failure isolation passed. Screenshots: ${screenshots}`,
+		);
+	} finally {
+		await page.close();
+		if (original) writeFileSync(statePath, original);
+		else rmSync(statePath, { force: true });
+		if (!directoryExisted) rmSync(stateDirectory, { recursive: true, force: true });
+		const restored = await fetch(`${address}/api/configuration/reload`, {
+			method: "POST",
+			headers: { "Content-Type": "application/json" },
+			body: "{}",
+		});
+		assert.equal(restored.status, 200);
+	}
+}
+
 async function verifyInstalledSwitcher(browser: Browser, address: string, screenshots: string) {
-	const page = await browser.newPage({ viewport: { width: 1800, height: 800 } });
+	// Leave room for the issue label plus the deliberately long registration/identity fixtures.
+	const wideViewport = { width: 3200, height: 800 };
+	const page = await browser.newPage({ viewport: wideViewport });
 	page.setDefaultTimeout(10_000);
 	try {
 		const observed = {
@@ -242,7 +315,7 @@ async function verifyInstalledSwitcher(browser: Browser, address: string, screen
 			"A deliberately long workspace destination name for overflow",
 			"Unavailable",
 			"Unknown",
-			"Current workspace",
+			"Current workspace WWWWWWWWWWWWWWW",
 			"Current duplicate",
 		];
 		const destination = `${address}/switcher-destination/`;
@@ -293,10 +366,17 @@ async function verifyInstalledSwitcher(browser: Browser, address: string, screen
 		assert.equal(await more.count(), 0);
 		const wideBounds = await navigation.boundingBox();
 		assert.ok(wideBounds);
+		for (const tile of await tiles.all()) {
+			const bounds = await tile.boundingBox();
+			assert.ok(
+				bounds && bounds.x + bounds.width <= wideBounds.x + wideBounds.width + 0.5,
+				"Complete-list measurement includes the heavier current destination font",
+			);
+		}
 		const separator = page.getByRole("separator", { name: "Resize changes sidebar" });
 		await separator.focus();
 		const sidebarWidth = Number(await separator.getAttribute("aria-valuenow"));
-		assert.equal(sidebarWidth, 720, "Wide desktop defaults to 40% of the viewport");
+		assert.equal(sidebarWidth, 1280, "Wide desktop defaults to 40% of the viewport");
 		await separator.press("ArrowRight");
 		assert.ok(Number(await separator.getAttribute("aria-valuenow")) > sidebarWidth);
 		assert.deepEqual(
@@ -304,6 +384,45 @@ async function verifyInstalledSwitcher(browser: Browser, address: string, screen
 			wideBounds,
 			"Sidebar resizing leaves the full-width switcher unchanged",
 		);
+		const tileWidths = await tiles.evaluateAll((elements) =>
+			elements.map((element) => element.getBoundingClientRect().width),
+		);
+		await navigation.evaluate((element) => element.style.setProperty("--destination-gap", "13px"));
+		for (const width of [1000, 1600]) {
+			await page.setViewportSize({ width, height: 800 });
+			await more.waitFor();
+			await page.waitForFunction(
+				({ element, widths }) => {
+					if (!element) return false;
+					const gap = Number.parseFloat(element.ownerDocument.defaultView.getComputedStyle(element).columnGap);
+					const more = element.querySelector('button[aria-label="More workspaces"]');
+					if (gap !== 13 || !more) return false;
+					const available = element.getBoundingClientRect().width - more.getBoundingClientRect().width - gap;
+					let used = 0;
+					let count = 0;
+					for (const width of widths) {
+						const next = used + (count ? gap : 0) + width;
+						if (next > available) break;
+						used = next;
+						count++;
+					}
+					return element.querySelectorAll("a").length === count;
+				},
+				{ element: await navigation.elementHandle(), widths: tileWidths },
+			);
+			const bounds = await navigation.boundingBox();
+			assert.ok(bounds);
+			for (const tile of await tiles.all()) {
+				const tileBounds = await tile.boundingBox();
+				assert.ok(
+					tileBounds && tileBounds.x + tileBounds.width <= bounds.x + bounds.width + 0.5,
+					"Overflow fitting follows the changed CSS gap without algorithm edits",
+				);
+			}
+		}
+		await navigation.evaluate((element) => element.style.removeProperty("--destination-gap"));
+		await page.setViewportSize(wideViewport);
+		await tiles.nth(names.length - 1).waitFor();
 		await page.setViewportSize({ width: 360, height: 740 });
 		await more.waitFor();
 		await more.and(page.locator('[data-current="true"]')).waitFor();
@@ -355,7 +474,7 @@ async function verifyInstalledSwitcher(browser: Browser, address: string, screen
 		assert.equal(await tiles.count(), 0, "At a More-only width no partial tile is forced into view");
 		assert.equal(await more.isVisible(), true);
 		await page.screenshot({ path: join(screenshots, "switcher-more-only.png") });
-		await page.setViewportSize({ width: 1800, height: 800 });
+		await page.setViewportSize(wideViewport);
 		await more.waitFor({ state: "hidden" });
 		assert.deepEqual(
 			await tiles.allTextContents(),
@@ -424,7 +543,7 @@ async function verifyInstalledSwitcher(browser: Browser, address: string, screen
 			await page.keyboard.press("Escape");
 			await menu.waitFor({ state: "hidden" });
 		}
-		await page.setViewportSize({ width: 1800, height: 800 });
+		await page.setViewportSize(wideViewport);
 		await more.waitFor({ state: "hidden" });
 		assert.deepEqual(
 			await tiles.allTextContents(),
@@ -1515,7 +1634,9 @@ export async function verifyInstalledUi({ address, workspace, workspaceName, sou
 					path === "/api/workspace" ||
 					path === "/api/changes/analysis" ||
 					path === "/api/changes/file" ||
-					path === "/api/server-hub/selection",
+					path === "/api/server-hub/selection" ||
+					path === "/api/current-issue" ||
+					path === "/api/configuration/reload",
 			),
 			apiRequests.join(", "),
 		);
@@ -1539,6 +1660,7 @@ export async function verifyInstalledUi({ address, workspace, workspaceName, sou
 			[],
 		);
 
+		await verifyInstalledCurrentIssue(browser, address, workspace, screenshots);
 		await verifyInstalledSwitcher(browser, address, screenshots);
 
 		console.log(

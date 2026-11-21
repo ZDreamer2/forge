@@ -6,7 +6,7 @@ import { createTestSuiteLifecycle } from "@zdreamer/forge-ts-react-frontend/test
 import { http } from "msw";
 import { expect, it, vi } from "vitest";
 import App from "../App";
-import { fileHandler, unconfiguredHubHandler } from "../Lib/Testing/Testing";
+import { fileHandler, reviewContextHandlers } from "../Lib/Testing/Testing";
 
 vi.mock(
 	"../Components/WorkspaceReview/Components/SelectionViewer/Components/FileDiff/Internal/pierreRenderer",
@@ -155,7 +155,7 @@ function fixture(): WorkspaceAnalysis {
 }
 function start() {
 	suite.createHttpScenario(
-		unconfiguredHubHandler(),
+		...reviewContextHandlers(),
 		fileHandler(fixture()),
 		http.get("http://localhost/api/workspace", () => Response.json(identity)),
 		http.get("http://localhost/api/changes/analysis", () => Response.json(fixture())),

@@ -1,3 +1,24 @@
+export type ConfigurationConcernReload = {
+	source: { scope: "user" | "workspace"; path: string; provenance: "file" | "default" };
+} & (
+	| { status: "accepted"; retainedPriorValue: false }
+	| { status: "rejected"; retainedPriorValue: boolean; diagnostic: string }
+);
+
+export type ConfigurationReload = {
+	ok: boolean;
+	concerns: {
+		serverHubUrl: ConfigurationConcernReload;
+		servers: ConfigurationConcernReload;
+		currentIssue: ConfigurationConcernReload;
+	};
+};
+
+export type CurrentIssueContext =
+	| { status: "selected"; issue: { id: string | null; forgeDirectory: string }; stale: boolean }
+	| { status: "none"; issue: null; stale: boolean }
+	| { status: "unavailable"; issue: null; stale: true };
+
 export type WorkspaceIdentity = {
 	workspace: { root: string; name: string };
 	repositories: ({ path: string; status: "available"; gitRoot: string } | { path: string; status: "missing" })[];

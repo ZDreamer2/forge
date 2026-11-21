@@ -12,7 +12,12 @@ import { createTestSuiteLifecycle } from "@zdreamer/forge-ts-react-frontend/test
 import { http } from "msw";
 import { expect, it, vi } from "vitest";
 import App from "../App";
-import { fileHandler } from "../Lib/Testing/Testing";
+import {
+	configurationReloadHandler,
+	configurationReloadResult,
+	fileHandler,
+	noCurrentIssueHandler,
+} from "../Lib/Testing/Testing";
 
 vi.mock(
 	"../Components/WorkspaceReview/Components/SelectionViewer/Components/FileDiff/Internal/pierreRenderer",
@@ -90,6 +95,8 @@ function snapshot(servers: ServerHubSelection["servers"], extra: Partial<ServerH
 }
 function reviewHandlers() {
 	return [
+		noCurrentIssueHandler(),
+		configurationReloadHandler(),
 		http.get("http://localhost/api/workspace", () => Response.json(identity)),
 		http.get("http://localhost/api/changes/analysis", () => Response.json(analysis)),
 		fileHandler(analysis),
@@ -102,7 +109,7 @@ function header() {
 	return within(document.querySelector("[data-workspace-header]") as HTMLElement);
 }
 
-it("preserves literal registration order, all exact URL matches and the initial snapshot through review actions and cached remount", async () => {
+it("preserves literal registration order and exact URL matches, refreshing only on explicit Refresh", async () => {
 	const user = userEvent.setup();
 	const entries = [
 		server("<img src=x onerror=alert(1)>", "http://localhost"),
@@ -132,13 +139,6 @@ it("preserves literal registration order, all exact URL matches and the initial 
 	}
 	expect(screen.queryByRole("heading", { name: identity.workspace.name })).not.toBeInTheDocument();
 	expect(document.querySelector("img[onerror]")).toBeNull();
-	// The harness retains handler errors through teardown, including requests that
-	// occur later than these settled UI assertions.
-	network.use(
-		http.get("http://localhost/api/server-hub/selection", () => {
-			throw new Error("Unexpected hub snapshot reread");
-		}),
-	);
 	await user.click(screen.getByRole("button", { name: "Select b.ts" }));
 	await act(async () => window.history.back());
 	await screen.findByRole("button", { name: "Select a.ts", pressed: true });
@@ -164,7 +164,34 @@ it("preserves literal registration order, all exact URL matches and the initial 
 	render(<App queryClient={client} env="test" />);
 	await screen.findByRole("navigation", { name: "Workspaces" });
 	await switcher().findByRole("link", { name: /Duplicate current/ });
-	expect(reads).toBe(1);
+	expect(reads).toBe(3);
+});
+
+it("retires an initial pending hub inspection before reading the post-reload selection", async () => {
+	const user = userEvent.setup();
+	const network = suite.createHttpScenario(...reviewHandlers());
+	const initial = network.deferResponse();
+	let reads = 0;
+	let reloaded = false;
+	network.use(
+		http.get("http://localhost/api/server-hub/selection", ({ request }) => {
+			reads++;
+			if (reads === 1) return initial.handle(request);
+			expect(reloaded).toBe(true);
+			return Response.json(snapshot([server("After reload", "http://localhost/")]));
+		}),
+		http.post("http://localhost/api/configuration/reload", () => {
+			reloaded = true;
+			return Response.json(configurationReloadResult());
+		}),
+	);
+	render(<App queryClient={suite.createQueryClient()} env="test" />);
+	await waitFor(() => expect(initial.request).toBeDefined());
+	await waitFor(() => expect(screen.getByRole("button", { name: "Refresh" })).toBeEnabled());
+	await user.click(screen.getByRole("button", { name: "Refresh" }));
+	await switcher().findByRole("link", { name: /After reload/ });
+	expect(initial.state).toBe("cancelled");
+	expect(reads).toBe(2);
 });
 
 it("keeps actual unmatched identity when filters hide the root and resolves deferred local inspection independently", async () => {

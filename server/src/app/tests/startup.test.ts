@@ -51,6 +51,46 @@ function signalListeners() {
 	return { SIGINT: process.listeners("SIGINT"), SIGTERM: process.listeners("SIGTERM") };
 }
 
+test("current issue follows explicit reload, retains failed selections and recovers without issue filesystem reads", async (t) => {
+	const input = await fixture(t);
+	const statePath = join(input.root, "docs/forge/workspace/.local/state.json");
+	const server = await start(input.options);
+	t.after(server.close);
+	const inspect = async () => {
+		const response = await fetch(`${server.address}/api/current-issue`);
+		assert.equal(response.status, 200);
+		return response.json();
+	};
+	assert.deepEqual(await inspect(), { status: "none", issue: null, stale: false });
+	const contents = JSON.stringify({ current_issue: { directory: "plans/30476-NotCreated" }, private: "not exposed" });
+	await writeFixtureFile(statePath, contents);
+	assert.deepEqual(await inspect(), { status: "none", issue: null, stale: false });
+	await reloadAt(server.address);
+	const selected = {
+		status: "selected",
+		issue: { id: "30476", forgeDirectory: "plans/30476-NotCreated" },
+		stale: false,
+	};
+	assert.deepEqual(await inspect(), selected);
+	assert.equal(await readFile(statePath, "utf8"), contents);
+	await writeFile(statePath, "{broken");
+	assert.equal((await reloadAt(server.address)).concerns.currentIssue.status, "rejected");
+	assert.deepEqual(await inspect(), { ...selected, stale: true });
+	await writeFile(
+		statePath,
+		JSON.stringify({ current_issue: { directory: join(input.directory, "outside/17-External") } }),
+	);
+	await reloadAt(server.address);
+	assert.deepEqual(await inspect(), {
+		status: "selected",
+		issue: { id: "17", forgeDirectory: join(input.directory, "outside/17-External") },
+		stale: false,
+	});
+	await rm(statePath);
+	await reloadAt(server.address);
+	assert.deepEqual(await inspect(), { status: "none", issue: null, stale: false });
+});
+
 test("startup loads one configuration and publishes an ordered repository snapshot without per-request effects", async (t) => {
 	const input = await fixture(t);
 	for (const name of ["nested", "undeclared"]) {

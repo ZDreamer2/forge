@@ -34,7 +34,14 @@ value was retained. Other concerns accept independently; `ok` requires all three
 Successful deletion accepts the missing value with default provenance.
 
 Typed reads are immutable accepted snapshots. File edits become visible only after
-reload, or a successful programmatic current-issue write. Reloads and writes are
+reload, or a successful programmatic current-issue write. `observeCurrentIssue()`
+returns one immutable selection observation:
+`{available: true, directory: string | undefined, stale}` or
+`{available: false, stale: true}`, without source paths or diagnostics. The
+configuration owner publishes value and freshness together: rejected reloads retain
+the accepted value and mark it stale; successful reloads and completed atomic writes
+clear staleness. Failed writes leave the prior observation unchanged. Previously
+returned accepted snapshots and observations remain unchanged. Reloads and writes are
 serialized within one owner so older work cannot overwrite newer accepted values.
 `app` wires reload directly to its consumers and the protected HTTP callback;
 the component has no subscriptions or listener/service lifecycle responsibility.

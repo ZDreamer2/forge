@@ -223,7 +223,7 @@ it("uses matrix totals without duplicate summaries or legend and keeps the filte
 				review={analyzeChanges(facts, undefined, filters)}
 				selectedPath="."
 				guidance={guidance}
-				onRefresh={() => {}}
+				onRefreshSummary={() => {}}
 			/>
 		</ForgeTheme>
 	);

@@ -1,4 +1,5 @@
 import { Hono } from "hono";
+import type { ConfigurationConcernReload, ConfigurationReload } from "../../api-contract/index.ts";
 import type { ConfigurationReloadResult } from "../../configuration/index.ts";
 import { apiError } from "./wire.ts";
 
@@ -17,20 +18,26 @@ export function createConfigurationRoutes({ reloadConfiguration }: Configuration
 			return context.json(apiError("invalid_request"), 400);
 		}
 		const result = await reloadConfiguration();
-		const concern = (value: ConfigurationReloadResult["concerns"]["serverHubUrl"]) => ({
-			status: value.status,
-			source: { scope: value.source.scope, path: value.source.path, provenance: value.source.provenance },
-			retainedPriorValue: value.retainedPriorValue,
-			...(value.status === "rejected" ? { diagnostic: value.diagnostic.replace(/\p{Cc}/gu, " ").slice(0, 1600) } : {}),
-		});
-		return context.json({
+		const concern = (value: ConfigurationReloadResult["concerns"]["serverHubUrl"]): ConfigurationConcernReload => {
+			const source = { scope: value.source.scope, path: value.source.path, provenance: value.source.provenance };
+			return value.status === "accepted"
+				? { status: "accepted", source, retainedPriorValue: false }
+				: {
+						status: "rejected",
+						source,
+						retainedPriorValue: value.retainedPriorValue,
+						diagnostic: value.diagnostic.replace(/\p{Cc}/gu, " ").slice(0, 1600),
+					};
+		};
+		const response: ConfigurationReload = {
 			ok: result.ok,
 			concerns: {
 				serverHubUrl: concern(result.concerns.serverHubUrl),
 				servers: concern(result.concerns.servers),
 				currentIssue: concern(result.concerns.currentIssue),
 			},
-		});
+		};
+		return context.json(response);
 	});
 	routes.all("/configuration/reload", (context) => {
 		context.header("Allow", "POST");

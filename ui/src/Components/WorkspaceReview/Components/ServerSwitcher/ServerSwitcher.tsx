@@ -38,15 +38,19 @@ export function ServerSwitcher({ workspaceIdentity }: { workspaceIdentity: React
 		const measureDestinations = () => {
 			if (!active) return;
 			const widths = Array.from(strip.children, (child) => child.getBoundingClientRect().width);
+			const gap = Number.parseFloat(window.getComputedStyle(container).columnGap) || 0;
+			const total = widths.reduce((sum, width) => sum + width, 0) + Math.max(0, servers.length - 1) * gap;
+			// Size the shrinkable header from the complete list, not the currently
+			// visible prefix; otherwise an overflowed strip cannot grow again.
+			container.style.width = `${total}px`;
 			const available = container.getBoundingClientRect().width;
-			const total = widths.reduce((sum, width) => sum + width, 0) + Math.max(0, servers.length - 1) * 4;
 			let count = widths.length;
 			if (total > available) {
-				const limit = available - (moreMeasurement.current?.getBoundingClientRect().width ?? 0) - 4;
+				const limit = available - (moreMeasurement.current?.getBoundingClientRect().width ?? 0) - gap;
 				let used = 0;
 				count = 0;
 				for (const width of widths) {
-					const next = used + (count ? 4 : 0) + width;
+					const next = used + (count ? gap : 0) + width;
 					if (next > limit) break;
 					used = next;
 					count++;
@@ -94,7 +98,8 @@ export function ServerSwitcher({ workspaceIdentity }: { workspaceIdentity: React
 	else if (servers.length === 0) message = "No configured destinations";
 	else if (snapshot?.stale) {
 		message = "Stale hub list";
-		detail = "This list was stale at page load. Reload the page to update switcher information.";
+		detail =
+			"This list was stale at the last inspection. Use workspace Refresh or reload the page to update switcher information.";
 	}
 
 	const overflow = visibleCount < servers.length;
@@ -105,8 +110,8 @@ export function ServerSwitcher({ workspaceIdentity }: { workspaceIdentity: React
 			<nav aria-label="Workspaces" className={styles.navigation} ref={nav} data-populated={servers.length > 0}>
 				<div className={styles.measurement} aria-hidden="true">
 					<div className={styles.strip} ref={measurement}>
-						{servers.map((server) => (
-							<span className={styles.tile} key={server.id}>
+						{servers.map((server, index) => (
+							<span className={styles.tile} key={server.id} data-current={current[index] || undefined}>
 								<span className={styles.dot} />
 								{server.name}
 							</span>

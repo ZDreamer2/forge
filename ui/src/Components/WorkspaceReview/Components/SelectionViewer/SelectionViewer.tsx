@@ -33,7 +33,7 @@ export function SelectionViewer({
 	onSourceNavigate,
 	onFolderNavigate,
 	onReveal,
-	onRefresh,
+	onRefreshSummary,
 }: {
 	review: ReviewAnalysis;
 	signals?: SignalAnalysis | undefined;
@@ -46,7 +46,7 @@ export function SelectionViewer({
 	codebases?: WorkspaceAnalysis["codebases"] | undefined;
 	guidance?: WorkspaceGuidance | undefined;
 	onCopyPath?: ((path: string) => void) | undefined;
-	onRefresh: () => void;
+	onRefreshSummary: () => void;
 }) {
 	const selected = resolveSelection(review, selectedPath);
 	const messages = signals && selected ? signalMessages(signals, selected.path) : [];
@@ -219,7 +219,7 @@ export function SelectionViewer({
 									</details>
 								</section>
 							)}
-							{node?.kind && <FileDiff key={node.path} path={node.path} summary={node} onRefresh={onRefresh} />}
+							{node?.kind && <FileDiff key={node.path} path={node.path} summary={node} onRefresh={onRefreshSummary} />}
 							{!node?.kind && !selected.total.files && (
 								<p className={styles.quiet}>
 									{selected.repository?.status === "missing"

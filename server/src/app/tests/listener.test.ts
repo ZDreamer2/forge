@@ -79,6 +79,7 @@ test("real adapter preserves Host and Origin restrictions including spoofed forw
 		port: 0,
 		fetch: (incoming) =>
 			createHttpApp({
+				inspectCurrentIssue: () => ({ status: "none", issue: null, stale: false }),
 				inspectSelectedHub: () => ({
 					source: { status: "unconfigured", url: null },
 					servers: null,

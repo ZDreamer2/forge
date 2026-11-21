@@ -1,6 +1,7 @@
 import { Button, Tooltip } from "@mantine/core";
 import { type CSSProperties, useEffect, useMemo, useRef, useState } from "react";
 import { ChangesNavigator } from "./Components/ChangesNavigator/ChangesNavigator";
+import { CurrentIssue } from "./Components/CurrentIssue/CurrentIssue";
 import { SelectionViewer } from "./Components/SelectionViewer/SelectionViewer";
 import { ServerSwitcher } from "./Components/ServerSwitcher/ServerSwitcher";
 import emblem from "./Internal/Assets/forge-emblem.svg";
@@ -8,6 +9,8 @@ import { analyzeChanges, importanceOf, initialFilters, resolveSelection } from "
 import type { PathRequest } from "./Internal/pathRequest";
 import { analyzeSignals } from "./Internal/signalAnalysis";
 import { useChangeSetAnalysis } from "./Lib/ChangeSetData/ChangeSetData";
+import { useCurrentIssue } from "./Lib/CurrentIssueData/CurrentIssueData";
+import { useReloadLocalConfiguration } from "./Lib/LocalConfigurationData/LocalConfigurationData";
 import { useWorkspaceIdentity } from "./Lib/WorkspaceData/WorkspaceData";
 import styles from "./WorkspaceReview.module.css";
 
@@ -20,9 +23,12 @@ type Props = {
 export function WorkspaceReview({ selectedPath, invalidSelection, onNavigate }: Props) {
 	const workspaceData = useWorkspaceIdentity();
 	const changeSetData = useChangeSetAnalysis();
+	const issueData = useCurrentIssue();
+	const configurationReload = useReloadLocalConfiguration();
 	const { workspace } = workspaceData;
 	const { analysis } = changeSetData;
-	const updating = workspaceData.updating || changeSetData.updating;
+	const updating =
+		workspaceData.updating || changeSetData.updating || issueData.isFetching || configurationReload.isPending;
 	const [filters, setFilters] = useState(initialFilters);
 	const [inspectionRequest, setInspectionRequest] = useState<PathRequest>();
 	const [revealRequest, setRevealRequest] = useState<PathRequest>();
@@ -123,8 +129,9 @@ export function WorkspaceReview({ selectedPath, invalidSelection, onNavigate }: 
 	}
 
 	const selectedEntry = selectedPath ? review.subjects.get(selectedPath)?.node : undefined;
+	const refreshComparison = () => changeSetData.refresh(selectedEntry?.kind ? selectedPath : undefined);
 	const refresh = () =>
-		Promise.all([workspaceData.refresh(), changeSetData.refresh(selectedEntry?.kind ? selectedPath : undefined)]);
+		Promise.allSettled([workspaceData.refresh(), refreshComparison(), configurationReload.mutateAsync()]);
 	return (
 		<main className={styles.review} style={{ "--sidebar-width": `${width}px` } as CSSProperties}>
 			<header className={styles.header} data-workspace-header>
@@ -136,6 +143,7 @@ export function WorkspaceReview({ selectedPath, invalidSelection, onNavigate }: 
 						</h1>
 					}
 				/>
+				<CurrentIssue context={issueData.data} failed={issueData.isError || configurationReload.isError} />
 				<Tooltip
 					label={
 						<ul className={styles.shortcuts}>
@@ -255,7 +263,7 @@ export function WorkspaceReview({ selectedPath, invalidSelection, onNavigate }: 
 			<div className={styles.details}>
 				{analysis.data ? (
 					<SelectionViewer
-						onRefresh={() => void refresh()}
+						onRefreshSummary={() => void refreshComparison()}
 						review={review}
 						selectedPath={selectedPath}
 						codebases={analysis.data.codebases}

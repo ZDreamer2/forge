@@ -126,6 +126,7 @@ test("a failed size candidate aborts and drains the other probe before releasing
 		materializeChanges: async () => tree,
 		analyze: analyzer.analyze,
 		guidance: { workspace: [], codebases: {} },
+		inspectCurrentIssue: () => ({ status: "none", issue: null, stale: false }),
 		currentByteSize: async (_tree, node, signal) => {
 			reads.push(node.path);
 			if (node.path === "a.md") return failure.promise;
@@ -206,6 +207,7 @@ test("shutdown keeps a cancelled analysis registered until its source probe is r
 		materializeChanges: async () => tree,
 		analyze: analyzer.analyze,
 		guidance: { workspace: [], codebases: {} },
+		inspectCurrentIssue: () => ({ status: "none", issue: null, stale: false }),
 		currentByteSize: async (_tree, _node, signal) => {
 			signal.addEventListener("abort", () => aborted.resolve(), { once: true });
 			started.resolve();

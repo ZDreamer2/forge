@@ -6,7 +6,7 @@ import { createTestSuiteLifecycle } from "@zdreamer/forge-ts-react-frontend/test
 import { http } from "msw";
 import { expect, it, vi } from "vitest";
 import App from "../App";
-import { fileHandler, unconfiguredHubHandler } from "../Lib/Testing/Testing";
+import { fileHandler, reviewContextHandlers } from "../Lib/Testing/Testing";
 
 vi.mock(
 	"../Components/WorkspaceReview/Components/SelectionViewer/Components/FileDiff/Internal/pierreRenderer",
@@ -118,7 +118,7 @@ function fixture(): WorkspaceAnalysis {
 }
 function serve(facts = fixture()) {
 	return suite.createHttpScenario(
-		unconfiguredHubHandler(),
+		...reviewContextHandlers(),
 		fileHandler(facts),
 		http.get("http://localhost/api/workspace", () => Response.json(identity)),
 		http.get("http://localhost/api/changes/analysis", () => Response.json(facts)),
@@ -260,7 +260,7 @@ it("retains interactive messages during refresh and failure, replaces them only 
 	network.use(http.get("http://localhost/api/changes/analysis", ({ request }) => pending.handle(request)));
 	await user.click(screen.getByRole("button", { name: "Refresh" }));
 	await waitFor(() => expect(pending.request).toBeDefined());
-	expect(screen.getByRole("status")).toHaveTextContent("Updating");
+	expect(screen.getByRole("status", { name: "" })).toHaveTextContent("Updating");
 	expect(messages().getAllByText("Repeated concern")).toHaveLength(2);
 	await user.click(viewer().getByRole("button", { name: "Hide signal details" }));
 	await user.click(navigator().getByRole("button", { name: "Inspect notices for src" }));

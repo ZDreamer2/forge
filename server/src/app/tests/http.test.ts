@@ -22,6 +22,7 @@ test("HTTP page and API operations have consistent routing failures", async (t) 
 	let collections = 0;
 	const app = createHttpApp({
 		prototypeDirectory,
+		inspectCurrentIssue: () => ({ status: "none", issue: null, stale: false }),
 		inspectSelectedHub: () => ({
 			source: { status: "unconfigured", url: null },
 			servers: null,
@@ -145,6 +146,9 @@ test("access rejection precedes all paths and unexpected failures reveal no diag
 	let inspections = 0;
 	let selectedInspections = 0;
 	const app = createHttpApp({
+		inspectCurrentIssue: () => {
+			throw new Error("secret issue failure");
+		},
 		inspectSelectedHub: () => {
 			selectedInspections++;
 			return {
@@ -209,6 +213,7 @@ test("access rejection precedes all paths and unexpected failures reveal no diag
 		"/api/server-hub/servers",
 		"/api/server-hub/selection",
 		"/api/configuration/reload",
+		"/api/current-issue",
 	]) {
 		for (const headers of [
 			{},
@@ -263,7 +268,7 @@ test("access rejection precedes all paths and unexpected failures reveal no diag
 	assert.equal(reloads, 0);
 	assert.equal(reached, false);
 	assert.equal(collections, 0);
-	for (const path of ["/explode", "/api/changes"]) {
+	for (const path of ["/explode", "/api/changes", "/api/current-issue"]) {
 		const failed = await app.request(path, { headers: { host: "127.0.0.1:43210" } });
 		assert.equal(failed.status, 500);
 		assert.deepEqual(await failed.json(), { error: { code: "internal_error", message: "Internal server error" } });
@@ -282,6 +287,7 @@ test("access rejection precedes all paths and unexpected failures reveal no diag
 		[
 			"secret subprocess and environment values",
 			"secret subprocess and environment values",
+			"secret issue failure",
 			"secret configuration failure",
 		],
 	);

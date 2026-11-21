@@ -1,10 +1,18 @@
 .root {
-	--more-width: 52px;
+	--more-width: 64px;
+	--destination-gap: 4px;
 	display: flex;
 	align-items: center;
 	gap: 12px;
-	flex: 1;
-	min-width: 0;
+	flex: 0 1 auto;
+	/* Even narrow headers reserve More plus some identity/source-feedback space. */
+	min-width: calc(var(--more-width) + 40px);
+	max-width: 65%;
+}
+@media (max-width: 700px) {
+	.root {
+		max-width: 45%;
+	}
 }
 .identity {
 	min-width: 0;
@@ -15,9 +23,9 @@
 	position: relative;
 	display: flex;
 	align-items: center;
-	gap: 4px;
+	gap: var(--destination-gap);
 	min-width: 0;
-	flex: 1;
+	flex: 1 1 auto;
 }
 .navigation[data-populated="true"] {
 	/* Retained-list warnings and unmatched identity must leave room for More. */
@@ -26,28 +34,30 @@
 .tile {
 	display: inline-flex;
 	align-items: center;
-	gap: 7px;
+	gap: 8px;
 	flex: 0 0 auto;
-	border: 1px solid #d7dcd8;
-	border-radius: 5px;
-	padding: 5px 9px;
+	border: 1px solid #dce3dc;
+	border-radius: 7px;
+	padding: 10px 12px;
 	background: white;
-	color: #4c5750;
-	font-size: 12px;
-	font-weight: 600;
-	line-height: 18px;
+	color: #64716a;
+	font-size: 13px;
+	font-weight: 400;
+	line-height: 16px;
 	text-decoration: none;
 	white-space: pre;
 }
 .tile:hover {
-	background: #f3f6f3;
+	background: #f1f5f0;
+	border-color: #b9c9bb;
 }
 .tile[data-current="true"],
 .more[data-current="true"],
 .menuItem[data-current="true"] {
-	border-color: #7d9784;
-	background: #e8f0e9;
-	color: #324e3b;
+	border-color: #86a38b;
+	background: #e5eee3;
+	color: #263e30;
+	font-weight: 650;
 }
 .tile:focus-visible,
 .feedback:focus-visible {
@@ -55,9 +65,9 @@
 	outline-offset: 2px;
 }
 .dot {
-	width: 8px;
-	height: 8px;
-	flex: 0 0 8px;
+	width: 7px;
+	height: 7px;
+	flex: 0 0 7px;
 	border: 1px solid #89928c;
 	border-radius: 50%;
 }
@@ -84,19 +94,22 @@
 }
 .strip {
 	display: flex;
-	gap: 4px;
+	gap: var(--destination-gap);
 	width: max-content;
 }
 .more,
 .moreMeasure {
 	width: var(--more-width);
 	flex: 0 0 auto;
-	font-size: 12px;
-	font-weight: 600;
+	font-size: 13px;
+	font-weight: 400;
 }
 .more {
-	height: 30px;
-	padding: 0 10px;
+	height: 38px;
+	padding: 0 12px;
+	border-radius: 7px;
+	border-color: #dce3dc;
+	color: #64716a;
 }
 .moreMeasure {
 	display: inline-block;

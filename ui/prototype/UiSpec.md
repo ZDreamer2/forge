@@ -33,9 +33,20 @@ Show configured destinations in one horizontal row, with overflow under More. Do
 
 Selection and availability remain visually independent. Availability is the hub's last observation, not agent readiness or guaranteed browser reachability. Distinguish reachable, unavailable, unknown, and stale in accessible names and complete-list status text, without tooltips on switching controls. Unavailable destinations remain actionable. Activation uses the configured URL in the same tab and does not transfer the selected review path.
 
+### Current-issue orientation
+
+Show the active server's selected issue directory immediately to the right of the workspace switching controls. This helps the developer identify what work belongs to the current devbox without consulting an external issue tracker.
+
+- Display the server-provided directory as selectable plain text, not a link or issue-selection control. Use a workspace-relative directory inside the workspace and an absolute directory outside it. Do not display the issue ID separately or use tracker URLs, external issue lookups, IssueSpec parsing or additional metadata in the browser.
+- Keep long directories on one line without obscuring navigation or header actions; expose the complete directory on hover when it is truncated.
+- Distinguish `No current issue` from `Current issue unavailable`. A selected directory is not a guarantee that the issue still exists.
+- Read context on initial load. Explicit workspace Refresh reloads local configuration (selection and hub settings), then updates issue context and the switcher inspection, independently of whether change analysis succeeds. No polling or watching is required.
+- Retain usable issue context after a failed reload or read, but visibly mark it stale and explain Refresh recovery. Successful configuration reload and issue reading clear that marker; never silently imply the retained path is freshly observed.
+- Context belongs only to the active server. Switching destinations must not present the previous server's issue as belonging to the new server.
+
 ### Initial production integration
 
-On initial load, the switcher reads its own server's selected-hub inspection using the existing manual/offline read policy and ordinary query caching. Do not add a special cache lifetime to force exactly one request across remounts or eviction. Do not poll, retry automatically, refresh on focus/reconnect or review navigation, or add switcher Refresh/Retry controls. Page reload picks up registration/configuration changes and recovery. Workspace Refresh remains a separate review operation.
+On initial load, the switcher reads its own server's selected-hub inspection using the existing manual/offline read policy and ordinary query caching. Do not add a special cache lifetime to force exactly one request across remounts or eviction. Do not poll, retry automatically, refresh on focus/reconnect or review navigation, or add switcher-specific Refresh/Retry controls. Explicit workspace Refresh reloads local configuration and rereads the switcher inspection; page reload also picks up changes and recovery. Neither action waits for hub fetches/probes to succeed.
 
 Keep all registrations, including duplicate URLs, in central order. Mark current registrations by exact normalized equality with the browser page's base URL: exclude review query/fragment and normalize the trailing slash, while preserving origin, port, and path distinctions. Do not infer equivalent hostnames or match workspace names. Highlight every match and emphasize More when a matching tile overflows. Without a match, retain actual workspace identity, including the generic fallback and identity-error recovery.
 
@@ -49,9 +60,9 @@ Use compact header-local content for these states, without prescribing a state-m
 - Hub or inspection failure without a list: compact warning/details; review remains usable.
 - Hub failure with a retained list: keep destinations actionable and show the source warning separately from entry availability.
 
-Failure help explains page-reload recovery without another action button. The API owns source status and effective staleness. A hub failure does not make every entry unavailable; the browser neither recomputes remote freshness nor turns the initial snapshot into live status.
+Failure help explains workspace Refresh or page-reload recovery without another action button. The API owns source status and effective staleness. A hub failure does not make every entry unavailable; the browser neither recomputes remote freshness nor turns the initial snapshot into live status.
 
-Accepted first-delivery limits: a new server may still await its first hub fetch, leaving the switcher waiting until reload, and displayed observations/stale flags may age unchanged until reload. These limits do not justify background synchronization.
+A new server may still await its first hub fetch, leaving the switcher waiting until explicit workspace Refresh or page reload. Displayed observations and stale flags may age unchanged until that next inspection; the browser does not synchronize these snapshots in the background.
 
 The HTML example shows Bico 1–5, Eden, and Admin with illustrative availability. Activation previews navigation while retaining the Bico 2 fixture. Source configuration, hub failures, and production page-load observation policy remain outside the demo.
 

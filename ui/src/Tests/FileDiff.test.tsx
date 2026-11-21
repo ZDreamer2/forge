@@ -6,7 +6,7 @@ import { createTestSuiteLifecycle } from "@zdreamer/forge-ts-react-frontend/test
 import { http } from "msw";
 import { expect, it, vi } from "vitest";
 import App from "../App";
-import { fileObservation, unconfiguredHubHandler } from "../Lib/Testing/Testing";
+import { fileObservation, reviewContextHandlers } from "../Lib/Testing/Testing";
 
 vi.mock(
 	"../Components/WorkspaceReview/Components/SelectionViewer/Components/FileDiff/Internal/pierreRenderer",
@@ -85,7 +85,7 @@ function observation(path: string, context: 3 | "all" = 3, facts = fixture()): W
 function serve() {
 	const reads = { workspace: 0, analysis: 0, files: [] as string[] };
 	const network = suite.createHttpScenario(
-		unconfiguredHubHandler(),
+		...reviewContextHandlers(),
 		http.get("http://localhost/api/workspace", () => {
 			reads.workspace++;
 			return Response.json(identity);
@@ -363,6 +363,31 @@ it("loads a transition's own diff alongside its subtree and supports signal-sour
 	expect(screen.getByRole("button", { name: "Select a.ts", pressed: true })).toBeInTheDocument();
 	expect(text()).toHaveTextContent("new a.ts");
 	expect(reads.files).toHaveLength(count);
+});
+
+it("refreshes an older summary and patch without reloading workspace identity or local configuration", async () => {
+	const { network, reads } = serve();
+	const older = fixture();
+	const entry = older.nodes["a.ts"];
+	if (!entry) throw new Error("Missing fixture entry");
+	entry.statistics = { added: 2, removed: 1, binary: false };
+	let reloads = 0;
+	network.use(
+		http.get("http://localhost/api/changes/analysis", () => Response.json(reads.analysis++ === 0 ? older : fixture())),
+		http.post("http://localhost/api/configuration/reload", () => {
+			reloads++;
+			return new Response(null, { status: 500 });
+		}),
+	);
+	const user = start();
+	await user.click(await screen.findByRole("button", { name: "Refresh summary" }));
+	await waitFor(() => {
+		expect(reads.analysis).toBe(2);
+		expect(reads.files).toHaveLength(2);
+		expect(file().queryByRole("button", { name: "Refresh summary" })).not.toBeInTheDocument();
+	});
+	expect(reads.workspace).toBe(1);
+	expect(reloads).toBe(0);
 });
 
 it.each([false, true])("compares available statistics including binary status (missing: %s)", async (missing) => {

@@ -1,4 +1,10 @@
-import type { AnalysisWireNode, ServerHubSelection, WorkspaceAnalysis, WorkspaceFileDiff } from "@forge/api-contract";
+import type {
+	AnalysisWireNode,
+	ConfigurationReload,
+	ServerHubSelection,
+	WorkspaceAnalysis,
+	WorkspaceFileDiff,
+} from "@forge/api-contract";
 import type { FileDiffMetadata } from "@pierre/diffs";
 import { http } from "msw";
 
@@ -72,6 +78,45 @@ export function rendererBoundary() {
 			cleanUp() {},
 		}),
 	};
+}
+
+/** Unrelated review scenarios explicitly opt out of issue context and reload effects. */
+export function noCurrentIssueHandler() {
+	return http.get("http://localhost/api/current-issue", () =>
+		Response.json({ status: "none", issue: null, stale: false }),
+	);
+}
+
+export function reviewContextHandlers() {
+	return [unconfiguredHubHandler(), noCurrentIssueHandler(), configurationReloadHandler()];
+}
+
+export function configurationReloadResult(
+	overrides: Partial<ConfigurationReload["concerns"]> = {},
+): ConfigurationReload {
+	const concerns: ConfigurationReload["concerns"] = {
+		serverHubUrl: {
+			status: "accepted",
+			source: { scope: "user", path: "/fixture/config.yaml", provenance: "file" },
+			retainedPriorValue: false,
+		},
+		servers: {
+			status: "accepted",
+			source: { scope: "user", path: "/fixture/server-hub.yaml", provenance: "file" },
+			retainedPriorValue: false,
+		},
+		currentIssue: {
+			status: "accepted",
+			source: { scope: "workspace", path: "/fixture/state.json", provenance: "file" },
+			retainedPriorValue: false,
+		},
+		...overrides,
+	};
+	return { ok: Object.values(concerns).every((concern) => concern.status === "accepted"), concerns };
+}
+
+export function configurationReloadHandler() {
+	return http.post("http://localhost/api/configuration/reload", () => Response.json(configurationReloadResult()));
 }
 
 /** Unrelated review scenarios explicitly opt out of configured destinations. */

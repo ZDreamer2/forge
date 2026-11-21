@@ -6,7 +6,12 @@ import userEvent from "@testing-library/user-event";
 import { createTestSuiteLifecycle } from "@zdreamer/forge-ts-react-frontend/testing";
 import { http } from "msw";
 import { expect, it, vi } from "vitest";
-import { fileHandler, unconfiguredHubHandler } from "../../../Lib/Testing/Testing";
+import {
+	configurationReloadHandler,
+	fileHandler,
+	noCurrentIssueHandler,
+	unconfiguredHubHandler,
+} from "../../../Lib/Testing/Testing";
 import { ForgeTheme } from "../../ForgeTheme/ForgeTheme";
 import { ChangesNavigator } from "../Components/ChangesNavigator/ChangesNavigator";
 import { SelectionViewer } from "../Components/SelectionViewer/SelectionViewer";
@@ -150,7 +155,7 @@ it("inspects canonical transitions, filtered entries and inclusive subtrees with
 	const view = (path: string, model = review) => (
 		<QueryClientProvider client={client}>
 			<ForgeTheme env="test">
-				<SelectionViewer onRefresh={() => {}} review={model} selectedPath={path} />
+				<SelectionViewer onRefreshSummary={() => {}} review={model} selectedPath={path} />
 			</ForgeTheme>
 		</QueryClientProvider>
 	);
@@ -363,6 +368,8 @@ it("coordinates both public data owners while retaining filters, disclosure, sel
 	]);
 	suite.createHttpScenario(
 		unconfiguredHubHandler(),
+		noCurrentIssueHandler(),
+		configurationReloadHandler(),
 		fileHandler(facts),
 		http.get("http://localhost/api/workspace", () => {
 			identityReads++;
@@ -517,7 +524,7 @@ it("owns signal disclosure and canonical source access independently of a naviga
 			<QueryClientProvider client={client}>
 				<ForgeTheme env="test">
 					<SelectionViewer
-						onRefresh={() => {}}
+						onRefreshSummary={() => {}}
 						review={analyzeChanges(facts, identity, initialFilters())}
 						signals={analyzeSignals(facts)}
 						selectedPath={path}
@@ -576,7 +583,7 @@ it("does not reopen viewer details for an obsolete unresolved inspection", async
 			<QueryClientProvider client={client}>
 				<ForgeTheme env="test">
 					<SelectionViewer
-						onRefresh={() => {}}
+						onRefreshSummary={() => {}}
 						review={analyzeChanges(facts, identity, initialFilters())}
 						signals={analyzeSignals(facts)}
 						selectedPath={path}
@@ -611,7 +618,7 @@ it("invalidates pending inspection after leaving its addressed target even when 
 			<QueryClientProvider client={client}>
 				<ForgeTheme env="test">
 					<SelectionViewer
-						onRefresh={() => {}}
+						onRefreshSummary={() => {}}
 						review={analyzeChanges(facts, identity, initialFilters())}
 						signals={analyzeSignals(facts)}
 						selectedPath={path}
@@ -633,6 +640,7 @@ it("restores the sidebar preference across remounts without losing it to tempora
 	const user = userEvent.setup();
 	const facts = analysis([node(".")]);
 	suite.createHttpScenario(
+		noCurrentIssueHandler(),
 		unconfiguredHubHandler(),
 		http.get("http://localhost/api/workspace", () => Response.json(identity)),
 		http.get("http://localhost/api/changes/analysis", () => Response.json(facts)),
@@ -688,6 +696,7 @@ it("keeps resizing usable when storage access, reads or writes are blocked", asy
 	const user = userEvent.setup();
 	const facts = analysis([node(".")]);
 	suite.createHttpScenario(
+		noCurrentIssueHandler(),
 		unconfiguredHubHandler(),
 		http.get("http://localhost/api/workspace", () => Response.json(identity)),
 		http.get("http://localhost/api/changes/analysis", () => Response.json(facts)),
@@ -770,7 +779,11 @@ it("shows source character facts beside canonical Markdown files while retaining
 					selectedPath="positive.md"
 					onSelect={onSelect}
 				/>
-				<SelectionViewer onRefresh={() => {}} review={analyzeChanges(facts, identity, filters)} selectedPath="." />
+				<SelectionViewer
+					onRefreshSummary={() => {}}
+					review={analyzeChanges(facts, identity, filters)}
+					selectedPath="."
+				/>
 			</ForgeTheme>
 		</QueryClientProvider>,
 	);

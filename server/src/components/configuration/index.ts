@@ -6,5 +6,6 @@ export {
 	type ConfigurationRead,
 	type ConfigurationReloadResult,
 	type ConfigurationSource,
+	type CurrentIssueSelection,
 	type ServerRegistration,
 } from "./internal/types.ts";

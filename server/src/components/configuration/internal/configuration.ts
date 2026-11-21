@@ -6,14 +6,21 @@ import {
 	type ConfigurationRead,
 	type ConfigurationReloadResult,
 	type ConfigurationSource,
+	type CurrentIssueSelection,
 	diagnostic,
 	type Loaded,
 	type ServerRegistration,
 } from "./types.ts";
 import { loadServerHubUrl, loadServers } from "./user-files.ts";
 
+interface Observation<T> {
+	readonly accepted: ConfigurationRead<T>;
+	readonly stale: boolean;
+}
+
 interface Concern<T> {
 	read(): ConfigurationRead<T>;
+	observe(): Observation<T>;
 	reload(): Promise<ConcernReloadResult>;
 	accept(value: T): void;
 }
@@ -23,27 +30,45 @@ function createConcern<T>(
 	path: string,
 	load: () => Promise<Loaded<T>>,
 ): Concern<T> {
-	let accepted: ConfigurationRead<T> = Object.freeze({
-		available: false,
-		source: Object.freeze({ scope, path, provenance: "file" }),
-		diagnostic: "$: configuration has not been initialized",
+	let observation: Observation<T> = Object.freeze({
+		accepted: Object.freeze({
+			available: false,
+			source: Object.freeze({ scope, path, provenance: "file" }),
+			diagnostic: "$: configuration has not been initialized",
+		}),
+		stale: true,
 	});
 	return {
-		read: () => accepted,
+		read: () => observation.accepted,
+		observe: () => observation,
 		accept(value) {
-			accepted = Object.freeze({ available: true, value, source: Object.freeze({ scope, path, provenance: "file" }) });
+			observation = Object.freeze({
+				accepted: Object.freeze({
+					available: true as const,
+					value,
+					source: Object.freeze({ scope, path, provenance: "file" }),
+				}),
+				stale: false,
+			});
 		},
 		async reload() {
 			try {
 				const loaded = await load();
 				const source = Object.freeze({ scope, path, provenance: loaded.provenance });
-				accepted = Object.freeze({ available: true, value: loaded.value, source });
+				observation = Object.freeze({
+					accepted: Object.freeze({ available: true as const, value: loaded.value, source }),
+					stale: false,
+				});
 				return Object.freeze({ status: "accepted", source, retainedPriorValue: false });
 			} catch (error) {
 				const source = Object.freeze({ scope, path, provenance: "file" as const });
 				const message = diagnostic(error);
+				const accepted = observation.accepted;
 				const retainedPriorValue = accepted.available;
-				if (!accepted.available) accepted = Object.freeze({ available: false, source, diagnostic: message });
+				observation = Object.freeze({
+					accepted: accepted.available ? accepted : Object.freeze({ available: false, source, diagnostic: message }),
+					stale: true,
+				});
 				return Object.freeze({ status: "rejected", source, retainedPriorValue, diagnostic: message });
 			}
 		},
@@ -85,6 +110,12 @@ export async function createConfiguration(deps: ConfigurationLocations) {
 		readServerHubUrl: serverHubUrl.read,
 		readServers: servers.read,
 		readCurrentIssue: currentIssue.read,
+		observeCurrentIssue(): CurrentIssueSelection {
+			const { accepted, stale } = currentIssue.observe();
+			return accepted.available
+				? Object.freeze({ available: true, directory: accepted.value, stale })
+				: Object.freeze({ available: false, stale: true });
+		},
 		reload,
 		writeCurrentIssue(directory: string): Promise<void> {
 			return serial(async () => currentIssue.accept(await writeCurrentIssue(statePath, deps.workspaceRoot, directory)));

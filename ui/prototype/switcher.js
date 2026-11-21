@@ -9,6 +9,28 @@
 		{ id: "admin", name: "Admin", status: "reachable" },
 	];
 	const current = "bico-2";
+	const issueExamples = {
+		selected: "plans/ZDreamer/30476-SeriyaDorabotok2Po",
+		long: "/workspaces/shared/development/plans/Team/30476-A-very-long-issue-directory-name-for-header-overflow",
+		none: "No current issue",
+		unavailable: "Current issue unavailable",
+		stale: "plans/ZDreamer/30476-SeriyaDorabotok2Po (stale)",
+	};
+	document.getElementById("refresh").addEventListener("click", () => {
+		const state = document.getElementById("issue-scenario").value;
+		const issue = document.getElementById("current-issue");
+		const text = issueExamples[state];
+		issue.textContent = text;
+		issue.title =
+			state === "stale"
+				? `${text} · Could not refresh current issue; showing the last accepted selection. Use Refresh to retry.`
+				: text;
+		issue.dataset.state = state;
+		issue.setAttribute(
+			"aria-label",
+			state === "selected" || state === "long" ? `Current issue directory: ${text}` : text,
+		);
+	});
 	const nav = document.getElementById("server-switcher");
 	const strip = document.getElementById("server-strip");
 	const overflow = document.getElementById("server-overflow");
@@ -64,7 +86,7 @@
 		const buttons = [...strip.children];
 		for (const button of buttons) button.hidden = false;
 		overflow.hidden = false;
-		const gap = 4;
+		const gap = Number.parseFloat(getComputedStyle(nav).columnGap) || 0;
 		const widths = buttons.map((button) => button.getBoundingClientRect().width);
 		const total = widths.reduce((sum, width) => sum + width, 0) + gap * (buttons.length - 1);
 		if (total <= nav.clientWidth) {

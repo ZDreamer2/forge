@@ -20,6 +20,10 @@ export type ConfigurationRead<T> =
 	| { readonly available: true; readonly value: T; readonly source: ConfigurationSource }
 	| { readonly available: false; readonly source: ConfigurationSource; readonly diagnostic: string };
 
+export type CurrentIssueSelection =
+	| { readonly available: true; readonly directory: string | undefined; readonly stale: boolean }
+	| { readonly available: false; readonly stale: true };
+
 export type ConcernReloadResult =
 	| { readonly status: "accepted"; readonly source: ConfigurationSource; readonly retainedPriorValue: false }
 	| {

@@ -85,7 +85,7 @@ export function ChangesNavigator({
 						)}
 						<h2>Changes</h2>
 						<Tooltip
-							label="Refresh the workspace identity, change summary and active file."
+							label="Refresh workspace changes, current issue and local configuration."
 							events={{ hover: true, focus: true, touch: true }}
 						>
 							<ActionIcon

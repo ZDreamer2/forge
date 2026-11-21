@@ -29,6 +29,50 @@ async function contents(path: string) {
 	return JSON.parse(await readFile(path, "utf8"));
 }
 
+test("selection observations keep accepted value and freshness coherent across reloads and writes", async (t) => {
+	const f = await fixture(t);
+	const owner = await createConfiguration(f.locations);
+	assert.deepEqual(owner.observeCurrentIssue(), { available: true, directory: undefined, stale: false });
+	const initial = owner.readCurrentIssue();
+	await mkdir(join(f.locations.guidanceDirectory, ".local"));
+	await writeFile(f.state, "{invalid");
+	await owner.reload();
+	assert.strictEqual(owner.readCurrentIssue(), initial);
+	assert.deepEqual(owner.observeCurrentIssue(), { available: true, directory: undefined, stale: true });
+	await assert.rejects(owner.writeCurrentIssue("plans/41-Rejected"), ConfigurationError);
+	assert.deepEqual(owner.observeCurrentIssue(), { available: true, directory: undefined, stale: true });
+	await writeFile(f.state, "{}");
+	await owner.writeCurrentIssue("plans/42-Written");
+	const written = owner.observeCurrentIssue();
+	assert.deepEqual(written, {
+		available: true,
+		directory: join(f.locations.workspaceRoot, "plans/42-Written"),
+		stale: false,
+	});
+	assert.ok(Object.isFrozen(written));
+	const accepted = owner.readCurrentIssue();
+	await writeFile(f.state, "{invalid");
+	await owner.reload();
+	assert.strictEqual(owner.readCurrentIssue(), accepted);
+	assert.deepEqual(owner.observeCurrentIssue(), { ...written, stale: true });
+	assert.equal(written.stale, false, "Previously returned observations stay immutable");
+	const fresh = await createConfiguration(f.locations);
+	assert.deepEqual(fresh.observeCurrentIssue(), { available: false, stale: true });
+	await writeFile(f.state, JSON.stringify({ current_issue: { directory: "plans/43-Reloaded" } }));
+	await owner.reload();
+	assert.deepEqual(owner.observeCurrentIssue(), {
+		available: true,
+		directory: join(f.locations.workspaceRoot, "plans/43-Reloaded"),
+		stale: false,
+	});
+	await fresh.writeCurrentIssue("plans/44-RecoveredByWrite");
+	assert.deepEqual(fresh.observeCurrentIssue(), {
+		available: true,
+		directory: join(f.locations.workspaceRoot, "plans/44-RecoveredByWrite"),
+		stale: false,
+	});
+});
+
 test("selection writes honor external guides, preserve literal unrelated keys, and reread fresh state", async (t) => {
 	const f = await fixture(t);
 	await mkdir(join(f.locations.guidanceDirectory, ".local"));

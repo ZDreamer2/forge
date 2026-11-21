@@ -12,6 +12,7 @@ Both modes use bundled assets and fictional workspace data; the page does not in
 ## Explore the demo
 
 - Explore the header's Bico 1–5, Eden and Admin destinations. Bico 2 is current; example dots include reachable, unavailable, unknown and stale observations. Narrow the window to reveal More, which lists every destination and its status. Clicking previews same-tab navigation without leaving the Bico 2 fixture.
+- The active server's selected issue directory appears as plain text after the workspace buttons. In the information menu, choose an Issue selection example, then click Refresh workspace to apply the simulated external change. Examples cover a normal directory, a long absolute directory, no selection, unavailable configuration and a retained stale selection. Long paths truncate with their full value on hover; the prototype does not resolve actual issue state.
 - Toggle file types and importance categories. The None importance category starts disabled; all types and High/Medium/Low start enabled. Select-all/deselect-all icons affect both dimensions.
 - Explore one workspace tree: the `Bico 2` root (workspace-relative path `.`) contains the nested repository at `library/tools/forge`, marked with the repository icon. Filters prune all empty branches, including repository roots; ancestor summaries include matching nested-repository files once.
 - Select files or folders; click the selected name again to clear selection. Ctrl+Click selects and copies its workspace-relative path.

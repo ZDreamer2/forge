@@ -35,14 +35,15 @@ its design context.
 | Component | Responsibility | Outgoing component imports |
 | --- | --- | --- |
 | `workspace-config` | Trusted authored workspace knowledge: registered codebases, declared repositories, display name and guide composition | None |
-| `configuration` | Accepted user hub settings and workspace current-issue storage, with explicit independent concern reload | None |
+| `configuration` | Accepted user hub settings and workspace current-issue selection storage, with freshness observations and independent concern reload | None |
+| `current-issue` | Tracker-neutral issue context derived from a supplied selection/freshness observation, without storage or filesystem validation knowledge | None |
 | `server-hub` | Independent hosted observations and selected-hub consumption; background refresh and reconciliation | configuration (type-only) |
 | `workspace-repositories` | Observed participating repositories: startup resolution, status, path participation | workspace-config |
 | `workspace-tree` | Canonical tree vocabulary, ownership and derived review data | workspace-config |
 | `tree-sources` | Builds base trees from sources of workspace state, with bounded source capabilities | workspace-tree, workspace-repositories, workspace-config |
 | `tree-analysis` | Schedules applicable guide hooks per node over a run-local tree facade and finalizes review metadata | workspace-tree, workspace-config |
 | `guide-extensions` | Discovers and validates trusted guide modules; publishes the authoring contract listing engine-known hooks | workspace-config, tree-analysis |
-| `http-api` | Domain endpoints: selects a source, builds and analyzes its tree, maps results to the wire contract; validates reload requests | tree-sources, tree-analysis, workspace-tree, workspace-repositories, workspace-config, api-contract; configuration, server-hub (type-only) |
+| `http-api` | Domain endpoints: selects a source, builds and analyzes its tree, maps results to the wire contract; validates reload requests | tree-sources, tree-analysis, workspace-tree, workspace-repositories, workspace-config, api-contract; configuration, server-hub, current-issue (type-only) |
 | `api-contract` | Browser-safe wire vocabulary consumed by server and UI; contract changes also require consumer verification | None |
 | `ui-assets` | Delivers installed HTML and bundled assets through protected HTTP routes | None |
 
@@ -57,8 +58,11 @@ display projections from that vocabulary.
 An explicit startup role constructs the hosted hub; every server has a separate
 selected-hub consumer. App starts both after listening and drains both at shutdown.
 App serializes configuration reload with accepted registrations and source selection;
-the configuration owner retains storage authority. Hosting and consuming are
-independent: consumption uses only an explicitly selected URL, including for self.
+the configuration owner retains storage authority. Configuration publishes current-issue
+selection and freshness as one observation after reloads and successful writes; the
+stateless current-issue interpreter derives tracker-neutral context from that
+observation. Hosting and consuming are independent: consumption uses only an
+explicitly selected URL, including for self.
 HTTP inspection maps each owner separately, so hosting never relays a learned list
 or grants authority over registered workspaces. The
 [hub guide](../server/src/components/server-hub/docs/UnitGuide.md) owns observation

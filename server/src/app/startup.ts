@@ -1,5 +1,6 @@
 import { basename } from "node:path";
 import { createConfiguration } from "../components/configuration/index.ts";
+import { resolveCurrentIssue } from "../components/current-issue/index.ts";
 import { loadGuideExtensions } from "../components/guide-extensions/index.ts";
 import { resolveWorkspaceGuidance } from "../components/http-api/index.ts";
 import { createSelectedHub, createServerHub, type SelectedHubSource } from "../components/server-hub/index.ts";
@@ -105,6 +106,7 @@ export async function start(options: Options) {
 		const app = createHttpApp({
 			...snapshot,
 			reloadConfiguration,
+			inspectCurrentIssue: () => resolveCurrentIssue(config.root, configuration.observeCurrentIssue()),
 			inspectSelectedHub: selectedHub.inspect,
 			...(hub ? { serverHub: { inspectServerHub: hub.inspect } } : {}),
 			discoverChanges: collection.collect,
