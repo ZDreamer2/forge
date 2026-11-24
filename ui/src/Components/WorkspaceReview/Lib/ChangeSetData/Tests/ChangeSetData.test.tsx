@@ -255,16 +255,24 @@ it("Refresh cancels obsolete complete work and awaits analysis plus the active s
 		void result.current.selected.loadComplete();
 	});
 	await waitFor(() => expect(obsolete.request).toBeDefined());
+	await waitFor(() => expect(result.current.changes.analysis.isSuccess).toBe(true));
+	const refreshedAnalysis = network.deferResponse();
 	const refreshed = network.deferResponse();
-	network.use(http.get("http://localhost/api/changes/file", ({ request }) => refreshed.handle(request)));
+	network.use(
+		http.get("http://localhost/api/changes/analysis", ({ request }) => refreshedAnalysis.handle(request)),
+		http.get("http://localhost/api/changes/file", ({ request }) => refreshed.handle(request)),
+	);
 	let finished = false;
 	act(() => {
 		void result.current.changes.refresh("a").then(() => {
 			finished = true;
 		});
 	});
-	await waitFor(() => expect(refreshed.request).toBeDefined());
+	await waitFor(() => expect(refreshedAnalysis.request).toBeDefined());
+	expect(refreshed.request).toBeUndefined();
 	expect(obsolete.request?.signal.aborted).toBe(true);
+	await act(async () => refreshedAnalysis.release(new Response(null, { status: 503 })));
+	await waitFor(() => expect(refreshed.request).toBeDefined());
 	expect(finished).toBe(false);
 	expect(result.current.selected.file.data).toEqual(textFile("a", "1"));
 	expect(result.current.changes.updating).toBe(true);

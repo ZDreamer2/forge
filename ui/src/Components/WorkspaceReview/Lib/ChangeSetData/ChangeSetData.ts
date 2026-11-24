@@ -1,5 +1,6 @@
 import type { WorkspaceFileDiff } from "@forge/api-contract";
 import { type QueryClient, queryOptions, useIsFetching, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useRef } from "react";
 import type { WorkspaceAnalysis } from "../../Internal/guidance";
 import { read, readPolicy } from "../../Internal/readPolicy";
 
@@ -42,16 +43,19 @@ function fileRead(queryClient: QueryClient, path: string, context: 3 | "all") {
 export function useChangeSetAnalysis() {
 	const queryClient = useQueryClient();
 	const analysis = useQuery(analysisRead);
+	const activeRefresh = useRef<Promise<void> | undefined>(undefined);
 	const filesUpdating = useIsFetching({ queryKey: filePrefix, predicate: (query) => query.queryKey[3] === 3 });
 	return {
 		analysis,
 		updating: analysis.isFetching || filesUpdating > 0,
-		refresh: async (selectedPath?: string) => {
-			await queryClient.cancelQueries({ queryKey: filePrefix });
-			await retireComplete(queryClient);
-			await Promise.all([
-				analysis.refetch({ cancelRefetch: false }),
-				queryClient.refetchQueries(
+		refresh: (selectedPath?: string) => {
+			if (activeRefresh.current) return activeRefresh.current;
+			activeRefresh.current = (async () => {
+				await queryClient.cancelQueries({ queryKey: filePrefix });
+				await retireComplete(queryClient);
+				// Analysis replaces server discovery before the selected patch reuses it.
+				await analysis.refetch({ cancelRefetch: false });
+				await queryClient.refetchQueries(
 					{
 						queryKey: selectedPath === undefined ? filePrefix : fileKey(selectedPath, 3),
 						exact: selectedPath !== undefined,
@@ -59,8 +63,11 @@ export function useChangeSetAnalysis() {
 						predicate: (query) => query.queryKey[3] === 3,
 					},
 					{ cancelRefetch: false },
-				),
-			]);
+				);
+			})().finally(() => {
+				activeRefresh.current = undefined;
+			});
+			return activeRefresh.current;
 		},
 	};
 }

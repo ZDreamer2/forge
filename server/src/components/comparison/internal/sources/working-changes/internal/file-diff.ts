@@ -4,6 +4,7 @@ import {
 	FILE_PATCH_LIMIT,
 	GitOutputLimitError,
 	type GitProcess,
+	preflightRepository,
 } from "../../../../../../lib/git/index.ts";
 import {
 	createScope,
@@ -14,6 +15,7 @@ import {
 import type { WorkspaceTree } from "../../../../../workspace-tree/index.ts";
 import type { FileDiffMetadata, FileDiffResult, FilePatchContext, FileSide } from "../../../file-diff-result.ts";
 import { createCurrentFileValidation } from "./current-file-validation.ts";
+import { validateRepositoryIdentity } from "./current-path.ts";
 import { materializeChange } from "./pair-statistics.ts";
 import type { Descriptor } from "./types.ts";
 
@@ -41,6 +43,7 @@ export function createFileDiff(deps: FileDeps) {
 				.sort((a, b) => b.path.length - a.path.length)
 				.find((r) => inside(resolve(deps.root, r.path), resolve(deps.root, path)));
 			if (repository?.status !== "available") throw new SourceForbiddenError("Path does not participate");
+			await validateRepositoryIdentity(deps, repository, signal);
 			const participant = resolve(deps.root, repository.path);
 			const local = relative(repository.gitRoot, resolve(deps.root, path)).split(sep).join("/");
 			if (
@@ -55,6 +58,8 @@ export function createFileDiff(deps: FileDeps) {
 			return { kind: "not_changed" };
 		}
 		const node = tree.nodes.get(path);
+		await validateRepositoryIdentity(deps, descriptor.repository, signal);
+		await preflightRepository(deps.git, descriptor.repository.gitRoot, signal);
 		await validateCurrent(descriptor, node, signal);
 		const c = await materializeChange(deps.git, descriptor.repository.gitRoot, descriptor.change, signal);
 		const oldPath = node?.base?.path ?? path;

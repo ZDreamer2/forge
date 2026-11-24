@@ -4,8 +4,8 @@ Owns domain HTTP endpoints, selecting sources and mapping domain results into
 browser-safe `api-contract` shapes. It combines sources with analysis; domain
 rules remain with their respective owners.
 
-Change routes await shared fresh discovery under independent app-owned request
-budgets. After discovery, each route checks its signal before starting source work.
+Change routes await shared discovery under independent app-owned request budgets.
+Listing and analysis refresh discovery; file reads reuse a settled result when available. After discovery, each route checks its signal before starting source work.
 Source work (tree materialization, file patches and size probes) registers with
 the request owner for abort and drain before disposal. Shared discovery remains
 independently owned; arbitrary authored-handler promises may be abandoned when

@@ -237,7 +237,7 @@ The [analysis contract](analysis.md) defines the node fields, guidance and failu
 #### Read file diff
 
 `GET /changes/file?path=<canonical-change-path>[&context=3|all]` selects a change
-from fresh discovery and returns reconciled sides, statistics, ownership, baseline
+from retained or newly acquired discovery and returns reconciled sides, statistics, ownership, baseline
 and a kind-specific patch result. Default `context=3` returns three unchanged lines
 around hunks; `all` supplies complete represented context for expansion. An
 unchanged/disappeared selection has kind `not_changed`; failures return no partial

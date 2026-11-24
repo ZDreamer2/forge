@@ -52,9 +52,11 @@ owners in that order. All response object keys, including `__proto__`, are ordin
 ## Observation, effects and lifecycle
 
 Results are live observations without atomic cross-repository/request snapshots.
-Overlapping GET/HEAD requests share active workspace-wide discovery, cleared on
-settlement; later requests rediscover. Disconnecting one client does not cancel
-shared discovery. Discovery has finite command/output/total bounds.
+Change listing and analysis start fresh discovery or join discovery already in
+flight. The server retains one successful discovery for file reads until the
+next discovery starts or the server shuts down. File reads discover on a miss.
+Failures are not retained. Disconnecting one client does not cancel shared
+discovery. Discovery has finite command/output/total bounds.
 
 Change listing, analysis and file requests each have an independent 30-second budget
 including discovery wait. Each owns its statistics acquisition and subsequent source
@@ -75,10 +77,12 @@ outside the read-only effects guarantee.
 ## Read file diff
 
 `GET /changes/file?path=<canonical-change-path>[&context=3|all]` selects a change
-from fresh workspace-wide discovery without handlers. Statistics and patch
+from the retained or newly discovered workspace comparison without handlers.
+Membership, pairing, and any statistics already acquired during discovery can be
+older than the live patch bytes. Read changes or analysis again to refresh those
+facts; a newly changed file need not be visible beforehand. Statistics and patch
 acquisition use only the selected finalized pair and resolved comparison context;
-unrelated statistics-only work and its failures are excluded. Discovery, repository,
-reconciliation, membership and ownership failures remain authoritative. Selected
+unrelated statistics-only work and its failures are excluded. Selected repository,
 statistics/read/patch failures return `internal_error` without partial success.
 
 Default `context=3` returns three unchanged lines around hunks; `all` returns complete
@@ -122,8 +126,7 @@ hunks/counts and independent kind metadata without guaranteeing executable
   short diff and show expansion failure. Never truncate successful output. Bounds
   exclude native Git/filter allocations before stdout; application output/buffers,
   temporary resources and lifetime remain bounded.
-- Fix the baseline once per operation. Context reloads are fresh observations, not
-  pinned working bytes; clients own freshness and reject incompatible
+- Fix the baseline per discovery. Context reloads still read live working bytes; clients own freshness and reject incompatible
   initial/expanded results. A required side disappearing/changing kind or an
   available participant/Git/read/filter failure returns `internal_error`, not missing
   content. Unknown paths cannot authorize reads. Shared budget, cancellation,

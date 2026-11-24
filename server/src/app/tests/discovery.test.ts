@@ -149,7 +149,16 @@ test("overlapping files and analysis share only live discovery and cancelling on
 		((await revisit.json()) as Extract<WorkspaceFileDiff, { kind: "text" }>).patch.includes("+fresh revisit"),
 		true,
 	);
-	assert.equal(discoveryCount, 2, "a settled observation is never reused");
+	await writeFile(join(service.root, "later.txt"), "new member\n");
+	assert.deepEqual(await (await service.request("/file?path=later.txt")).json(), {
+		kind: "not_changed",
+		codebases: {},
+	});
+	assert.equal(discoveryCount, 1, "file switches reuse discovery after analysis settles");
+	assert.equal((await service.request("/analysis")).status, 200);
+	const latest = (await (await service.request("/file?path=later.txt")).json()) as WorkspaceFileDiff;
+	assert.equal(latest.kind, "text");
+	assert.equal(discoveryCount, 2, "analysis refreshes membership for subsequent file reads");
 });
 
 test("file statistics failures are operation-scoped while analysis and changes still materialize every entry", async (t) => {
@@ -175,7 +184,7 @@ test("file statistics failures are operation-scoped while analysis and changes s
 	}
 	assert.equal(unrelatedStatistics, 3);
 	failDiscovery = true;
-	for (const path of ["/file?path=ordinary.txt", "/file?path=unknown.txt", "/analysis", ""]) {
+	for (const path of ["/analysis", "/file?path=ordinary.txt", "/file?path=unknown.txt", ""]) {
 		assert.equal((await service.request(path)).status, 500, "fresh discovery failures stay authoritative");
 	}
 	assert.equal(unrelatedStatistics, 3, "discovery fails before any statistics projection starts");

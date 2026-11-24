@@ -15,6 +15,22 @@ interface Deps {
 	readonly repositories: readonly RepositoryResolution[];
 	readonly git: GitProcess;
 }
+export async function validateRepositoryIdentity(
+	deps: Pick<Deps, "root" | "git">,
+	repository: Extract<RepositoryResolution, { status: "available" }>,
+	signal?: AbortSignal,
+) {
+	const participant = resolve(deps.root, repository.path);
+	if ((await realpath(participant)) !== participant || (await realpath(repository.gitRoot)) !== repository.gitRoot)
+		throw new Error("Participating repository location changed");
+	signal?.throwIfAborted();
+	const probe = await deps.git(participant, ["rev-parse", "--path-format=absolute", "--show-toplevel"], { signal });
+	signal?.throwIfAborted();
+	if (probe.code !== 0) throw gitFailure("repository identity", probe);
+	if (!probe.stdout.equals(Buffer.from(`${repository.gitRoot}\n`)))
+		throw new Error("Participating repository Git root changed");
+}
+
 export function createCurrentPath(deps: Deps) {
 	return async (
 		repository: Extract<RepositoryResolution, { status: "available" }>,
@@ -59,14 +75,7 @@ export function createCurrentPath(deps: Deps) {
 				throw new Error("File crosses an undeclared repository boundary");
 			}
 		}
-		if ((await canonical(participant)) !== participant || (await canonical(repository.gitRoot)) !== repository.gitRoot)
-			throw new Error("Participating repository location changed");
-		signal?.throwIfAborted();
-		const probe = await deps.git(participant, ["rev-parse", "--path-format=absolute", "--show-toplevel"], { signal });
-		signal?.throwIfAborted();
-		if (probe.code !== 0) throw gitFailure("size repository identity", probe);
-		if (!probe.stdout.equals(Buffer.from(`${repository.gitRoot}\n`)))
-			throw new Error("Participating repository Git root changed");
+		await validateRepositoryIdentity(deps, repository, signal);
 		return { target, stat: await observe(target) };
 	};
 }

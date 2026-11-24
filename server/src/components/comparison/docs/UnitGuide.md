@@ -33,8 +33,9 @@ statistics and patch. Both reuse the discovered baseline and comparison context
 without mutating shared descriptors. Discovered facts and collected changes have
 distinct types; only complete trees become analysis inputs and authorize `currentByteSize`.
 
-App ownership shares active discovery and clears it on settlement. Each request
-owns its materialization/patch work independently. Bounded repository lanes cancel
+The app shares in-flight discovery and retains the latest successful discovery
+for file reads. Listing and analysis refresh it. Each request owns its
+materialization/patch work independently. Bounded repository lanes cancel
 and join peers before propagating failure. Omitting unrelated statistics also
 excludes their failures from a selected-file operation; the
 [change contract](../../../../docs/protocol/changes.md) owns that failure scope and observable limits.

@@ -19,7 +19,7 @@ export type WorkspaceRouteDeps = {
 	root: string;
 	name: string;
 	repositories: readonly RepositoryResolution[];
-	discoverChanges: () => Promise<DiscoveredComparison>;
+	discoverChanges: (refresh?: boolean) => Promise<DiscoveredComparison>;
 	changesRequests: WorkspaceRouteDeps["analysis"];
 	analysis: {
 		run: <T>(
@@ -49,7 +49,7 @@ export function createWorkspaceRoutes({
 	routes.get("/workspace", (context) => context.json(identity));
 	routes.get("/changes", async (context) => {
 		const tree = await changesRequests.run(async (signal, own) => {
-			const discovery = await discoverChanges();
+			const discovery = await discoverChanges(true);
 			signal.throwIfAborted();
 			return (await own(discovery.materialize({ signal }))).tree;
 		}, context.req.raw.signal);
@@ -57,7 +57,7 @@ export function createWorkspaceRoutes({
 	});
 	routes.get("/changes/analysis", async (context) => {
 		const result = await analysis.run(async (signal, own) => {
-			const discovery = await discoverChanges();
+			const discovery = await discoverChanges(true);
 			signal.throwIfAborted();
 			const { tree, currentByteSize } = await own(discovery.materialize({ signal, characterDeltas: true }));
 			return analyze(tree, {

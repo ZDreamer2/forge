@@ -115,8 +115,9 @@ and releases inactive patch data. Explicit expansion alone acquires complete
 context. Every new short request and coordinated Refresh retires complete context,
 including when the short reload fails and leaves visibly stale usable content.
 Expansion resumes only after the short read recovers successfully.
-Refresh awaits analysis and the active short read; workspace-context retry remains
-independent. Filters, signals and view mode do not change file request identity.
+Refresh completes the analysis attempt before reloading the active short patch so
+the patch can reuse the refreshed server discovery. An analysis failure does not
+skip the patch attempt; workspace-context retry remains independent. Filters, signals and view mode do not change file request identity.
 
 FileDiff owns the unified/split preference for the mounted review, observation-local
 parser models, context compatibility, expansion and local recovery. Its private

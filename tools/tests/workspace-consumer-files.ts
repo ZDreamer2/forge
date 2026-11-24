@@ -181,7 +181,8 @@ export async function verifyInstalledFiles({
 		assert.equal((await diff("app/normalized.txt")).kind, "text");
 		renameSync(join(workspace, "nested/.git"), join(workspace, "nested/git-unavailable"));
 		try {
-			const failed = await request("/api/changes/file?path=app%2Fnormalized.txt");
+			assert.equal((await diff("app/normalized.txt")).kind, "text", "cached file reads isolate unrelated repositories");
+			const failed = await request("/api/changes/file?path=nested%2Fbinary.dat");
 			assert.equal(failed.status, 500);
 			assert.deepEqual(await failed.json(), { error: { code: "internal_error", message: "Internal server error" } });
 		} finally {
@@ -189,8 +190,11 @@ export async function verifyInstalledFiles({
 		}
 		assert.equal((await diff("app/normalized.txt")).kind, "text");
 		write("app/normalized.txt", "old\r\n");
+		assert.equal((await diff("app/normalized.txt")).kind, "metadata_only");
+		assert.equal((await request("/api/changes")).status, 200);
 		assert.equal((await diff("app/normalized.txt")).kind, "not_changed");
 		write("app/normalized.txt", "\uFEFFnew\r\nlast");
+		assert.equal((await request("/api/changes")).status, 200);
 		assert.equal((await diff("app/normalized.txt")).kind, "text");
 		assert.deepEqual(sourceState(workspace), beforeStartup);
 		assert.deepEqual(await server.stop("SIGTERM"), { code: 0, signal: null }, server.stderr());

@@ -446,10 +446,11 @@ test("assembled file routes return live patches and context while isolating anal
 	assert.equal((await fetch(`${server.address}/api/changes/analysis`)).status, 500);
 	assert.equal((await fetch(`${server.address}/api/changes/file?path=tracked.txt`, { method: "HEAD" })).status, 200);
 	await writeFixtureFile(join(input.root, "tracked.txt"), "old\n");
-	assert.equal(
-		((await (await fetch(`${server.address}/api/changes/file?path=tracked.txt`)).json()) as { kind: string }).kind,
-		"not_changed",
-	);
+	const readKind = async () =>
+		((await (await fetch(`${server.address}/api/changes/file?path=tracked.txt`)).json()) as { kind: string }).kind;
+	assert.equal(await readKind(), "metadata_only", "the selected patch uses live bytes and retained membership");
+	assert.equal((await fetch(`${server.address}/api/changes`)).status, 200);
+	assert.equal(await readKind(), "not_changed");
 	assert.deepEqual(await readFile(join(input.directory, ".git/index")), index);
 	await rm(join(input.directory, ".git"), { recursive: true });
 	const failed = await fetch(`${server.address}/api/changes/file?path=tracked.txt`);
