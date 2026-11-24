@@ -11,6 +11,7 @@ import { resolveRepositories } from "../components/workspace-repositories/index.
 import { createGitProcess } from "../lib/git/index.ts";
 import { createAnalysis } from "./analysis.ts";
 import { createCollection } from "./collection.ts";
+import { createComparisonSelector } from "./comparison-selection.ts";
 import { loadConfig } from "./config.ts";
 import { createFileRequests } from "./file-requests.ts";
 import { createHttpApp } from "./http.ts";
@@ -48,12 +49,11 @@ export async function start(options: Options) {
 	const git = createGitProcess(options.env);
 	const repositories = await resolveRepositories(config.root, workspaceConfig.repositories, git);
 	const snapshot = Object.freeze({ root: config.root, name, workspaceConfig, repositories, guidance });
-	const changes = createWorkingComparison({
-		root: config.root,
+	const selectComparison = createComparisonSelector({
 		repositories,
-		codebases,
-		git,
+		workingChanges: createWorkingComparison({ root: config.root, repositories, codebases, git }),
 	});
+	const changes = selectComparison({ kind: "working-changes" });
 	const extensions = await loadGuideExtensions(workspaceConfig);
 	for (const registration of extensions) {
 		if (registration.error) {

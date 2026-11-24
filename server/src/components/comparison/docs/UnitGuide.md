@@ -14,9 +14,13 @@ the materialized tree's right-hand side.
 A live discovery can resolve baselines without freezing working bytes. A pinned
 version identifies fixed comparison inputs within the selected source; reads must
 use those inputs or fail, not fall forward to a newer version. Selection and
-version transport are outside the interface. The app constructs the working-changes
-source and shares active discovery; HTTP routes consume the discovered comparison
-without depending on its concrete source.
+version transport are outside the interface. The app's typed comparison selector
+resolves a selection to a configured source; only working changes is wired in
+production. The ChunkPlan prototype selection names an exact workspace-relative
+`ChunkPlan.md`, not an issue or chunk number. The selector checks path syntax;
+checking filesystem containment and opening the document belong to the eventual
+source. HTTP routes consume the discovered comparison without depending on its
+concrete source.
 
 ## Discovery and materialization
 
