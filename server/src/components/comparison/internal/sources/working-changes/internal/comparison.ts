@@ -1,4 +1,4 @@
-import { type GitProcess, gitFailure } from "../../../../../lib/git/index.ts";
+import { type GitProcess, gitFailure } from "../../../../../../lib/git/index.ts";
 import { line, parseComparison, records } from "./comparison-records.ts";
 import { correctPairs, wholeAddition } from "./pair-statistics.ts";
 import type { ComparedChange, DiscoveredChange, ResolvedBaseline } from "./types.ts";

@@ -1,19 +1,20 @@
 import { lstat, realpath } from "node:fs/promises";
 import { relative, resolve, sep } from "node:path";
-import { type GitProcess, gitFailure, preflightRepository } from "../../../../../lib/git/index.ts";
-import type { RootedCodebase } from "../../../../workspace-config/index.ts";
+import { type GitProcess, gitFailure, preflightRepository } from "../../../../../../lib/git/index.ts";
+import type { RootedCodebase } from "../../../../../workspace-config/index.ts";
 import {
 	createScope,
 	inside,
 	type RepositoryResolution,
 	repositoryExclusions,
-} from "../../../../workspace-repositories/index.ts";
+} from "../../../../../workspace-repositories/index.ts";
 import {
 	createWorkspaceTree,
 	type TreeEntry,
 	type TreeNode,
 	type WorkspaceTree,
-} from "../../../../workspace-tree/index.ts";
+} from "../../../../../workspace-tree/index.ts";
+import type { ComparisonSource } from "../../../comparison-source.ts";
 import { createCharacterDelta } from "./character-delta.ts";
 import { compare } from "./comparison.ts";
 import { line } from "./comparison-records.ts";
@@ -22,7 +23,7 @@ import { createFileDiff } from "./file-diff.ts";
 import { materializeChange } from "./pair-statistics.ts";
 import type { Descriptor } from "./types.ts";
 
-export interface WorkingChangesDiscovery {
+interface WorkingChangesDiscovery {
 	readonly kind: "working-changes-discovery";
 }
 
@@ -37,6 +38,23 @@ function side(mode: string): { kind: "file" | "symlink" | "directory" } | undefi
 	return mode === "000000"
 		? undefined
 		: { kind: mode === "120000" ? "symlink" : mode === "040000" ? "directory" : "file" };
+}
+
+export function createWorkingComparison(deps: Deps): ComparisonSource {
+	const changes = createWorkingChanges(deps);
+	return {
+		async discover(signal) {
+			const discovery = await changes.discover(signal);
+			return {
+				identity: { kind: "live" },
+				async materialize({ signal, characterDeltas }) {
+					const tree = await changes.materialize(discovery, signal, { characterDeltas });
+					return { tree, currentByteSize: (node, signal) => changes.currentByteSize(tree, node, signal) };
+				},
+				fileDiff: ({ path, signal, context }) => changes.fileDiff(discovery, path, signal, context),
+			};
+		},
+	};
 }
 
 export function createWorkingChanges(deps: Deps) {

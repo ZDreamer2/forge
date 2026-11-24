@@ -1,6 +1,6 @@
-import { createFilePatch, GitOutputLimitError, type GitProcess } from "../../../../../lib/git/index.ts";
-import type { RepositoryResolution } from "../../../../workspace-repositories/index.ts";
-import type { TreeNode } from "../../../../workspace-tree/index.ts";
+import { createFilePatch, GitOutputLimitError, type GitProcess } from "../../../../../../lib/git/index.ts";
+import type { RepositoryResolution } from "../../../../../workspace-repositories/index.ts";
+import type { TreeNode } from "../../../../../workspace-tree/index.ts";
 import { createCurrentFileValidation } from "./current-file-validation.ts";
 import type { CollectedChange, Descriptor } from "./types.ts";
 

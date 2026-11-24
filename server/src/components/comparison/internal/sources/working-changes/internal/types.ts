@@ -1,5 +1,5 @@
-import type { FileComparison } from "../../../../../lib/git/index.ts";
-import type { RepositoryResolution } from "../../../../workspace-repositories/index.ts";
+import type { FileComparison } from "../../../../../../lib/git/index.ts";
+import type { RepositoryResolution } from "../../../../../workspace-repositories/index.ts";
 
 /** Facts parsed from Git before boundary corrections and pair reconciliation. */
 export interface ComparedChange {

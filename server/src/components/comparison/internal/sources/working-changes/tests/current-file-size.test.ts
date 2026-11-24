@@ -4,9 +4,9 @@ import { mkdir, mkdtemp, readFile, rename, rm, symlink, writeFile } from "node:f
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type TestContext, test } from "node:test";
-import { createGitProcess } from "../../../../../lib/git/index.ts";
-import { resolveRepositories } from "../../../../workspace-repositories/index.ts";
-import { createWorkspaceTree } from "../../../../workspace-tree/index.ts";
+import { createGitProcess } from "../../../../../../lib/git/index.ts";
+import { resolveRepositories } from "../../../../../workspace-repositories/index.ts";
+import { createWorkspaceTree } from "../../../../../workspace-tree/index.ts";
 import { createWorkingChanges } from "../index.ts";
 
 const env = { PATH: "/usr/bin:/bin", GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: "/dev/null" };

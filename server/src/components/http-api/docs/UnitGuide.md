@@ -19,7 +19,7 @@ from that same tree.
 
 The file route validates literal canonical paths and optional short/all context,
 then requests selected statistics and patch acquisition directly from discovery.
-The [source](../../tree-sources/docs/UnitGuide.md) owns membership, side ownership
+The [source](../../comparison/docs/UnitGuide.md) owns membership, side ownership
 and finalized comparison context; HTTP maps those facts without constructing an
 incomplete analysis tree. Excluded participation maps to forbidden; operational
 failures become sanitized internal errors.

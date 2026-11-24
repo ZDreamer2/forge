@@ -36,7 +36,6 @@ test("HTTP page and API operations have consistent routing failures", async (t) 
 		guidance: { workspace: [], codebases: {} },
 		uiDirectory,
 		fileRequests: { run: (work) => work(new AbortController().signal, (pending) => pending) },
-		fileDiff: async () => ({ kind: "not_changed" }),
 		root: "/selected",
 		name: "Selected",
 		repositories: [],
@@ -46,13 +45,18 @@ test("HTTP page and API operations have consistent routing failures", async (t) 
 			config: { workspace: { guide: "/guide", parents: [] }, guides: [], repositories: [], unavailable: [] },
 			extensions: [],
 		}).analyze,
-		currentByteSize: async () => 0,
-		discoverChanges: async () => ({ kind: "working-changes-discovery" }),
+		discoverChanges: async () => ({
+			identity: { kind: "live" },
+			materialize: async () => {
+				collections++;
+				return {
+					tree: createWorkspaceTree({ root: "/selected", repositories: [], codebases: [] }),
+					currentByteSize: async () => 0,
+				};
+			},
+			fileDiff: async () => ({ kind: "not_changed" }),
+		}),
 		changesRequests: { run: (work) => work(new AbortController().signal, (pending) => pending) },
-		materializeChanges: async () => {
-			collections++;
-			return createWorkspaceTree({ root: "/selected", repositories: [], codebases: [] });
-		},
 	});
 	const headers = { host: "127.0.0.1:43210" };
 	const selection = await app.request("/api/server-hub/selection", { headers });
@@ -172,7 +176,6 @@ test("access rejection precedes all paths and unexpected failures reveal no diag
 		guidance: { workspace: [], codebases: {} },
 		uiDirectory,
 		fileRequests: { run: (work) => work(new AbortController().signal, (pending) => pending) },
-		fileDiff: async () => ({ kind: "not_changed" }),
 		root: "/selected",
 		name: "Selected",
 		repositories: [],
@@ -182,13 +185,15 @@ test("access rejection precedes all paths and unexpected failures reveal no diag
 			config: { workspace: { guide: "/guide", parents: [] }, guides: [], repositories: [], unavailable: [] },
 			extensions: [],
 		}).analyze,
-		currentByteSize: async () => 0,
-		discoverChanges: async () => ({ kind: "working-changes-discovery" }),
+		discoverChanges: async () => ({
+			identity: { kind: "live" },
+			materialize: async () => {
+				collections++;
+				throw new Error("secret subprocess and environment values");
+			},
+			fileDiff: async () => ({ kind: "not_changed" }),
+		}),
 		changesRequests: { run: (work) => work(new AbortController().signal, (pending) => pending) },
-		materializeChanges: async () => {
-			collections++;
-			throw new Error("secret subprocess and environment values");
-		},
 		reportError: (error) => reported.push(error),
 	});
 	let reached = false;

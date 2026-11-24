@@ -17,9 +17,9 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { type TestContext, test } from "node:test";
-import { createGitProcess } from "../../../../../lib/git/index.ts";
-import { resolveRepositories } from "../../../../workspace-repositories/index.ts";
-import type { WorkspaceTree } from "../../../../workspace-tree/index.ts";
+import { createGitProcess } from "../../../../../../lib/git/index.ts";
+import { resolveRepositories } from "../../../../../workspace-repositories/index.ts";
+import type { WorkspaceTree } from "../../../../../workspace-tree/index.ts";
 
 type WorkspaceChange = {
 	repo: string;

@@ -1,5 +1,5 @@
 import type { FileSide as WireSide, WorkspaceChanges, WorkspaceFileDiff } from "../../api-contract/index.ts";
-import type { FileDiffResult, FileSide } from "../../tree-sources/index.ts";
+import type { FileDiffResult, FileSide } from "../../comparison/index.ts";
 import { codebaseDefinition } from "./codebase-definition.ts";
 
 function createFileMapping(root: string) {

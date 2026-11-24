@@ -1,11 +1,26 @@
-# tree-sources Guide
+# Comparison Guide
 
-Builds workspace trees from source observations. The working-changes source owns
-fresh discovery, request-local change facts and bounded selected-file patches.
+Owns the server-internal comparison contract. Concrete implementations live in
+`internal/sources/`. The working-changes source owns fresh discovery,
+request-local change facts and bounded selected-file patches.
+
+## Comparison source contract
+
+`ComparisonSource` is a server-internal contract for a selected source. Discovery
+establishes change membership; its result can materialize a complete tree or read
+one file without materializing unrelated files. Analysis content reads belong to
+the materialized tree's right-hand side.
+
+A live discovery can resolve baselines without freezing working bytes. A pinned
+version identifies fixed comparison inputs within the selected source; reads must
+use those inputs or fail, not fall forward to a newer version. Selection and
+version transport are outside the interface. The app constructs the working-changes
+source and shares active discovery; HTTP routes consume the discovered comparison
+without depending on its concrete source.
 
 ## Discovery and materialization
 
-`index.ts` exposes the `working-changes` factory. `discover()` observes startup
+`index.ts` exposes `createWorkingComparison`. The working source's `discover()` observes startup
 repository participation, fresh path boundaries and finalized change membership.
 Its opaque token keeps comparison descriptors and a canonical ownership tree
 private. Bulk tracked numstat and exceptional comparisons needed for reconciliation
@@ -59,7 +74,7 @@ owns the public measurement and availability rules.
 
 ## Current-file size
 
-`currentByteSize(tree, node, signal)` lazily observes metadata for collected current
+The materialized comparison's `currentByteSize(node, signal)` lazily observes metadata for collected current
 regular files. It verifies complete-tree membership, startup repository identity and
 current path boundaries, rejecting symlink ancestors/leaves and new undeclared
 clones. Analysis owns reuse within its run; the source reads no content and caches
@@ -69,7 +84,7 @@ filesystem traversal.
 
 ## Source boundaries
 
-Sources are nested units under `internal/`, exposed through the component surface.
+Sources are nested units under `internal/sources/`, exposed through the component surface.
 They use `workspace-tree` vocabulary and its builder for canonical insertion, side
 ownership and totals, and `workspace-repositories` for participation. Working-copy
 comparison belongs here because it depends on workspace and nested-repository scope;

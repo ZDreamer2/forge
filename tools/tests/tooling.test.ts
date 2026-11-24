@@ -121,7 +121,7 @@ test("HTTP libraries and component edges follow the architecture map", () => {
 		const files: Record<string, string> = {
 			"src/components/workspace-config/index.ts":
 				"import { parse } from 'yaml'; export const value = parse('{}'); export type Value = string;",
-			"src/components/tree-sources/index.ts": "export type { Value } from '../workspace-config/index.ts';",
+			"src/components/comparison/index.ts": "export type { Value } from '../workspace-config/index.ts';",
 			"src/components/http-api/internal/routes.ts": "import { Hono } from 'hono'; export const app = new Hono();",
 			"src/components/ui-assets/internal/routes.ts": "import { Hono } from 'hono'; export const app = new Hono();",
 			"src/lib/loopback-access/internal/guard.ts":
@@ -154,7 +154,7 @@ test("HTTP libraries and component edges follow the architecture map", () => {
 		);
 		write("src/components/unlisted/index.ts", "export type Value = string;");
 		write(
-			"src/components/tree-sources/internal/invalid.ts",
+			"src/components/comparison/internal/invalid.ts",
 			"import '../../ui-assets/internal/routes.ts'; import '../../unlisted/index.ts';",
 		);
 		write("src/components/ui-assets/internal/invalid.ts", "import '../../workspace-config/index.ts';");
@@ -162,7 +162,7 @@ test("HTTP libraries and component edges follow the architecture map", () => {
 		assert.notEqual(invalid.status, 0);
 		for (const rule of [
 			"listed-component-edges-only",
-			"tree-sources-component-edges",
+			"comparison-component-edges",
 			"hono-confinement",
 			"node-adapter-confinement",
 			"yaml-confinement",
@@ -243,7 +243,7 @@ test("analysis graph allows composition edges and rejects source, reverse and co
 		);
 	}
 	try {
-		for (const name of ["workspace-tree", "workspace-config", "tree-sources", "api-contract"])
+		for (const name of ["workspace-tree", "workspace-config", "comparison", "api-contract"])
 			write(`src/components/${name}/index.ts`, "export type Fact = string;");
 		write(
 			"src/components/tree-analysis/index.ts",
@@ -261,7 +261,7 @@ test("analysis graph allows composition edges and rejects source, reverse and co
 		assert.equal(allowed.status, 0, allowed.stdout + allowed.stderr);
 		write(
 			"src/components/tree-analysis/internal/invalid.ts",
-			"import '../../tree-sources/index.ts'; import '../../api-contract/index.ts'; import '../../guide-extensions/index.ts';",
+			"import '../../comparison/index.ts'; import '../../api-contract/index.ts'; import '../../guide-extensions/index.ts';",
 		);
 		write("src/components/workspace-tree/internal/invalid.ts", "import '../../tree-analysis/index.ts';");
 		write("src/components/api-contract/internal/invalid.ts", "import '../../tree-analysis/index.ts';");

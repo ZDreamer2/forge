@@ -3,7 +3,8 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const root = process.argv[2] ? resolve(process.argv[2]) : resolve(dirname(fileURLToPath(import.meta.url)), "..");
-const owners = /^(?:server\/src\/(?:app|(?:components|lib)\/[^/]+(?:\/internal\/[^/]+)*)|tools|scripts)\/tests\//;
+const owners =
+	/^(?:server\/src\/(?:app|(?:components|lib)\/[^/]+(?:\/internal\/(?:sources\/)?[^/]+)*)|tools|scripts)\/tests\//;
 const violations: string[] = [];
 function inspect(directory: string) {
 	for (const entry of readdirSync(resolve(root, directory), { withFileTypes: true })) {

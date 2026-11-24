@@ -4,8 +4,13 @@ import { chmod, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type TestContext, test } from "node:test";
-import { createGitProcess, FILE_PATCH_LIMIT, FILE_RAW_LIMIT, type GitProcess } from "../../../../../lib/git/index.ts";
-import { resolveRepositories } from "../../../../workspace-repositories/index.ts";
+import {
+	createGitProcess,
+	FILE_PATCH_LIMIT,
+	FILE_RAW_LIMIT,
+	type GitProcess,
+} from "../../../../../../lib/git/index.ts";
+import { resolveRepositories } from "../../../../../workspace-repositories/index.ts";
 import { createWorkingChanges } from "../index.ts";
 import { countCharacterDelta } from "../internal/character-delta.ts";
 

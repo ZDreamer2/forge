@@ -17,11 +17,12 @@ import {
 async function fixture(t: TestContext) {
 	const root = await mkdtemp(join(tmpdir(), "forge-direct-patch-"));
 	t.after(() => rm(root, { recursive: true, force: true }));
-	const run = (...args: string[]) => execFileSync("git", args, { cwd: root });
+	const gitConfig = { GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1" };
+	const run = (...args: string[]) => execFileSync("git", args, { cwd: root, env: gitConfig });
 	run("init", "-q");
 	run("config", "user.email", "fixture@example.com");
 	run("config", "user.name", "Fixture");
-	const git = createGitProcess({ GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1" });
+	const git = createGitProcess(gitConfig);
 	const put = (path: string, bytes: string | Buffer) => writeFile(join(root, path), bytes);
 	const commit = () => {
 		run("add", ".");

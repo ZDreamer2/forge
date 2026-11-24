@@ -1,11 +1,11 @@
 import { basename } from "node:path";
+import { createWorkingComparison } from "../components/comparison/index.ts";
 import { createConfiguration } from "../components/configuration/index.ts";
 import { resolveCurrentIssue } from "../components/current-issue/index.ts";
 import { loadGuideExtensions } from "../components/guide-extensions/index.ts";
 import { resolveWorkspaceGuidance } from "../components/http-api/index.ts";
 import { createSelectedHub, createServerHub, type SelectedHubSource } from "../components/server-hub/index.ts";
 import { AnalysisHandlerError, createTreeAnalyzer } from "../components/tree-analysis/index.ts";
-import { createWorkingChanges } from "../components/tree-sources/index.ts";
 import { loadWorkspaceConfig, rootedCodebases } from "../components/workspace-config/index.ts";
 import { resolveRepositories } from "../components/workspace-repositories/index.ts";
 import { createGitProcess } from "../lib/git/index.ts";
@@ -48,7 +48,7 @@ export async function start(options: Options) {
 	const git = createGitProcess(options.env);
 	const repositories = await resolveRepositories(config.root, workspaceConfig.repositories, git);
 	const snapshot = Object.freeze({ root: config.root, name, workspaceConfig, repositories, guidance });
-	const changes = createWorkingChanges({
+	const changes = createWorkingComparison({
 		root: config.root,
 		repositories,
 		codebases,
@@ -110,13 +110,10 @@ export async function start(options: Options) {
 			inspectSelectedHub: selectedHub.inspect,
 			...(hub ? { serverHub: { inspectServerHub: hub.inspect } } : {}),
 			discoverChanges: collection.collect,
-			materializeChanges: changes.materialize,
 			changesRequests,
 			analysis,
 			fileRequests,
-			fileDiff: changes.fileDiff,
 			analyze: analyzer.analyze,
-			currentByteSize: changes.currentByteSize,
 			port: config.port,
 			reportError: (error) => {
 				const causes: string[] = [];

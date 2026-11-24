@@ -1,7 +1,11 @@
 import { lstat, realpath } from "node:fs/promises";
 import { relative, resolve, sep } from "node:path";
-import { type GitProcess, gitFailure } from "../../../../../lib/git/index.ts";
-import { inside, type RepositoryResolution, repositoryExclusions } from "../../../../workspace-repositories/index.ts";
+import { type GitProcess, gitFailure } from "../../../../../../lib/git/index.ts";
+import {
+	inside,
+	type RepositoryResolution,
+	repositoryExclusions,
+} from "../../../../../workspace-repositories/index.ts";
 
 function absent(error: unknown): boolean {
 	return error instanceof Error && "code" in error && error.code === "ENOENT";

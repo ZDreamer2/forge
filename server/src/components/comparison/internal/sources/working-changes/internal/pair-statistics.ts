@@ -7,7 +7,7 @@ import {
 	type GitProcess,
 	gitFailure,
 	type IndexEntry,
-} from "../../../../../lib/git/index.ts";
+} from "../../../../../../lib/git/index.ts";
 import { parseComparison, records } from "./comparison-records.ts";
 import type { CollectedChange, ComparedChange, DiscoveredChange, ReconciledChange } from "./types.ts";
 

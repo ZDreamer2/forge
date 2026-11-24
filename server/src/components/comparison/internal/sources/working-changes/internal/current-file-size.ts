@@ -1,6 +1,6 @@
-import type { GitProcess } from "../../../../../lib/git/index.ts";
-import type { RepositoryResolution } from "../../../../workspace-repositories/index.ts";
-import type { TreeNode, WorkspaceTree } from "../../../../workspace-tree/index.ts";
+import type { GitProcess } from "../../../../../../lib/git/index.ts";
+import type { RepositoryResolution } from "../../../../../workspace-repositories/index.ts";
+import type { TreeNode, WorkspaceTree } from "../../../../../workspace-tree/index.ts";
 import { createCurrentPath } from "./current-path.ts";
 
 interface Deps {

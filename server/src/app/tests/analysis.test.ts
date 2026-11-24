@@ -115,25 +115,29 @@ test("a failed size candidate aborts and drains the other probe before releasing
 			throw new Error("Unexpected configuration reload");
 		},
 		fileRequests: { run: (work) => work(new AbortController().signal, (pending) => pending) },
-		fileDiff: async () => ({ kind: "not_changed" }),
 		root: "/selected",
 		name: "Selected",
 		repositories: [],
 		port: 43210,
 		analysis: owner,
-		discoverChanges: async () => ({ kind: "working-changes-discovery" }),
+		discoverChanges: async () => ({
+			identity: { kind: "live" },
+			materialize: async () => ({
+				tree: tree,
+				currentByteSize: async (node, signal) => {
+					reads.push(node.path);
+					if (node.path === "a.md") return failure.promise;
+					signal.addEventListener("abort", () => aborted.resolve(), { once: true });
+					started.resolve();
+					return held.promise;
+				},
+			}),
+			fileDiff: async () => ({ kind: "not_changed" }),
+		}),
 		changesRequests: { run: (work) => work(new AbortController().signal, (pending) => pending) },
-		materializeChanges: async () => tree,
 		analyze: analyzer.analyze,
 		guidance: { workspace: [], codebases: {} },
 		inspectCurrentIssue: () => ({ status: "none", issue: null, stale: false }),
-		currentByteSize: async (_tree, node, signal) => {
-			reads.push(node.path);
-			if (node.path === "a.md") return failure.promise;
-			signal.addEventListener("abort", () => aborted.resolve(), { once: true });
-			started.resolve();
-			return held.promise;
-		},
 	});
 	let requestSettled = false;
 	const request = Promise.resolve(app.request("/api/changes/analysis", { headers: { host: "127.0.0.1:43210" } })).then(
@@ -196,23 +200,27 @@ test("shutdown keeps a cancelled analysis registered until its source probe is r
 			throw new Error("Unexpected configuration reload");
 		},
 		fileRequests: { run: (work) => work(new AbortController().signal, (pending) => pending) },
-		fileDiff: async () => ({ kind: "not_changed" }),
 		root: "/selected",
 		name: "Selected",
 		repositories: [],
 		port: 43210,
 		analysis: owner,
-		discoverChanges: async () => ({ kind: "working-changes-discovery" }),
+		discoverChanges: async () => ({
+			identity: { kind: "live" },
+			materialize: async () => ({
+				tree: tree,
+				currentByteSize: async (_node, signal) => {
+					signal.addEventListener("abort", () => aborted.resolve(), { once: true });
+					started.resolve();
+					return probe.promise;
+				},
+			}),
+			fileDiff: async () => ({ kind: "not_changed" }),
+		}),
 		changesRequests: { run: (work) => work(new AbortController().signal, (pending) => pending) },
-		materializeChanges: async () => tree,
 		analyze: analyzer.analyze,
 		guidance: { workspace: [], codebases: {} },
 		inspectCurrentIssue: () => ({ status: "none", issue: null, stale: false }),
-		currentByteSize: async (_tree, _node, signal) => {
-			signal.addEventListener("abort", () => aborted.resolve(), { once: true });
-			started.resolve();
-			return probe.promise;
-		},
 	});
 	const request = app.request("/api/changes/analysis", { headers: { host: "127.0.0.1:43210" } });
 	await started.promise;

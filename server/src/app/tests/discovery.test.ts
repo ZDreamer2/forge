@@ -5,8 +5,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type TestContext, test } from "node:test";
 import type { WorkspaceAnalysis, WorkspaceFileDiff } from "../../components/api-contract/index.ts";
+import { createWorkingComparison } from "../../components/comparison/index.ts";
 import { createTreeAnalyzer } from "../../components/tree-analysis/index.ts";
-import { createWorkingChanges } from "../../components/tree-sources/index.ts";
 import type { RepositoryResolution } from "../../components/workspace-repositories/index.ts";
 import { createGitProcess, type GitProcess } from "../../lib/git/index.ts";
 import { createAnalysis } from "../analysis.ts";
@@ -40,7 +40,7 @@ async function fixture(t: TestContext, decorate: (git: GitProcess) => GitProcess
 	await writeFile(join(root, "selected.txt"), "selected\n");
 	await writeFile(join(root, "unrelated.txt"), "unrelated\nsecond\n");
 	const repositories: readonly RepositoryResolution[] = [{ path: ".", status: "available", gitRoot: root }];
-	const source = createWorkingChanges({ root, repositories, codebases: [], git: decorate(createGitProcess(env)) });
+	const source = createWorkingComparison({ root, repositories, codebases: [], git: decorate(createGitProcess(env)) });
 	const collection = createCollection({ collect: source.discover });
 	const analysis = createAnalysis({ timeoutMs });
 	const fileRequests = createFileRequests({ timeoutMs });
@@ -69,9 +69,6 @@ async function fixture(t: TestContext, decorate: (git: GitProcess) => GitProcess
 		repositories,
 		port: 43210,
 		discoverChanges: collection.collect,
-		materializeChanges: source.materialize,
-		fileDiff: source.fileDiff,
-		currentByteSize: source.currentByteSize,
 		analysis,
 		fileRequests,
 		changesRequests,

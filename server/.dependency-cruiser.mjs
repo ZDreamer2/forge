@@ -5,7 +5,7 @@ import base from "@zdreamer/forge-ts-service/dependency-cruiser";
 // parent vocabulary access without gaining sibling/uncle implementation access.
 const nestedInternals = readdirSync("src", { recursive: true })
 	.map((path) => `src/${path.replaceAll("\\", "/")}`)
-	.filter((path) => /\/internal\/[^/]+\/internal$/.test(path));
+	.filter((path) => /\/internal\/(?:sources\/)?[^/]+\/internal$/.test(path));
 function literal(path) {
 	return path.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
@@ -49,7 +49,7 @@ export default {
 			from: {
 				path: "^src/components/([^/]+)/",
 				pathNot:
-					"^src/components/(workspace-repositories|workspace-tree|tree-sources|tree-analysis|guide-extensions|http-api|server-hub)/",
+					"^src/components/(workspace-repositories|workspace-tree|comparison|tree-analysis|guide-extensions|http-api|server-hub)/",
 			},
 			to: { path: "^src/components/", pathNot: "^src/components/$1/" },
 		},
@@ -57,12 +57,12 @@ export default {
 			"server-hub": ["configuration"],
 			"workspace-repositories": ["workspace-config"],
 			"workspace-tree": ["workspace-config"],
-			"tree-sources": ["workspace-tree", "workspace-repositories", "workspace-config"],
+			comparison: ["workspace-tree", "workspace-repositories", "workspace-config"],
 			"tree-analysis": ["workspace-tree", "workspace-config"],
 			"guide-extensions": ["workspace-config", "tree-analysis"],
 			"http-api": [
 				"tree-analysis",
-				"tree-sources",
+				"comparison",
 				"workspace-tree",
 				"workspace-repositories",
 				"workspace-config",

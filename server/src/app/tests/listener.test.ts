@@ -92,7 +92,6 @@ test("real adapter preserves Host and Origin restrictions including spoofed forw
 				},
 				guidance: { workspace: [], codebases: {} },
 				fileRequests: { run: (work) => work(new AbortController().signal, (pending) => pending) },
-				fileDiff: async () => ({ kind: "not_changed" }),
 				root: "/selected",
 				name: "Selected",
 				repositories: [],
@@ -102,10 +101,15 @@ test("real adapter preserves Host and Origin restrictions including spoofed forw
 					config: { workspace: { guide: "/guide", parents: [] }, guides: [], repositories: [], unavailable: [] },
 					extensions: [],
 				}).analyze,
-				currentByteSize: async () => 0,
-				discoverChanges: async () => ({ kind: "working-changes-discovery" }),
+				discoverChanges: async () => ({
+					identity: { kind: "live" },
+					materialize: async () => ({
+						tree: createWorkspaceTree({ root: "/selected", repositories: [], codebases: [] }),
+						currentByteSize: async () => 0,
+					}),
+					fileDiff: async () => ({ kind: "not_changed" }),
+				}),
 				changesRequests: { run: (work) => work(new AbortController().signal, (pending) => pending) },
-				materializeChanges: async () => createWorkspaceTree({ root: "/selected", repositories: [], codebases: [] }),
 			}).fetch(incoming),
 	});
 	port = Number(new URL(listener.address).port);

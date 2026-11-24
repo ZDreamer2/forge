@@ -1,7 +1,7 @@
 import { Hono } from "hono";
 import type { WorkspaceGuidance } from "../../api-contract/index.ts";
+import { type DiscoveredComparison, SourceForbiddenError } from "../../comparison/index.ts";
 import type { AnalysisNode, AnalysisResult } from "../../tree-analysis/index.ts";
-import { type createWorkingChanges, SourceForbiddenError } from "../../tree-sources/index.ts";
 import type { RepositoryResolution } from "../../workspace-repositories/index.ts";
 import type { WorkspaceTree } from "../../workspace-tree/index.ts";
 import { parseFileQuery } from "./file-query.ts";
@@ -16,12 +16,10 @@ export type WorkspaceRouteDeps = {
 			signal?: AbortSignal,
 		) => Promise<T>;
 	};
-	fileDiff: ReturnType<typeof createWorkingChanges>["fileDiff"];
 	root: string;
 	name: string;
 	repositories: readonly RepositoryResolution[];
-	discoverChanges: ReturnType<typeof createWorkingChanges>["discover"];
-	materializeChanges: ReturnType<typeof createWorkingChanges>["materialize"];
+	discoverChanges: () => Promise<DiscoveredComparison>;
 	changesRequests: WorkspaceRouteDeps["analysis"];
 	analysis: {
 		run: <T>(
@@ -33,11 +31,6 @@ export type WorkspaceRouteDeps = {
 		tree: WorkspaceTree,
 		options: { signal: AbortSignal; currentByteSize: (node: AnalysisNode, signal: AbortSignal) => Promise<number> },
 	) => Promise<AnalysisResult>;
-	currentByteSize: (
-		tree: WorkspaceTree,
-		node: import("../../workspace-tree/index.ts").TreeNode,
-		signal: AbortSignal,
-	) => Promise<number>;
 };
 
 export function createWorkspaceRoutes({
@@ -46,13 +39,10 @@ export function createWorkspaceRoutes({
 	name,
 	repositories,
 	discoverChanges,
-	materializeChanges,
 	changesRequests,
 	analysis,
 	analyze,
-	currentByteSize,
 	fileRequests,
-	fileDiff,
 }: WorkspaceRouteDeps) {
 	const identity = workspaceIdentity(root, name, repositories);
 	const routes = new Hono();
@@ -61,7 +51,7 @@ export function createWorkspaceRoutes({
 		const tree = await changesRequests.run(async (signal, own) => {
 			const discovery = await discoverChanges();
 			signal.throwIfAborted();
-			return own(materializeChanges(discovery, signal));
+			return (await own(discovery.materialize({ signal }))).tree;
 		}, context.req.raw.signal);
 		return context.json(workspaceChanges(root, tree));
 	});
@@ -69,14 +59,14 @@ export function createWorkspaceRoutes({
 		const result = await analysis.run(async (signal, own) => {
 			const discovery = await discoverChanges();
 			signal.throwIfAborted();
-			const tree = await own(materializeChanges(discovery, signal, { characterDeltas: true }));
+			const { tree, currentByteSize } = await own(discovery.materialize({ signal, characterDeltas: true }));
 			return analyze(tree, {
 				signal,
 				currentByteSize: (node, readSignal) => {
 					readSignal.throwIfAborted();
 					const entry = tree.nodes.get(node.path);
 					if (!entry) return Promise.reject(new Error("Unknown analysis node"));
-					return own(currentByteSize(tree, entry, readSignal));
+					return own(currentByteSize(entry, readSignal));
 				},
 			});
 		}, context.req.raw.signal);
@@ -89,7 +79,7 @@ export function createWorkspaceRoutes({
 			const result = await fileRequests.run(async (signal, own) => {
 				const discovery = await discoverChanges();
 				signal.throwIfAborted();
-				return own(fileDiff(discovery, query.path, signal, query.context));
+				return own(discovery.fileDiff({ ...query, signal }));
 			}, context.req.raw.signal);
 			return context.json(workspaceFileDiff(root, result));
 		} catch (error) {

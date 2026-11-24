@@ -40,17 +40,17 @@ its design context.
 | `server-hub` | Independent hosted observations and selected-hub consumption; background refresh and reconciliation | configuration (type-only) |
 | `workspace-repositories` | Observed participating repositories: startup resolution, status, path participation | workspace-config |
 | `workspace-tree` | Canonical tree vocabulary, ownership and derived review data | workspace-config |
-| `tree-sources` | Builds base trees from sources of workspace state, with bounded source capabilities | workspace-tree, workspace-repositories, workspace-config |
+| `comparison` | Owns the comparison contract and concrete sources for change discovery, tree materialization and bounded file reads | workspace-tree, workspace-repositories, workspace-config |
 | `tree-analysis` | Schedules applicable guide hooks per node over a run-local tree facade and finalizes review metadata | workspace-tree, workspace-config |
 | `guide-extensions` | Discovers and validates trusted guide modules; publishes the authoring contract listing engine-known hooks | workspace-config, tree-analysis |
-| `http-api` | Domain endpoints: selects a source, builds and analyzes its tree, maps results to the wire contract; validates reload requests | tree-sources, tree-analysis, workspace-tree, workspace-repositories, workspace-config, api-contract; configuration, server-hub, current-issue (type-only) |
+| `http-api` | Domain endpoints: consumes the app-selected comparison, analyzes its tree and maps results to the wire contract; validates reload requests | comparison, tree-analysis, workspace-tree, workspace-repositories, workspace-config, api-contract; configuration, server-hub, current-issue (type-only) |
 | `api-contract` | Browser-safe wire vocabulary consumed by server and UI; contract changes also require consumer verification | None |
 | `ui-assets` | Delivers installed HTML and bundled assets through protected HTTP routes | None |
 
 The workspace tree is the shared base. Sources produce trees; analysis enriches any
 tree without knowing its source; `http-api` is the only component combining them.
 Authored knowledge (`workspace-config`) stays separate from observed Git state
-(`workspace-repositories`, `tree-sources`). Clients receive structural meaning,
+(`workspace-repositories`, `comparison`). Clients receive structural meaning,
 ownership, line totals and review metadata from the server; the UI may derive
 display projections from that vocabulary.
 

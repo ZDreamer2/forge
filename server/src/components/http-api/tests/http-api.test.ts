@@ -14,7 +14,6 @@ test("identity snapshots repository declarations without collecting or exposing 
 	];
 	const routes = createWorkspaceRoutes({
 		fileRequests: { run: (work) => work(new AbortController().signal, (pending) => pending) },
-		fileDiff: async () => ({ kind: "not_changed" }),
 		guidance: { workspace: [], codebases: {} },
 		root: "/parent/selected",
 		name: "Selected",
@@ -24,12 +23,14 @@ test("identity snapshots repository declarations without collecting or exposing 
 			config: { workspace: { guide: "/guide", parents: [] }, guides: [], repositories: [], unavailable: [] },
 			extensions: [],
 		}).analyze,
-		currentByteSize: async () => 0,
-		discoverChanges: async () => ({ kind: "working-changes-discovery" }),
+		discoverChanges: async () => ({
+			identity: { kind: "live" },
+			materialize: async () => {
+				throw new Error("Identity must not collect");
+			},
+			fileDiff: async () => ({ kind: "not_changed" }),
+		}),
 		changesRequests: { run: (work) => work(new AbortController().signal, (pending) => pending) },
-		materializeChanges: async () => {
-			throw new Error("Identity must not collect");
-		},
 	});
 	repositories.reverse();
 	assert.deepEqual(await (await routes.request("/workspace")).json(), {
@@ -61,7 +62,6 @@ test("flat projection uses present-side concrete roots, safe keys and response-l
 	let collections = 0;
 	const routes = createWorkspaceRoutes({
 		fileRequests: { run: (work) => work(new AbortController().signal, (pending) => pending) },
-		fileDiff: async () => ({ kind: "not_changed" }),
 		root,
 		guidance: { workspace: [], codebases: {} },
 		name: "Selected",
@@ -71,13 +71,15 @@ test("flat projection uses present-side concrete roots, safe keys and response-l
 			config: { workspace: { guide: "/guide", parents: [] }, guides: [], repositories: [], unavailable: [] },
 			extensions: [],
 		}).analyze,
-		currentByteSize: async () => 0,
-		discoverChanges: async () => ({ kind: "working-changes-discovery" }),
+		discoverChanges: async () => ({
+			identity: { kind: "live" },
+			materialize: async () => {
+				collections++;
+				return { tree: tree, currentByteSize: async () => 0 };
+			},
+			fileDiff: async () => ({ kind: "not_changed" }),
+		}),
 		changesRequests: { run: (work) => work(new AbortController().signal, (pending) => pending) },
-		materializeChanges: async () => {
-			collections++;
-			return tree;
-		},
 	});
 	assert.deepEqual(await (await routes.request("/changes")).json(), {
 		codebases: {
@@ -149,23 +151,27 @@ test("analysis emits finalized adjacency, owners, annotations and totals with sa
 	const supplementalRequests: unknown[] = [];
 	const routes = createWorkspaceRoutes({
 		fileRequests: { run: (work) => work(new AbortController().signal, (pending) => pending) },
-		fileDiff: async () => ({ kind: "not_changed" }),
 		root,
 		guidance: { workspace: [], codebases: {} },
 		name: "selected",
 		repositories: [],
-		discoverChanges: async () => ({ kind: "working-changes-discovery" }),
+		discoverChanges: async () => ({
+			identity: { kind: "live" },
+			materialize: async ({ characterDeltas }) => {
+				supplementalRequests.push(characterDeltas);
+				return {
+					tree: tree,
+					currentByteSize: async () => {
+						calls++;
+						return 20481;
+					},
+				};
+			},
+			fileDiff: async () => ({ kind: "not_changed" }),
+		}),
 		changesRequests: { run: (work) => work(new AbortController().signal, (pending) => pending) },
-		materializeChanges: async (_discovery, _signal, options) => {
-			supplementalRequests.push(options);
-			return tree;
-		},
 		analysis: { run: (work) => work(new AbortController().signal, (pending) => pending) },
 		analyze: analyzer.analyze,
-		currentByteSize: async () => {
-			calls++;
-			return 20481;
-		},
 	});
 	const response = await routes.request("/changes/analysis");
 	assert.equal(response.status, 200);
@@ -199,7 +205,7 @@ test("analysis emits finalized adjacency, owners, annotations and totals with sa
 		changes: [{ repo: ".", path: "__proto__/tests/a.md", kind: "added", codebases: ["__proto__"] }],
 	});
 	assert.equal(calls, 2);
-	assert.deepEqual(supplementalRequests, [{ characterDeltas: true }, { characterDeltas: true }, undefined]);
+	assert.deepEqual(supplementalRequests, [true, true, undefined]);
 });
 
 test("file queries decode once, validate context and preserve literal names", async () => {
@@ -215,15 +221,19 @@ test("file queries decode once, validate context and preserve literal names", as
 			config: { workspace: { guide: "/guide", parents: [] }, guides: [], repositories: [], unavailable: [] },
 			extensions: [],
 		}).analyze,
-		currentByteSize: async () => 0,
-		discoverChanges: async () => ({ kind: "working-changes-discovery" }),
+		discoverChanges: async () => ({
+			identity: { kind: "live" },
+			materialize: async () => ({
+				tree: createWorkspaceTree({ root: "/selected", repositories: [], codebases: [] }),
+				currentByteSize: async () => 0,
+			}),
+			fileDiff: async ({ path, signal, context }) => {
+				assert.ok(signal instanceof AbortSignal);
+				seen.push([path, context]);
+				return { kind: "not_changed" };
+			},
+		}),
 		changesRequests: { run: (work) => work(new AbortController().signal, (pending) => pending) },
-		materializeChanges: async () => createWorkspaceTree({ root: "/selected", repositories: [], codebases: [] }),
-		fileDiff: async (_tree, path, signal, context) => {
-			assert.ok(signal instanceof AbortSignal);
-			seen.push([path, context]);
-			return { kind: "not_changed" };
-		},
 	});
 	for (const query of [
 		"",

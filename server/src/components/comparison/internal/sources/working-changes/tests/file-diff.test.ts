@@ -4,8 +4,8 @@ import { chmod, mkdir, mkdtemp, rename, rm, symlink, writeFile } from "node:fs/p
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { createGitProcess } from "../../../../../lib/git/index.ts";
-import { resolveRepositories } from "../../../../workspace-repositories/index.ts";
+import { createGitProcess } from "../../../../../../lib/git/index.ts";
+import { resolveRepositories } from "../../../../../workspace-repositories/index.ts";
 import { createWorkingChanges, SourceForbiddenError } from "../index.ts";
 
 const env = {

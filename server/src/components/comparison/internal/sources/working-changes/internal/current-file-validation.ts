@@ -1,8 +1,8 @@
 import { constants } from "node:fs";
 import { open } from "node:fs/promises";
-import { FILE_RAW_LIMIT, type GitProcess } from "../../../../../lib/git/index.ts";
-import type { RepositoryResolution } from "../../../../workspace-repositories/index.ts";
-import type { TreeNode } from "../../../../workspace-tree/index.ts";
+import { FILE_RAW_LIMIT, type GitProcess } from "../../../../../../lib/git/index.ts";
+import type { RepositoryResolution } from "../../../../../workspace-repositories/index.ts";
+import type { TreeNode } from "../../../../../workspace-tree/index.ts";
 import { createCurrentPath } from "./current-path.ts";
 import type { Descriptor } from "./types.ts";
 

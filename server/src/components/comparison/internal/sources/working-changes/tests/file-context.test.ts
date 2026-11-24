@@ -4,8 +4,8 @@ import { mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { createGitProcess } from "../../../../../lib/git/index.ts";
-import { resolveRepositories } from "../../../../workspace-repositories/index.ts";
+import { createGitProcess } from "../../../../../../lib/git/index.ts";
+import { resolveRepositories } from "../../../../../workspace-repositories/index.ts";
 import { createWorkingChanges } from "../index.ts";
 
 const env = {

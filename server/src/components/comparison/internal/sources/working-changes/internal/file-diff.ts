@@ -4,28 +4,19 @@ import {
 	FILE_PATCH_LIMIT,
 	GitOutputLimitError,
 	type GitProcess,
-} from "../../../../../lib/git/index.ts";
-import type { RootedCodebase } from "../../../../workspace-config/index.ts";
+} from "../../../../../../lib/git/index.ts";
 import {
 	createScope,
 	inside,
 	type RepositoryResolution,
 	repositoryExclusions,
-} from "../../../../workspace-repositories/index.ts";
-import type { LineStatistics, WorkspaceTree } from "../../../../workspace-tree/index.ts";
+} from "../../../../../workspace-repositories/index.ts";
+import type { WorkspaceTree } from "../../../../../workspace-tree/index.ts";
+import type { FileDiffMetadata, FileDiffResult, FilePatchContext, FileSide } from "../../../file-diff-result.ts";
 import { createCurrentFileValidation } from "./current-file-validation.ts";
 import { materializeChange } from "./pair-statistics.ts";
 import type { Descriptor } from "./types.ts";
 
-export type Baseline = { kind: "commit"; oid: string } | { kind: "unborn" };
-export type FilePatchContext = 3 | "all";
-export interface FileSide {
-	path: string;
-	kind: "file" | "symlink" | "directory";
-	mode: string;
-	present: boolean;
-	codebase?: RootedCodebase;
-}
 export class SourceForbiddenError extends Error {}
 export interface FileDeps {
 	root: string;
@@ -33,25 +24,6 @@ export interface FileDeps {
 	git: GitProcess;
 	descriptors: WeakMap<WorkspaceTree, ReadonlyMap<string, Descriptor>>;
 }
-interface Metadata {
-	path: string;
-	repo: string;
-	baseline: Baseline;
-	context: FilePatchContext;
-	changeKind: "added" | "modified" | "deleted" | "renamed";
-	from?: string;
-	base: FileSide;
-	current: FileSide;
-	statistics: LineStatistics;
-}
-export type FileDiffResult =
-	| { kind: "not_changed" }
-	| (Metadata &
-			(
-				| { kind: "text"; patch: string }
-				| { kind: "metadata_only" }
-				| { kind: "unsupported"; reason: "binary" | "encoding" | "too_large"; limitBytes?: number }
-			));
 
 export function createFileDiff(deps: FileDeps) {
 	const validateCurrent = createCurrentFileValidation(deps);
@@ -97,7 +69,7 @@ export function createFileDiff(deps: FileDeps) {
 				...(observed?.codebase ? { codebase: observed.codebase } : {}),
 			};
 		};
-		const metadata: Metadata = {
+		const metadata: FileDiffMetadata = {
 			path,
 			repo: descriptor.repository.path,
 			baseline: c.baseline.kind === "commit" ? { kind: "commit", oid: c.baseline.oid } : { kind: "unborn" },
