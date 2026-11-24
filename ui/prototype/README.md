@@ -11,6 +11,11 @@ Both modes use bundled assets and fictional workspace data; the page does not in
 
 ## Explore the demo
 
+- Hover over or activate the comparison label above the tree to open the source menu. Click **ChunkPlan** to open the most recent plan (`#30476 / 04`), with synthetic create/update/delete patches and a missing baseline in `old-plan-notes.md`. Hover over the row, focus it with the keyboard, or tap it on a touchscreen to reveal all plans for the current issue. Try changing the Issue selection example and using Refresh workspace to see the picker with no current issue or no plans.
+- Choose **MR** and paste a GitLab merge request link, or use an example button to fill one. `!42` opens a review, `!503` shows a recoverable pane error, and `!404` lets you try changing a failed comparison. Submit an empty or invalid link to see field validation. **Refresh workspace**, beside the comparison selector, simulates a newer diff and applies any pending issue-selection example. Back/Forward and reload restore comparison and file identity; Escape cancels the picker.
+- **Working Changes** returns in one action. **Commits** opens a draft input dialog without opening a comparison. ChunkPlan recency and GitLab host/project mappings are fictional fixtures.
+- Workspace destination previews and successful path copies show timed info; a newer MR diff shows a timed warning. The **Refresh failed** working-changes example shows a persistent error with Retry. Hover or focus a notification to pause its timer, or dismiss it with ×. Picker validation and unavailable comparisons or plan files stay local to the affected pane or control.
+
 - Explore the header's Bico 1–5, Eden and Admin destinations. Bico 2 is current; example dots include reachable, unavailable, unknown and stale observations. Narrow the window to reveal More, which lists every destination and its status. Clicking previews same-tab navigation without leaving the Bico 2 fixture.
 - The active server's selected issue directory appears as plain text after the workspace buttons. In the information menu, choose an Issue selection example, then click Refresh workspace to apply the simulated external change. Examples cover a normal directory, a long absolute directory, no selection, unavailable configuration and a retained stale selection. Long paths truncate with their full value on hover; the prototype does not resolve actual issue state.
 - Toggle file types and importance categories. The None importance category starts disabled; all types and High/Medium/Low start enabled. Select-all/deselect-all icons affect both dimensions.
@@ -53,6 +58,8 @@ Core/Domain folders containing High files remain expanded while their Low-only b
 - `fixtures.js`: example changes and analysis signals across two repositories.
 - `app.js`: HTML rendering and review interaction state.
 - `switcher.js`: fictional workspace destinations, responsive overflow and navigation previews.
+- `comparison.js`: source picker, URL selection and comparison fixtures.
+- `feedback.js`: floating messages, announcements and timing.
 - `icons.js`: inline adaptations of local SVG assets.
 - `fonts/`: JetBrains Mono 2.304 and its license, `OFL.txt`.
 - `icons/`: Material Icon Theme assets, local adaptations, source revision, and license.

@@ -6,6 +6,8 @@
 			(char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[char],
 		);
 	const fixtures = window.forgeFixtures;
+	const comparison = window.forgeComparison;
+	const feedback = window.forgeFeedback;
 	let selected = new URL(location.href).searchParams.get("file") || fixtures[0].path;
 	let mode = "unified";
 	let expandedContext = false;
@@ -14,8 +16,15 @@
 	const types = { code: "Code", tests: "Tests", doc: "Docs", config: "Config", assets: "Assets" };
 	const importance = { high: "High", medium: "Medium", low: "Low", none: "None" };
 	const enabled = { type: new Set(Object.keys(types)), importance: new Set(["high", "medium", "low"]) };
-	const files = () =>
-		$("scenario").value === "empty" ? [] : $("scenario").value === "large" ? window.forgeLargeFixtures : fixtures;
+	const files = () => {
+		const active = comparison.read();
+		if (active.type !== "working") return active.files ?? [];
+		return $("scenario").value === "empty"
+			? []
+			: $("scenario").value === "large"
+				? window.forgeLargeFixtures
+				: fixtures;
+	};
 	let selectedFolder = null;
 	let signalsOpen = false;
 	let folders = new Map();
@@ -70,6 +79,7 @@
 	const directSignals = (entry, folder = false) =>
 		(entry.signals || []).map((signal) => ({ ...signal, path: entry.path, repo: entry.repo, folder }));
 	function scopeSignals(path) {
+		if (comparison.read().type !== "working") return [];
 		if (!files().length) return [];
 		return [
 			...files()
@@ -175,10 +185,25 @@
 		}
 	}
 	function renderTree() {
+		const active = comparison.read();
 		const all = files();
 		const visible = visibleFiles();
 		folders = new Map();
-		$("count").textContent = `· ${visible.length} of ${all.length}`;
+		if (active.loading) {
+			$("count").textContent = "";
+			$("visible-summary").textContent = "";
+			$("tree").innerHTML = '<div class="empty" role="status">Loading comparison…</div>';
+			return;
+		}
+		if (active.error) {
+			$("count").textContent = "";
+			$("visible-summary").textContent = "";
+			$("tree").innerHTML =
+				`<div class="empty comparison-error" role="alert"><strong>Could not open comparison</strong><p>${escapeHtml(active.error)}</p><div class="recovery-actions"><button type="button" data-retry-comparison>Retry</button><button type="button" popovertarget="comparison-picker">Change comparison</button></div></div>`;
+			return;
+		}
+		$("count").textContent =
+			`· ${visible.length} of ${all.length}${active.type === "working" && $("scenario").value === "failed" ? " · Stale" : ""}`;
 		const shown = [];
 		const repositories = new Map(fixtures.map((file) => [file.root, file.repo]));
 		const codebases = new Map(window.forgeCodebases.map((codebase) => [codebase.root, codebase]));
@@ -299,9 +324,25 @@
 
 	function renderFile() {
 		renderSignals();
+		const active = comparison.read();
+		const synthetic =
+			active.type === "chunk-plan"
+				? '<span class="synthetic-marker" title="Synthetic preview — not implementation changes">Synthetic preview</span>'
+				: "";
+		if (active.loading) {
+			$("file-header").innerHTML = "<h2>Overview</h2>";
+			$("diff").textContent = "";
+			return;
+		}
+		if (active.error) {
+			$("file-header").innerHTML = "<h2>Overview</h2>";
+			$("diff").innerHTML = '<div class="empty">Recover or change the comparison to review its files.</div>';
+			return;
+		}
 		if (selectedFolder) {
 			const entries = visibleFiles().filter((file) => within(file.path, selectedFolder.path));
-			$("file-header").innerHTML = `<div class="selected-file-bar">${pathHeader(selectedFolder.path, true)}</div>`;
+			$("file-header").innerHTML =
+				`<div class="selected-file-bar">${pathHeader(selectedFolder.path, true)}${synthetic}</div>`;
 			const allEntries = files().filter((file) => within(file.path, selectedFolder.path));
 			const count = totals(entries);
 			$("diff").innerHTML =
@@ -310,9 +351,15 @@
 		}
 		const file = files().find((entry) => entry.path === selected);
 		if (!file) {
-			$("file-header").innerHTML = "<h2>Workspace changes</h2>";
+			$("file-header").innerHTML = "<h2>Overview</h2>";
+			const detail =
+				active.type === "chunk-plan"
+					? `<strong>${escapeHtml(active.title)}</strong><p>Synthetic preview — not implementation changes. The hunks show planned file actions and purpose notes.</p><code>${escapeHtml(active.path)}</code>`
+					: active.type === "gitlab-mr"
+						? `<strong>${escapeHtml(active.title)}</strong><p>GitLab MR in ${escapeHtml(active.repo)}. Select a changed file to inspect its patch.</p>`
+						: `<strong>${files().length ? "Working changes" : "A clear workspace"}</strong>${files().length ? "Select a changed file from the sidebar." : "There are no changes in this example."}`;
 			$("diff").innerHTML =
-				`<div class="empty"><strong>${files().length ? (selected ? "File is unavailable" : "Select a change") : "A clear workspace"}</strong>${files().length ? "Select a changed file from the sidebar." : "There are no changes in this example."}</div>`;
+				`<div class="empty comparison-overview">${selected ? "<p><strong>File is unavailable</strong> It isn’t in this comparison. Select another file from the sidebar.</p>" : ""}${detail}</div>`;
 			return;
 		}
 		const kind = { M: "Modified", A: "Added", D: "Deleted", R: "Renamed" }[file.kind];
@@ -320,10 +367,11 @@
 			? `<div class="rename-note">Renamed from <code>${escapeHtml(file.from)}</code></div>`
 			: "";
 		$("file-header").innerHTML =
-			`<div class="selected-file-bar">${pathHeader(file.path)}<div class="segments" aria-label="Diff layout"><button data-mode="unified" class="${mode === "unified" ? "active" : ""}" aria-pressed="${mode === "unified"}">Unified</button><button data-mode="split" class="${mode === "split" ? "active" : ""}" aria-pressed="${mode === "split"}">Split</button></div></div>`;
+			`<div class="selected-file-bar">${pathHeader(file.path)}${synthetic}<div class="segments" aria-label="Diff layout"><button data-mode="unified" class="${mode === "unified" ? "active" : ""}" aria-pressed="${mode === "unified"}">Unified</button><button data-mode="split" class="${mode === "split" ? "active" : ""}" aria-pressed="${mode === "split"}">Split</button></div></div>`;
 		if (file.message) {
+			$("file-header").querySelector(".segments").remove();
 			$("diff").innerHTML =
-				`${renameNote}<div class="empty"><strong>${kind} file</strong>${escapeHtml(file.message)}</div>`;
+				`${renameNote}<div class="empty"><strong>${synthetic ? "Preview unavailable" : `${kind} file`}</strong>${escapeHtml(file.message)}</div>`;
 			return;
 		}
 		let oldLine = 18,
@@ -350,24 +398,33 @@
 			`${renameNote}<div class="diff-card">${expandedContext ? '<div class="hunk">Context expanded</div>' : '<button class="context-button" id="context">↕ Reveal omitted context</button>'}${body}</div>`;
 	}
 
-	function renderNotice() {
-		$("notice").innerHTML =
-			$("scenario").value === "failed"
-				? '<div class="notice">Refresh failed. Showing stale example data from the previous observation.<button id="retry">Try again</button></div>'
-				: "";
-	}
 	function render() {
+		comparison.renderLabel();
 		renderFilters();
 		renderTree();
 		renderFile();
-		renderNotice();
 	}
 	function refresh() {
-		if ($("scenario").value === "failed") {
-			renderNotice();
+		if (comparison.read().type === "working" && $("scenario").value === "failed") {
+			render();
+			feedback.show({
+				id: "refresh",
+				severity: "error",
+				text: "Refresh failed. Showing stale example data.",
+				action: {
+					label: "Retry",
+					run: () => {
+						$("scenario").value = "normal";
+						$("refresh").click();
+						$("refresh").focus();
+					},
+				},
+			});
 			return;
 		}
-		$("refresh").title = "Refresh workspace · refreshed just now";
+		feedback.clear("refresh");
+		comparison.refresh();
+
 		render();
 	}
 	document.querySelector(".filter-bar").addEventListener("click", (event) => {
@@ -391,8 +448,7 @@
 	$("select-all-filters").addEventListener("click", () => setAllFilters(true));
 	$("deselect-all-filters").addEventListener("click", () => setAllFilters(false));
 	$("scenario").addEventListener("change", () => {
-		$("refresh").title = "Refresh workspace";
-		render();
+		if (comparison.read().type === "working") refresh();
 	});
 	$("refresh").addEventListener("click", refresh);
 	$("collapse").addEventListener("click", () => {
@@ -418,11 +474,7 @@
 		renderFile();
 		$("diff").scrollTop = 0;
 	}
-	let copyNoticeTimer;
 	async function copyPath(path) {
-		const notice = $("copy-status");
-		clearTimeout(copyNoticeTimer);
-		notice.hidden = true;
 		try {
 			if (navigator.clipboard?.writeText) {
 				await navigator.clipboard.writeText(path);
@@ -441,12 +493,13 @@
 					previousFocus?.focus();
 				}
 			}
+			feedback.show({ id: "clipboard", text: "Path copied." });
 		} catch {
-			notice.textContent = "Could not copy path. Clipboard access is unavailable.";
-			notice.hidden = false;
-			copyNoticeTimer = setTimeout(() => {
-				notice.hidden = true;
-			}, 3000);
+			feedback.show({
+				id: "clipboard",
+				severity: "error",
+				text: "Could not copy path. Clipboard access is unavailable.",
+			});
 		}
 	}
 	document.addEventListener("keydown", (event) => {
@@ -520,9 +573,9 @@
 			expandedContext = true;
 			renderFile();
 		}
-		if (event.target.id === "retry") {
-			$("scenario").value = "normal";
+		if (event.target.closest("[data-retry-comparison]")) {
 			refresh();
+			(document.querySelector("[data-retry-comparison]") ?? $("comparison-trigger")).focus();
 		}
 	});
 	function restoreSelection() {
@@ -540,6 +593,12 @@
 		render();
 	}
 	addEventListener("popstate", restoreSelection);
+	document.addEventListener("comparisonloaded", restoreSelection);
+	document.addEventListener("comparisonchange", () => {
+		for (const id of ["refresh", "newer-mr", "mr-recovered"]) feedback.clear(id);
+		restoreSelection();
+		$("diff").scrollTop = 0;
+	});
 	const tooltip = document.createElement("div");
 	tooltip.className = "breakdown-tooltip";
 	tooltip.id = "breakdown-tooltip";

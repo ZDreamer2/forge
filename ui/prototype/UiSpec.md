@@ -21,11 +21,30 @@ The 100-file example exercises density, long paths, and coordinated repository c
 ## Workspace and pane organization
 
 - A compact full-width header contains the F emblem and workspace navigation. The sidebar/main divider starts below it, so pane resizing does not move navigation. The selected destination supplies workspace identity without a repeated Forge label; an unregistered workspace retains its actual identity separately. The emblem has no menu behavior.
-- Explicit Refresh sits beside Changes, separate from collapse/expand controls. Its accessible name and hover help identify workspace-wide scope, not just tree refresh. Tree controls stay near their filters and summary.
+- Provide one explicit workspace-wide Refresh beside the comparison selector. It refreshes the active comparison, selected patch, workspace identity, and local configuration. Its accessible name and hover help identify workspace-wide scope. Tree controls stay near their filters and summary.
 - The sidebar starts wide enough for long paths and all change metrics. Persist its width in LocalStorage, restore it on later visits, and keep resizing usable without storage. Allow a wide sidebar while preserving usable selected-content space. Panes scroll independently; compact rows retain name readability.
 - The tree root displays the workspace name (`Bico 2` in the prototype), but its workspace-relative identity remains `.` for selection, copying, and navigation.
 - One workspace-relative hierarchy places repository roots at their actual paths, marked by repository icons rather than separate groups, counters, or empty states. Filter and expand repositories like ordinary folders: prune branches without matching changes, retain ancestors of nested repositories, and preserve repository/codebase boundaries during directory-chain compaction. Folder summaries include matching descendants across nested repositories, counting each file once.
 - Filtering may hide a selected folder without clearing selection. Direct links and browser history retain its workspace-relative identity.
+
+## Comparison selection and review
+
+The navigator identifies the active change set; the viewer identifies the file or folder within it. Keep those headers aligned and the source visible during review without repeating it in every patch. Put both filter rows below the navigator header. Keep workspace and current-issue context separate from comparison selection.
+
+The comparison control opens on pointer hover and remains usable by keyboard and touch. Present source choices in this order: **ChunkPlan**, **Working Changes**, **MR**, **Commits**. Sources that need input open a dedicated dialog. The Commits dialog is a draft; it does not open a comparison.
+
+- **ChunkPlan** opens the current issue’s most recent plan directly. Hover, keyboard focus, or a touch tap reveals all plans in that issue; selecting an entry opens it. Explain when the issue or its plans are unavailable. Issue and chunk are labels; the exact workspace-relative path identifies the selection. The menu’s scope does not invalidate an already-open or directly linked comparison. Mark plan patches as synthetic so their hunks and counts cannot be mistaken for implementation changes.
+- **Working Changes** remains the default and takes no inputs. Returning from another source takes one action.
+- **MR** accepts a GitLab merge request link rather than asking for project and number separately. Resolve it to a declared repository and repository-scoped MR number, and use both to identify the active MR. Its title is secondary.
+- Choosing a source to configure does not interrupt the review. Commit only when the user opens the comparison. Cancel leaves the active comparison and file unchanged. Show invalid inputs beside the affected field and preserve the attempted inputs when reopening a comparison that failed to load.
+- The URL identifies the active comparison and selected path. Explicit switches open an overview with no file selected; Back, Forward, reload, and direct links restore what the URL names. Never show data from a previous comparison under a new label. If a file no longer belongs to the comparison, keep the comparison active and explain the missing file in the viewer.
+- Keep initial load failure and its recovery at the affected pane: retain the requested comparison, offer Retry and Change comparison, and do not fall back silently. A missing ChunkPlan baseline is a file-level preview failure, not an empty patch or a comparison-wide failure. Workspace Refresh re-reads the active comparison and selected patch independently of the configuration reload. If an MR refresh picks up a newer diff, notify the user and retain the selected file if it remains available.
+
+## Operation feedback
+
+Use consistent floating **Info**, **Warning**, and **Error** messages for operation outcomes without shifting the review panes or stealing focus. By default, information expires after about three seconds, non-actionable warnings after six, and errors and messages with recovery actions remain until dismissed or resolved. Allow explicitly chosen durations or persistence. Pause timed messages while hovered or keyboard-focused. Replace or coalesce repeated messages about the same operation; announce messages accessibly and let the user dismiss them.
+
+A notification is not the only record of what is unavailable. Input validation, unavailable content, and stale-state indicators belong where they affect the user's work. Avoid repeating a pane error as a floating message.
 
 ## Workspace navigation
 

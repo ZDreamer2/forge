@@ -35,7 +35,6 @@
 	const strip = document.getElementById("server-strip");
 	const overflow = document.getElementById("server-overflow");
 	const list = document.getElementById("server-list");
-	const preview = document.getElementById("switch-preview");
 	const statusLabel = (server) =>
 		server.status === "unknown"
 			? "Availability unknown"
@@ -65,11 +64,13 @@
 		}
 		button.addEventListener("click", () => {
 			overflow.open = false;
-			preview.querySelector("span").textContent =
-				server.id === current
-					? "Bico 2 is the current workspace."
-					: `Would navigate to ${server.name} in this tab. This prototype keeps the Bico 2 example open.`;
-			preview.hidden = false;
+			window.forgeFeedback.show({
+				id: "workspace-navigation",
+				text:
+					server.id === current
+						? "Bico 2 is the current workspace."
+						: `Would navigate to ${server.name} in this tab. This prototype keeps Bico 2 open.`,
+			});
 			if (inMenu) overflow.querySelector("summary").focus();
 		});
 		return button;
@@ -78,9 +79,6 @@
 		strip.append(destination(server, false));
 		list.append(destination(server, true));
 	}
-	preview.querySelector("button").addEventListener("click", () => {
-		preview.hidden = true;
-	});
 
 	function fitStrip() {
 		const buttons = [...strip.children];

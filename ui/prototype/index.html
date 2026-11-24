@@ -20,10 +20,12 @@
       <details class="prototype-info"><summary title="Prototype information and examples" aria-label="Prototype information and examples">i</summary><div class="prototype-panel"><strong>Design prototype</strong><p>Fictional workspace data. This page does not read your checkout.</p><label class="scenario-label">Example <select id="scenario"><option value="normal">Workspace changes</option><option value="large">100-file workspace</option><option value="failed">Refresh failed</option><option value="empty">No changes</option></select></label><label class="scenario-label">Issue selection <select id="issue-scenario"><option value="selected">Selected issue</option><option value="long">Long directory</option><option value="none">No selection</option><option value="unavailable">Configuration unavailable</option><option value="stale">Retained stale selection</option></select></label><p>Issue selection simulates an external change. Click Refresh workspace to show it in the header.</p><p>Counts and excerpts are authored separately. Diff rendering and context expansion are illustrative; production will use Pierre.</p></div></details>
     </div>
   </header>
-  <div id="switch-preview" class="switch-preview" role="status" hidden><span></span><button type="button" aria-label="Dismiss navigation preview">×</button></div>
-  <div id="notice" role="status"></div>
+  <section id="messages" aria-label="Notifications"></section>
+  <div id="message-status" class="visually-hidden" role="status"></div>
+  <div id="message-alert" class="visually-hidden" role="alert"></div>
   <main class="review">
     <aside id="sidebar">
+      <div class="comparison-header pane-header"><button id="comparison-trigger" type="button" popovertarget="comparison-picker"><span id="comparison-label">Working changes</span></button><button type="button" id="refresh" class="icon-button refresh" title="Refresh workspace" aria-label="Refresh workspace"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M16 8a6 6 0 1 0 0 4M16 3v5h-5"/></svg></button></div>
       <section class="filter-bar" aria-label="Change filters">
         <div class="filter-options">
           <fieldset id="type-filters"><legend>Type</legend></fieldset>
@@ -32,15 +34,43 @@
         <div class="filter-actions"><button type="button" id="select-all-filters" class="icon-button" title="Select all types and importance levels" aria-label="Select all types and importance levels"><svg viewBox="0 0 20 20" aria-hidden="true"><rect x="3" y="3" width="14" height="14" rx="2"/><path d="m6 10 3 3 5-6"/></svg></button><button type="button" id="deselect-all-filters" class="icon-button" title="Deselect all types and importance levels" aria-label="Deselect all types and importance levels"><svg viewBox="0 0 20 20" aria-hidden="true"><rect x="3" y="3" width="14" height="14" rx="2"/><path d="m7 7 6 6m0-6-6 6"/></svg></button><button type="button" id="folder-counters" class="icon-button folder-counters-toggle" aria-label="Show folder counters" aria-pressed="false" title="Show folder counters (file and repository counters always visible)"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M2 6V4h6l2 2h8v10H2zM5 9h3m-1.5-1.5v3M11 9h4M5 13h3m3 0h4"/></svg></button></div>
       </section>
       <div class="tree-content">
-        <div class="visible-summary"><div class="changes-heading"><div class="tree-actions"><button type="button" id="collapse" class="icon-button" title="Collapse all" aria-label="Collapse all"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="m6 3 4 4 4-4M6 17l4-4 4 4M4 10h12"/></svg></button><button type="button" id="expand" class="icon-button" title="Expand all" aria-label="Expand all"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="m6 6 4-4 4 4M6 14l4 4 4-4M4 10h12"/></svg></button></div><h2>Changes <span id="count"></span></h2><button type="button" id="refresh" class="icon-button refresh" title="Refresh workspace" aria-label="Refresh workspace"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M16 8a6 6 0 1 0 0 4M16 3v5h-5"/></svg></button></div><div id="visible-summary"></div></div>
+        <div class="visible-summary"><div class="changes-heading"><div class="tree-actions"><button type="button" id="collapse" class="icon-button" title="Collapse all" aria-label="Collapse all"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="m6 3 4 4 4-4M6 17l4-4 4 4M4 10h12"/></svg></button><button type="button" id="expand" class="icon-button" title="Expand all" aria-label="Expand all"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="m6 6 4-4 4 4M6 14l4 4 4-4M4 10h12"/></svg></button></div><h2>Changes <span id="count"></span></h2></div><div id="visible-summary"></div></div>
         <nav id="tree" aria-label="Changed files"></nav>
       </div>
     </aside>
     <hr id="resize" tabindex="0" aria-label="Resize changes sidebar" aria-orientation="vertical" aria-valuemin="240" aria-valuemax="1200" aria-valuenow="640">
-    <section class="viewer" aria-label="Selected file"><div id="file-header"></div><div id="file-signals"></div><div id="diff"></div></section>
+    <section class="viewer" aria-label="Selected file"><div id="file-header" class="pane-header"></div><div id="file-signals"></div><div id="diff"></div></section>
   </main>
-  <div id="copy-status" class="copy-status" role="status" hidden></div>
+  <section id="comparison-picker" popover aria-labelledby="comparison-title">
+    <h2 id="comparison-title" class="visually-hidden">Open a comparison</h2>
+    <div id="chunk-menu">
+      <button type="button" id="current-plan" aria-describedby="plan-hint" aria-expanded="false" aria-controls="plan-items">ChunkPlan <small id="current-plan-label"></small></button>
+      <section id="plan-items" aria-label="ChunkPlans in the current issue" hidden></section>
+    </div>
+    <p id="plan-hint" hidden></p>
+    <button type="button" id="use-working">Working Changes</button>
+    <button type="button" id="open-mr-dialog" aria-haspopup="dialog">MR…</button>
+    <button type="button" id="open-commits-dialog" aria-haspopup="dialog">Commits…</button>
+  </section>
+  <dialog id="mr-dialog" class="comparison-dialog" aria-labelledby="mr-title">
+    <h2 id="mr-title">Open merge request</h2>
+    <form id="mr-form" novalidate>
+      <label>GitLab MR link<input id="mr-link" type="url" placeholder="https://gitlab.example.com/bico/app/-/merge_requests/42" aria-describedby="mr-input-error mr-examples" autocomplete="off"></label>
+      <p id="mr-input-error" class="input-error" role="alert" hidden></p>
+      <p id="mr-examples">Examples: <button type="button" data-example-mr="42">!42</button> <button type="button" data-example-mr="503">!503 (retry)</button> <button type="button" data-example-mr="404">!404 (not found)</button></p>
+      <footer><button type="button" data-close-dialog>Cancel</button><button type="submit" class="primary-action">Open MR</button></footer>
+    </form>
+  </dialog>
+  <dialog id="commits-dialog" class="comparison-dialog" aria-labelledby="commits-title">
+    <h2 id="commits-title">Compare commits</h2>
+    <label>Repository<select><option>Bico · app</option><option>Forge · forge</option></select></label>
+    <div class="commit-fields"><label>Base<input placeholder="Commit SHA or ref"></label><label>Head<input placeholder="Commit SHA or ref"></label></div>
+    <p>Draft inputs only. Commit comparisons aren’t available in this prototype.</p>
+    <footer><button type="button" data-close-dialog>Close</button><button type="button" class="primary-action" disabled>Compare</button></footer>
+  </dialog>
   <script src="fixtures.js"></script>
+  <script src="feedback.js"></script>
+  <script src="comparison.js"></script>
   <script src="icons.js"></script>
   <script src="app.js"></script>
   <script src="switcher.js"></script>
