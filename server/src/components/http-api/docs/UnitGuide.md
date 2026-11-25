@@ -1,11 +1,15 @@
 # http-api Guide
 
-Owns domain HTTP endpoints, selecting sources and mapping domain results into
-browser-safe `api-contract` shapes. It combines sources with analysis; domain
+Owns domain HTTP endpoints, consuming selected sources and mapping domain results
+into browser-safe `api-contract` shapes. It combines sources with analysis; domain
 rules remain with their respective owners.
 
 Change routes await shared discovery under independent app-owned request budgets.
-Listing and analysis refresh discovery; file reads reuse a settled result when available. After discovery, each route checks its signal before starting source work.
+Listing refreshes working changes; analysis refreshes its validated comparison
+selection, while file reads reuse that selection's retained discovery. The common
+query parser owns URL grammar and returns comparison-domain selection data to app
+injection; components never import app selectors. After discovery, each route
+checks its signal before starting source work.
 Source work (tree materialization, file patches and size probes) registers with
 the request owner for abort and drain before disposal. Shared discovery remains
 independently owned; arbitrary authored-handler promises may be abandoned when
@@ -15,7 +19,8 @@ Host/Origin protection.
 `/changes` materializes a tree with line statistics and projects a flat list
 without handlers. Only `/changes/analysis` requests character deltas during
 materialization, before handlers run. Its current-size capability authorizes nodes
-from that same tree.
+from that same tree. Source diagnostics and synthetic identity are projected beside
+the analyzed nodes; refused entries never enter the tree or handler traversal.
 
 The file route validates literal canonical paths and optional short/all context,
 then requests selected statistics and patch acquisition directly from discovery.

@@ -13,7 +13,7 @@ are distinct, missing-at-startup repositories remain excluded until restart, and
 loss of an available repository fails collection. Exclude Git internals, gitlinks
 and undeclared clones/contents; gitlink transitions expose only the ordinary side.
 
-Changes compare HEAD with working content plus non-ignored untracked files:
+Working changes compare HEAD with working content plus non-ignored untracked files:
 
 - Git owns attributes, trusted filters, stat-cache/index flags and effective
   `core.fileMode`/`core.symlinks` semantics. Staged edits restored to HEAD disappear;
@@ -34,6 +34,60 @@ Changes compare HEAD with working content plus non-ignored untracked files:
 This is practical Git comparison, not exhaustive physical/staging equivalence or
 authority for broader dirt capture, checking or staging scopes.
 
+## Comparison selection
+
+Analysis and file reads accept `comparison=chunk-plan&planPath=<exact workspace-relative ChunkPlan.md>`.
+Omitted comparison or `comparison=working-changes` selects working changes. File
+reads additionally require `path` and allow `context=3|all`. Reject empty, unknown,
+duplicate or irrelevant parameters, noncanonical plan paths and unavailable MR
+selection as 400 `invalid_request`. Decode values once. `/changes` remains working-only.
+The URL carries selection; there is no server-side active-selection mutation.
+
+Forbidden plan containment/participation returns 403 `forbidden`. A selected plan
+that cannot be opened returns sanitized 500 `internal_error`; malformed or ambiguous
+plan syntax returns 400. Selection failures never fall back to working changes.
+
+## Synthetic ChunkPlan preview
+
+Read one `## Files` section ending at the next level-1/2 heading. Supported rows
+are top-level `- CREATE|UPDATE|DELETE` with one backticked canonical workspace path
+or one local document-relative Markdown link (including angle-wrapped destinations).
+Decode link destinations once; remote URLs, queries, fragments, duplicate or
+contradictory addressable paths, and unsupported row syntax fail the plan.
+Indented nonempty purpose lines are literal text, normalized to LF and ending with
+one LF. Inline markup and note links are never executed or opened.
+
+CREATE compares absence against notes alone; UPDATE compares the current ordinary
+local file against notes immediately followed by its unchanged bytes; DELETE
+compares the current ordinary local file against absence and contains no notes.
+Preserve baseline bytes, including BOM, CR/LF and final-newline state. Patches are
+review framing, not executable implementation changes. Empty DELETE baselines are
+metadata-only.
+
+Represented synthetic file results carry `baseline: {kind: "synthetic", planPath}`.
+Synthetic sides omit Git `mode` facts; absence remains distinct from empty
+content. No Git object identities are invented. Short/all patches use the same
+synthetic transformation.
+
+Plan reads are bounded to 1 MiB and 1024 entries; baseline and synthetic current
+text to 8 MiB each; patches to 4 MiB. Require strict UTF-8 without NUL. Reject
+symlinks, nonregular files, unsafe ancestors and undeclared/missing repository
+participation, including boundaries created since startup. Missing CREATE ancestors
+are allowed after validating the existing chain. No acquisition invokes Git,
+filters or hooks, or writes files, refs or index. Trusted analysis hooks run later.
+
+Recognized entry refusals (including CREATE collisions and missing UPDATE/DELETE
+baselines) produce diagnostics with `action`, `code`, `message`, and a destination
+reference. Refused entries have
+no tree node, sides or invented counts. A destination without a canonical ordinary
+workspace path uses the 1-based Files entry number (`entry`) instead of `path`;
+it is analysis-only and cannot be selected. Selecting a refused member with a path returns
+`{kind: "unavailable", path, baseline, diagnostic, codebases: {}}` without statistics.
+Unknown paths return `not_changed` without authorizing reads. Cancellation,
+shutdown, deadlines and unexpected failures propagate rather than becoming partial
+success. Discovery freezes parsed membership/notes only; each request reacquires
+local baselines and may observe newer bytes.
+
 ## Ownership definitions
 
 Changes, analysis and file responses include response-local `codebases`:
@@ -53,8 +107,11 @@ owners in that order. All response object keys, including `__proto__`, are ordin
 
 Results are live observations without atomic cross-repository/request snapshots.
 Change listing and analysis start fresh discovery or join discovery already in
-flight. The server retains one successful discovery for file reads until the
-next discovery starts or the server shuts down. File reads discover on a miss.
+flight for the same selection. The server retains a bounded set of successful
+discoveries keyed by comparison selection. Refresh invalidates only its selection;
+file reads discover on a miss or after eviction. Active discoveries are bounded
+too; admission can fail when no settled slot is available. There is no expiry
+timer, analysis cache, patch cache or cross-request snapshot.
 Failures are not retained. Disconnecting one client does not cancel shared
 discovery. Discovery has finite command/output/total bounds.
 
@@ -66,8 +123,8 @@ Shutdown closes HTTP, stops admission, cancels/reaps owned Git/filter descendant
 and removes temporary resources after settlement. Cooperative cancellation cannot
 preempt synchronous trusted JavaScript.
 
-Support complete local Git repositories; refuse partial/promisor repositories before
-object-demanding work to prevent lazy fetch. Trusted filters/configuration remain
+For working changes, support complete local Git repositories; refuse partial/promisor
+repositories before object-demanding work to prevent lazy fetch. Trusted filters/configuration remain
 active; external diff/textconv, optional writes, fsmonitor and hooks are disabled.
 Ignore ambient Git root/index/worktree redirection. Server commands preserve
 source/index/ref/object contents, though native Git may freshen shared-index mtimes.
@@ -77,8 +134,8 @@ outside the read-only effects guarantee.
 ## Read file diff
 
 `GET /changes/file?path=<canonical-change-path>[&context=3|all]` selects a change
-from the retained or newly discovered workspace comparison without handlers.
-Membership, pairing, and any statistics already acquired during discovery can be
+from the retained or newly discovered selected comparison without handlers.
+For working changes, membership, pairing, and any statistics already acquired during discovery can be
 older than the live patch bytes. Read changes or analysis again to refresh those
 facts; a newly changed file need not be visible beforehand. Statistics and patch
 acquisition use only the selected finalized pair and resolved comparison context;
@@ -86,16 +143,19 @@ unrelated statistics-only work and its failures are excluded. Selected repositor
 statistics/read/patch failures return `internal_error` without partial success.
 
 Default `context=3` returns three unchanged lines around hunks; `all` returns complete
-represented context around changed payloads for expansion. Both retain final
-reconciled sides, applicable attributes, trusted filters and diff algorithm. There
+represented context around changed payloads for expansion. Working patches retain
+final reconciled sides, applicable attributes, trusted filters and diff algorithm. There
 is no separate full-file endpoint or renderer-specific model.
 
-An unchanged/disappeared selection returns `{kind: "not_changed", codebases: {}}`.
-Other results carry `path`, `repo`, `changeKind`, rename-only `from`, `statistics`,
+An unchanged/disappeared working selection returns `{kind: "not_changed", codebases: {}}`.
+A refused synthetic member returns the diagnostic-only `unavailable` result
+described above. Represented comparisons carry `path`, `repo`, `changeKind`, rename-only `from`, `statistics`,
 `codebases`, `context` (`3` or `"all"`), `base`, `current` and resolved `baseline`
-(`{kind: "commit", oid}` or `{kind: "unborn"}`). Statistics/definitions use shared
-shapes. Each side is `{path, kind, mode, present, codebase?}` with effective Git mode
-and `directory`/`file`/`symlink` kind. Absence differs from an empty file.
+(`{kind: "commit", oid}`, `{kind: "unborn"}` or `{kind: "synthetic", planPath}`).
+Statistics/definitions use shared shapes. Each side is
+`{path, kind, mode?, present, codebase?}` with `directory`/`file`/`symlink` kind.
+Working sides always carry their effective Git mode; synthetic sides omit it.
+Absence differs from an empty file.
 
 | `kind` | Additional result |
 | --- | --- |
@@ -103,8 +163,8 @@ and `directory`/`file`/`symlink` kind. Absence differs from an empty file.
 | `metadata_only` | No text hunks: e.g. empty additions/deletions, pure renames or mode-only changes. All context does not invent unchanged text. |
 | `unsupported` | `reason`: `binary`, `encoding` or `too_large`; the latter includes `limitBytes`. No partial patch. |
 
-Never clean-filter HEAD blobs again. Whole additions follow applicable clean/EOL
-rules; raw disk-byte preservation is not promised. Preserve represented CR/LF, BOM
+For working changes, never clean-filter HEAD blobs again. Whole additions follow
+applicable clean/EOL rules; raw disk-byte preservation is not promised. Preserve represented CR/LF, BOM
 and final-newline payload bytes. Symlinks expose target text, never referents,
 including `core.symlinks=false` placeholders; never traverse current symlink
 ancestors. Directory transitions compare only file-like payloads, retaining
@@ -115,8 +175,8 @@ hunks/counts and independent kind metadata without guaranteeing executable
 ## Patch context and limits
 
 - Decode queries once. Require one nonempty canonical workspace-relative POSIX
-  `path`; only optional `context=3|all` is allowed. Reject unknown/duplicate
-  parameters, absolute/platform escapes, NUL, empty/dot/dot-dot or `.git` segments.
+  `path`; optional `context=3|all` and the shared selection parameters are allowed.
+  Reject unknown/duplicate parameters, absolute/platform escapes, NUL, empty/dot/dot-dot or `.git` segments.
   Preserve literal spaces, tabs, newlines, `#`, `%`, `?` and Unicode. Supplied roots,
   refs or OIDs cannot authorize access.
 - Limit final patches to 4 MiB before JSON escaping and raw current regular input
@@ -126,8 +186,9 @@ hunks/counts and independent kind metadata without guaranteeing executable
   short diff and show expansion failure. Never truncate successful output. Bounds
   exclude native Git/filter allocations before stdout; application output/buffers,
   temporary resources and lifetime remain bounded.
-- Fix the baseline per discovery. Context reloads still read live working bytes; clients own freshness and reject incompatible
-  initial/expanded results. A required side disappearing/changing kind or an
+- For working changes, fix the baseline per discovery. Context reloads still read
+  live working bytes; clients own freshness and reject incompatible initial/expanded
+  results. A required side disappearing/changing kind or an
   available participant/Git/read/filter failure returns `internal_error`, not missing
   content. Unknown paths cannot authorize reads. Shared budget, cancellation,
   draining and read-only rules apply.

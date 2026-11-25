@@ -14,12 +14,12 @@ import {
 } from "../../../../../workspace-repositories/index.ts";
 import type { WorkspaceTree } from "../../../../../workspace-tree/index.ts";
 import type { FileDiffMetadata, FileDiffResult, FilePatchContext, FileSide } from "../../../file-diff-result.ts";
+import { SourceForbiddenError } from "../../../source-errors.ts";
 import { createCurrentFileValidation } from "./current-file-validation.ts";
 import { validateRepositoryIdentity } from "./current-path.ts";
 import { materializeChange } from "./pair-statistics.ts";
 import type { Descriptor } from "./types.ts";
 
-export class SourceForbiddenError extends Error {}
 export interface FileDeps {
 	root: string;
 	repositories: readonly RepositoryResolution[];

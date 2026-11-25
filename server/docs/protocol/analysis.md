@@ -7,6 +7,14 @@ owner definitions and observation/effects. The endpoint path is relative to `/ap
 ## Analyze workspace changes
 
 `GET /changes/analysis` returns `{root: ".", nodes, codebases, handlers, guidance}`.
+ChunkPlan analysis additionally includes `comparison: {kind: "chunk-plan", planPath,
+synthetic: true}` and optional `diagnostics`. Each diagnostic has `action`, `code`,
+`message`, and either a `path` or a 1-based Files `entry` number when the destination
+has no canonical ordinary workspace path.
+Refused entries appear only as diagnostics beside the tree, not as nodes, hook inputs
+or totals. Working responses omit these fields. [Synthetic acquisition](changes.md#synthetic-chunkplan-preview)
+owns entry refusal and access rules. Actual hook/infrastructure failures remain atomic.
+
 Every node, including hidden ones, has an entry in the path-indexed `nodes` table:
 
 | Fields | Shape/meaning |
@@ -32,14 +40,19 @@ name; for a deletion, use the old name. Eligibility is independent of classifica
 This is an own-entry fact, not a total, and appears only in analysis.
 
 The signed delta is current minus baseline Unicode code points as represented by
-[Git comparison](changes.md#participation-and-comparison). Missing sides contribute
+[selected comparison](changes.md#participation-and-comparison). Missing sides contribute
 zero; symlinks contribute target text. Count represented whitespace, BOM and line
-endings without Unicode normalization. Physical line endings may differ from the
-represented text because of clean filters and EOL rules.
+endings without Unicode normalization. For working changes, physical line endings
+may differ from represented text because of clean filters and EOL rules.
 
-Binary classification, invalid UTF-8 or NUL in changed payload, or refusal at the
-8 MiB raw-current regular-file or 4 MiB patch limit yields `null`. Proven equal
-payloads can establish zero independently of those checks; a delta is not a
+For synthetic entries, count the literal represented notes/current and baseline
+code points; byte-size hooks observe the same materialization's synthetic right-side
+UTF-8 byte length. Admission refusal omits an entry with a diagnostic, rather than
+representing it with a null delta.
+
+For working entries, binary classification, invalid UTF-8 or NUL in changed payload,
+or refusal at the 8 MiB raw-current regular-file or 4 MiB patch limit yields `null`.
+Proven equal payloads can establish zero independently of those checks; a delta is not a
 whole-file validity check. Acquisition uses the same deadline as the rest of the
 analysis request. Required source failures fail the request rather than producing
 `null`.

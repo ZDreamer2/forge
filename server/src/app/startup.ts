@@ -1,5 +1,5 @@
 import { basename } from "node:path";
-import { createWorkingComparison } from "../components/comparison/index.ts";
+import { createChunkPlanComparison, createWorkingComparison } from "../components/comparison/index.ts";
 import { createConfiguration } from "../components/configuration/index.ts";
 import { resolveCurrentIssue } from "../components/current-issue/index.ts";
 import { loadGuideExtensions } from "../components/guide-extensions/index.ts";
@@ -51,9 +51,10 @@ export async function start(options: Options) {
 	const snapshot = Object.freeze({ root: config.root, name, workspaceConfig, repositories, guidance });
 	const selectComparison = createComparisonSelector({
 		repositories,
+		createChunkPlan: ({ planPath }) =>
+			createChunkPlanComparison({ root: config.root, repositories, codebases, planPath }),
 		workingChanges: createWorkingComparison({ root: config.root, repositories, codebases, git }),
 	});
-	const changes = selectComparison({ kind: "working-changes" });
 	const extensions = await loadGuideExtensions(workspaceConfig);
 	for (const registration of extensions) {
 		if (registration.error) {
@@ -68,7 +69,7 @@ export async function start(options: Options) {
 	const analysis = createAnalysis();
 	const fileRequests = createFileRequests();
 	const changesRequests = createRequestRuns({ operation: "Workspace changes" });
-	const collection = createCollection({ collect: (signal) => changes.discover(signal) });
+	const collection = createCollection({ collect: (signal, selection) => selectComparison(selection).discover(signal) });
 	const registrations = configuration.readServers();
 	const hub = options.serverHub
 		? createServerHub({
@@ -109,7 +110,7 @@ export async function start(options: Options) {
 			inspectCurrentIssue: () => resolveCurrentIssue(config.root, configuration.observeCurrentIssue()),
 			inspectSelectedHub: selectedHub.inspect,
 			...(hub ? { serverHub: { inspectServerHub: hub.inspect } } : {}),
-			discoverChanges: collection.collect,
+			discoverComparison: collection.collect,
 			changesRequests,
 			analysis,
 			fileRequests,

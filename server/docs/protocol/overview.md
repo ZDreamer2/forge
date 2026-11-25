@@ -21,7 +21,7 @@ Failures use `{ "error": { "code": "...", "message": "..." } }`:
 | Status | Code | Meaning |
 | --- | --- | --- |
 | 400 | `invalid_request` | Invalid query, media type or request body. |
-| 403 | `forbidden` | Failed authority/origin checks or excluded file participation. |
+| 403 | `forbidden` | Failed authority/origin checks or excluded workspace participation. |
 | 404 | `not_found` | Unknown operation. |
 | 405 | `method_not_allowed` | Unsupported method on a known operation; `Allow` lists supported methods. |
 | 500 | `internal_error` | Operation failure. |
@@ -227,9 +227,11 @@ and review metadata; use the analyzed tree for structural meaning.
 
 #### Analyze workspace changes
 
-`GET /changes/analysis` returns `{root: ".", nodes, codebases, handlers, guidance}`:
+`GET /changes/analysis` accepts the shared [comparison selection](changes.md#comparison-selection)
+query and returns `{root: ".", nodes, codebases, handlers, guidance}`:
 a path-indexed review tree with side identities, line statistics and totals, Markdown
-character deltas, and handler annotations. Analysis returns no partial result;
+character deltas, and handler annotations. Refused synthetic entries appear as
+diagnostics beside valid nodes; genuine analysis failures return no partial result.
 `/changes` does not run analysis work.
 
 The [analysis contract](analysis.md) defines the node fields, guidance and failures.
@@ -240,8 +242,12 @@ The [analysis contract](analysis.md) defines the node fields, guidance and failu
 from retained or newly acquired discovery and returns reconciled sides, statistics, ownership, baseline
 and a kind-specific patch result. Default `context=3` returns three unchanged lines
 around hunks; `all` supplies complete represented context for expansion. An
-unchanged/disappeared selection has kind `not_changed`; failures return no partial
-success.
+unchanged/disappeared working selection has kind `not_changed`; refused synthetic
+entries return `unavailable`. Operation failures return no partial success.
+
+Analysis and file reads share [comparison selection](changes.md#comparison-selection).
+Malformed selections return 400; forbidden access returns 403; unavailable selected
+plans return sanitized 500 responses, with no fallback.
 
 The [file-diff contract](changes.md#read-file-diff) owns query validation, response
 fields, payload semantics and limits.

@@ -1,6 +1,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { ComparisonSource } from "../../components/comparison/index.ts";
+import {
+	type ComparisonSource,
+	ComparisonUnavailableError,
+	comparisonSelectionKey,
+	InvalidComparisonSelectionError,
+} from "../../components/comparison/index.ts";
 import { createComparisonSelector } from "../comparison-selection.ts";
 
 const workingChanges: ComparisonSource = {
@@ -90,4 +95,31 @@ test("an unwired comparison does not fall back to working changes", () => {
 	const select = createComparisonSelector({ repositories: [repository], workingChanges });
 	assert.throws(() => select(mr), /GitLab MR comparison is not available/);
 	assert.throws(() => select(chunkPlan), /ChunkPlan preview is not available/);
+});
+
+test("selection keys are structural and cannot collide across components", () => {
+	assert.equal(comparisonSelectionKey({ ...chunkPlan }), comparisonSelectionKey(chunkPlan));
+	const selections = [
+		{ kind: "working-changes" },
+		chunkPlan,
+		{ kind: "chunk-plan", planPath: "gitlab-mr/app/42/ChunkPlan.md" },
+		mr,
+		{ kind: "gitlab-mr", repository: "app:4", iid: 2 },
+		{ kind: "gitlab-mr", repository: "app", iid: 42 },
+	] as const;
+	assert.equal(new Set(selections.map(comparisonSelectionKey)).size, selections.length - 1);
+});
+
+test("selector distinguishes invalid inputs from unavailable comparisons", () => {
+	const select = createComparisonSelector({
+		repositories: [repository],
+		workingChanges,
+		createChunkPlan: () => workingChanges,
+		createGitLabMr: () => workingChanges,
+	});
+	assert.throws(() => select({ ...chunkPlan, planPath: "../ChunkPlan.md" }), InvalidComparisonSelectionError);
+	assert.throws(() => select({ ...mr, iid: 0 }), InvalidComparisonSelectionError);
+	assert.throws(() => select({ ...mr, repository: "missing" }), ComparisonUnavailableError);
+	const unwired = createComparisonSelector({ repositories: [], workingChanges });
+	assert.throws(() => unwired(chunkPlan), ComparisonUnavailableError);
 });

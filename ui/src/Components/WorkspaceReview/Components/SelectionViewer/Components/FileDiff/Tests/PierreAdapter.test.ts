@@ -8,6 +8,29 @@ import {
 } from "../Internal/pierreAdapter";
 
 describe("Pierre selected-file adaptation", () => {
+	it("accepts synthetic prefix insertion without Git modes and keeps plan identity during hydration", () => {
+		const short = synthetic("@@ -1,3 +1,4 @@\n+  - Literal purpose 😀\n one\n two\n three\n");
+		const complete = synthetic("@@ -1,4 +1,5 @@\n+  - Literal purpose 😀\n one\n two\n three\n four\n", "all");
+		const model = parseObservation(short);
+		expect(model.mode).toBeUndefined();
+		expect(model.prevMode).toBeUndefined();
+		expect(hydrateObservation(short, model, complete).additionLines.join("")).toBe(
+			"  - Literal purpose 😀\none\ntwo\nthree\nfour\n",
+		);
+		for (const baseline of [
+			{ kind: "synthetic" as const, planPath: "plans/other/ChunkPlan.md" },
+			{ kind: "commit" as const, oid: "abc123" },
+		]) {
+			expect(() => hydrateObservation(short, model, { ...complete, baseline })).toThrow(ContextChangedError);
+		}
+		expect(() =>
+			hydrateObservation(short, model, {
+				...complete,
+				patch: complete.patch.replace("Literal purpose", "Changed purpose"),
+			}),
+		).toThrow(ContextChangedError);
+	});
+
 	it("restores a Git replacement subdivided by released similarity pairing", () => {
 		const observation = text(
 			"@@ -1,2 +1,3 @@\n-const first = 1;\n-const second = 2;\n+unrelated preamble\n+const first = 10;\n+const second = 20;\n",
@@ -147,6 +170,17 @@ describe("Pierre selected-file adaptation", () => {
 		expect(() => parseObservation({ ...valid, patch: valid.patch + valid.patch })).toThrow("one selected file");
 	});
 });
+
+function synthetic(body: string, context: 3 | "all" = 3): TextObservation {
+	return {
+		...text(body),
+		context,
+		baseline: { kind: "synthetic", planPath: "plans/issue/ChunkPlan.md" },
+		base: { path: "file.ts", kind: "file", present: true },
+		current: { path: "file.ts", kind: "file", present: true },
+		statistics: { added: 1, removed: 0, binary: false },
+	};
+}
 
 function text(body: string, overrides: Partial<TextObservation> = {}): TextObservation {
 	return {

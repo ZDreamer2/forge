@@ -1082,3 +1082,106 @@ test("selected source switching drains active requests and shutdown prevents que
 	assert.equal(calls, closedCalls);
 	assert.equal(cancelled, calls);
 });
+
+test("exact ChunkPlan requests use synthetic content, isolate refused entries and preserve workspace and Git bytes", async (t) => {
+	const input = await fixture(t);
+	const planPath = "plans/04-example/ChunkPlan.md";
+	const notes = "  - Literal 🛠️ notes with `code` and [link](untouched.md).\n";
+	await writeFixtureFile(join(input.root, "update.md"), "baseline 😀\r\nlast");
+	await writeFixtureFile(join(input.root, "delete.txt"), "removed\n");
+	await writeFixtureFile(
+		join(input.root, planPath),
+		[
+			"# Preview",
+			"",
+			"## Files",
+			"",
+			"- CREATE `create.md`",
+			notes.trimEnd(),
+			"- UPDATE `update.md`",
+			notes.trimEnd(),
+			"- DELETE `delete.txt`",
+			"  - Delete existing text.",
+			"- DELETE `missing.txt`",
+			"  - Keep other entries reviewable.",
+			"- UPDATE `/private/outside.md`",
+			"  - Report this row without exposing a path.",
+			"",
+		].join("\n"),
+	);
+	await writeFixtureFile(
+		join(input.root, "docs/forge/workspace/forge-extension/forge-extension.ts"),
+		"export default { api: 1, async annotateNode({node, source}) { if (node.current?.kind === 'file') node.notice('bytes:' + await source.currentByteSize(node)); } };\n",
+	);
+	execFileSync("git", ["-C", input.directory, "add", "."]);
+	execFileSync("git", [
+		"-C",
+		input.directory,
+		"-c",
+		"user.name=Fixture",
+		"-c",
+		"user.email=fixture@example.com",
+		"commit",
+		"-qm",
+		"baseline",
+	]);
+	const snapshot = async () => {
+		const { readdir } = await import("node:fs/promises");
+		const files: Record<string, string> = {};
+		async function visit(directory: string, prefix = "") {
+			for (const entry of await readdir(directory, { withFileTypes: true })) {
+				const path = `${prefix}${entry.name}`;
+				if (entry.isDirectory()) await visit(join(directory, entry.name), `${path}/`);
+				else if (entry.isFile()) files[path] = (await readFile(join(directory, entry.name))).toString("base64");
+			}
+		}
+		await visit(input.directory);
+		return files;
+	};
+	const before = await snapshot();
+	const server = await start(input.options);
+	t.after(server.close);
+	const selection = new URLSearchParams({ comparison: "chunk-plan", planPath });
+	const response = await fetch(`${server.address}/api/changes/analysis?${selection}`);
+	assert.equal(response.status, 200);
+	const analysis = (await response.json()) as WorkspaceAnalysis;
+	assert.deepEqual(analysis.comparison, { kind: "chunk-plan", planPath, synthetic: true });
+	assert.equal(analysis.diagnostics?.length, 2);
+	const [missing, unsafe] = analysis.diagnostics;
+	assert.ok(missing && "path" in missing);
+	assert.equal(missing.path, "missing.txt");
+	assert.deepEqual(unsafe, {
+		entry: 5,
+		action: "UPDATE",
+		code: "forbidden",
+		message: "Destination is outside ordinary workspace paths",
+	});
+	assert.equal(analysis.nodes["missing.txt"], undefined);
+	for (const [path, content] of [
+		["create.md", notes],
+		["update.md", `${notes}baseline 😀\r\nlast`],
+	]) {
+		assert.ok(path && content);
+		assert.equal(analysis.nodes[path]?.signals[0]?.message, `bytes:${Buffer.byteLength(content)}`);
+	}
+	for (const path of ["create.md", "update.md", "delete.txt", "missing.txt"]) {
+		const query = new URLSearchParams(selection);
+		query.set("path", path);
+		const patch = await fetch(`${server.address}/api/changes/file?${query}`);
+		assert.equal(patch.status, 200);
+		const result = (await patch.json()) as import("../../components/api-contract/index.ts").WorkspaceFileDiff;
+		assert.deepEqual("baseline" in result && result.baseline, { kind: "synthetic", planPath });
+		if (path === "missing.txt") {
+			assert.equal(result.kind, "unavailable");
+			assert.equal("statistics" in result, false);
+		} else {
+			assert.ok("patch" in result);
+			assert.equal(result.kind, "text");
+		}
+	}
+	const other = new URLSearchParams({ comparison: "chunk-plan", planPath: "plans/absent/ChunkPlan.md" });
+	assert.equal((await fetch(`${server.address}/api/changes/analysis?${other}`)).status, 500);
+	assert.equal((await fetch(`${server.address}/api/changes/analysis?comparison=gitlab-mr`)).status, 400);
+	await server.close();
+	assert.deepEqual(await snapshot(), before);
+});

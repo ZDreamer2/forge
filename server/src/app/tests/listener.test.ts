@@ -101,7 +101,7 @@ test("real adapter preserves Host and Origin restrictions including spoofed forw
 					config: { workspace: { guide: "/guide", parents: [] }, guides: [], repositories: [], unavailable: [] },
 					extensions: [],
 				}).analyze,
-				discoverChanges: async () => ({
+				discoverComparison: async () => ({
 					identity: { kind: "live" },
 					materialize: async () => ({
 						tree: createWorkspaceTree({ root: "/selected", repositories: [], codebases: [] }),

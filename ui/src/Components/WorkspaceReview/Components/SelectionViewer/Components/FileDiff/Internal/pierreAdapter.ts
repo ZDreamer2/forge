@@ -22,8 +22,10 @@ export function parseObservation(observation: TextObservation): FileDiffMetadata
 	model.name = observation.path;
 	if (observation.changeKind === "renamed" && observation.from != null) model.prevName = observation.from;
 	else delete model.prevName;
-	model.mode = observation.current.mode;
-	model.prevMode = observation.base.mode;
+	if (observation.current.mode === undefined) delete model.mode;
+	else model.mode = observation.current.mode;
+	if (observation.base.mode === undefined) delete model.prevMode;
+	else model.prevMode = observation.base.mode;
 	model.type =
 		observation.changeKind === "added"
 			? "new"

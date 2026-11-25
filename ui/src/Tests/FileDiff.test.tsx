@@ -113,6 +113,62 @@ async function loaded(path = "a.ts") {
 	await waitFor(() => expect(text().textContent).toContain(`new ${path}`));
 }
 
+it("labels a synthetic patch and displays plan identity without invented Git modes", async () => {
+	const { network } = serve();
+	const response = observation("a.ts");
+	if (response.kind !== "text") throw new Error("Expected text fixture");
+	const { mode: _baseMode, ...base } = response.base;
+	const { mode: _currentMode, ...current } = response.current;
+	network.use(
+		http.get("http://localhost/api/changes/file", () =>
+			Response.json({
+				...response,
+				baseline: { kind: "synthetic", planPath: "plans/issue/ChunkPlan.md" },
+				base,
+				current,
+			}),
+		),
+	);
+	start();
+	await loaded();
+	expect(file().getByText("Synthetic preview")).toBeInTheDocument();
+	expect(file().getByText(/Baseline: ChunkPlan plans\/issue\/ChunkPlan.md/)).toBeInTheDocument();
+	expect(file().queryByText(/unborn|mode /)).not.toBeInTheDocument();
+});
+
+it("contains an unavailable planned entry locally and preserves navigation to another file", async () => {
+	const { network } = serve();
+	network.use(
+		http.get("http://localhost/api/changes/file", ({ request }) => {
+			const path = new URL(request.url).searchParams.get("path") ?? "";
+			return Response.json(
+				path === "a.ts"
+					? {
+							kind: "unavailable",
+							path,
+							codebases: {},
+							baseline: { kind: "synthetic", planPath: "plans/issue/ChunkPlan.md" },
+							diagnostic: {
+								path,
+								action: "DELETE",
+								code: "missing_baseline",
+								message: "The baseline file is missing.",
+							},
+						}
+					: observation(path),
+			);
+		}),
+	);
+	const user = start();
+	expect(await screen.findByText("DELETE a.ts: The baseline file is missing.")).toBeInTheDocument();
+	expect(file().queryByText("File observation")).not.toBeInTheDocument();
+	await user.click(screen.getByRole("button", { name: "Show signal details" }));
+	expect(screen.getByRole("region", { name: "Signal details" })).toHaveTextContent("Review this source");
+	await user.click(screen.getByRole("button", { name: "Select b.ts" }));
+	await loaded("b.ts");
+	expect(file().queryByText(/baseline file is missing/)).not.toBeInTheDocument();
+});
+
 it("loads an encoded direct selection and preserves mode through filters, navigation and history", async () => {
 	const { reads } = serve();
 	const user = start(special);
@@ -438,6 +494,54 @@ it("keeps one context recovery action as refusal and request failure replace eac
 	await waitFor(() => expect(text().textContent).toContain("context 1\n"));
 	expect(file().queryByRole("alert")).not.toBeInTheDocument();
 	expect(file().queryByRole("button", { name: "Retry context" })).not.toBeInTheDocument();
+});
+
+it("retains a synthetic short patch through same-plan context refusals, but rejects another plan", async () => {
+	const { network } = serve();
+	const baseline = { kind: "synthetic" as const, planPath: "plans/issue/ChunkPlan.md" };
+	const short = observation("a.ts");
+	const complete = observation("a.ts", "all");
+	if (short.kind !== "text" || complete.kind !== "text") throw new Error("Expected text fixtures");
+	network.use(http.get("http://localhost/api/changes/file", () => Response.json({ ...short, baseline })));
+	const user = start();
+	await loaded();
+	function refuse(code: string, message: string, planPath = baseline.planPath) {
+		network.use(
+			http.get("http://localhost/api/changes/file", () =>
+				Response.json({
+					kind: "unavailable",
+					path: "a.ts",
+					codebases: {},
+					baseline: { ...baseline, planPath },
+					diagnostic: { path: "a.ts", action: "UPDATE", code, message },
+				}),
+			),
+		);
+	}
+	refuse("too_large", "Synthetic patch exceeds the acquisition limit");
+	await user.click(file().getByRole("button", { name: "Load omitted context" }));
+	expect(await file().findByRole("alert")).toHaveTextContent("Complete context exceeds the text size limit");
+	expect(text()).toHaveTextContent("new a.ts");
+	expect(file().queryByText(/file changed since/)).not.toBeInTheDocument();
+	refuse("missing_baseline", "The baseline file is missing.");
+	await user.click(file().getByRole("button", { name: "Retry context" }));
+	await waitFor(() =>
+		expect(file().getByRole("alert")).toHaveTextContent(
+			"Complete context is unavailable: The baseline file is missing.",
+		),
+	);
+	expect(text()).toHaveTextContent("new a.ts");
+	refuse("too_large", "Synthetic patch exceeds the acquisition limit", "plans/other/ChunkPlan.md");
+	await user.click(file().getByRole("button", { name: "Retry context" }));
+	await waitFor(() => expect(file().getByRole("alert")).toHaveTextContent("The file changed since this short diff"));
+	expect(text()).toHaveTextContent("new a.ts");
+	network.use(http.get("http://localhost/api/changes/file", () => Response.json({ ...short, baseline })));
+	await user.click(file().getByRole("button", { name: "Reload file" }));
+	await file().findByRole("button", { name: "Load omitted context" });
+	network.use(http.get("http://localhost/api/changes/file", () => Response.json({ ...complete, baseline })));
+	await user.click(file().getByRole("button", { name: "Load omitted context" }));
+	await waitFor(() => expect(text().textContent).toContain("context 1\n"));
+	expect(file().queryByRole("alert")).not.toBeInTheDocument();
 });
 
 it("keeps a complete-patch parser failure in context recovery and reports once across presentation changes", async () => {

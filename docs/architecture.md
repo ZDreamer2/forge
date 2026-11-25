@@ -102,8 +102,11 @@ Reload neither reselects the workspace/guidance nor restarts listeners or extens
 The [configuration guide](../server/src/components/configuration/docs/UnitGuide.md)
 owns storage and compatible Python/server writes.
 
-Refresh observes current Git state within that startup context. Overlapping
-requests share in-flight source discovery, cleared on settlement. The source owns
+Refresh observes the selected comparison within that startup context. Overlapping
+requests for the same comparison share in-flight source discovery. The app retains
+a bounded set of successful discoveries by typed selection for file reads; analysis
+refreshes only its own selection. Each discovery owns membership, not baseline
+file bytes or analysis/patch caches. The source owns
 finalized membership, sides and comparison context; each request owns statistics
 materialization and derived state. Results are live observations without atomic
 cross-repository snapshots. Discovery scope does not authorize broader dirt

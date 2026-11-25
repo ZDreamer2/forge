@@ -68,7 +68,7 @@ async function fixture(t: TestContext, decorate: (git: GitProcess) => GitProcess
 		name: "Fixture",
 		repositories,
 		port: 43210,
-		discoverChanges: collection.collect,
+		discoverComparison: collection.collect,
 		analysis,
 		fileRequests,
 		changesRequests,

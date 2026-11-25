@@ -82,6 +82,8 @@ export function FileDiff({
 
 function explanation(observation: WorkspaceFileDiff) {
 	if (observation.kind === "not_changed") return "This entry is no longer changed. Refresh the change summary.";
+	if (observation.kind === "unavailable")
+		return `${observation.diagnostic.action} ${observation.path}: ${observation.diagnostic.message}`;
 	if (observation.kind === "metadata_only")
 		return "Metadata-only change. There are no text hunks (empty sides, rename or mode change).";
 	if (observation.kind === "unsupported") {
@@ -102,6 +104,8 @@ function ObservationFacts({
 	onRefresh: () => void;
 }) {
 	if (observation.kind === "not_changed") return null;
+	if (observation.kind === "unavailable")
+		return <p className={styles.notice}>Synthetic preview · ChunkPlan {observation.baseline.planPath}</p>;
 	const differs =
 		observation.changeKind !== summary.kind ||
 		observation.from !== summary.from ||
@@ -119,6 +123,7 @@ function ObservationFacts({
 		});
 	return (
 		<>
+			{observation.baseline.kind === "synthetic" && <p className={styles.notice}>Synthetic preview</p>}
 			{differs && (
 				<p className={styles.notice}>
 					The analysis summary describes an older observation.{" "}
@@ -141,7 +146,8 @@ function ObservationFacts({
 								<dt>{side === "base" ? "Base" : "Current"}</dt>
 								<dd>
 									{fact.present ? fact.kind : fact.kind === "directory" ? "directory (no file payload)" : "Absent"} ·{" "}
-									<code>{fact.path}</code> · mode {fact.mode}
+									<code>{fact.path}</code>
+									{fact.mode !== undefined ? ` · mode ${fact.mode}` : ""}
 									{fact.codebase !== undefined
 										? ` · Codebase ${observation.codebases[fact.codebase]?.id ?? fact.codebase}`
 										: ""}
@@ -151,8 +157,13 @@ function ObservationFacts({
 					})}
 				</dl>
 				<p>
-					Baseline: {observation.baseline.kind === "commit" ? observation.baseline.oid : "unborn"}. File responses are
-					live observations.
+					Baseline:{" "}
+					{observation.baseline.kind === "commit"
+						? observation.baseline.oid
+						: observation.baseline.kind === "synthetic"
+							? `ChunkPlan ${observation.baseline.planPath}`
+							: "unborn"}
+					. File responses are live observations.
 				</p>
 			</details>
 		</>
@@ -227,7 +238,9 @@ function ContextControls({
 				<p role="alert">
 					{context.reason === "size"
 						? "Complete context exceeds the text size limit."
-						: "Could not load omitted context."}{" "}
+						: context.reason === "unavailable"
+							? `Complete context is unavailable: ${context.message}`
+							: "Could not load omitted context."}{" "}
 					The short diff remains available.{" "}
 					<Button size="compact-xs" variant="subtle" disabled={context.disabled} onClick={loadComplete}>
 						Retry context

@@ -45,7 +45,7 @@ test("HTTP page and API operations have consistent routing failures", async (t) 
 			config: { workspace: { guide: "/guide", parents: [] }, guides: [], repositories: [], unavailable: [] },
 			extensions: [],
 		}).analyze,
-		discoverChanges: async () => ({
+		discoverComparison: async () => ({
 			identity: { kind: "live" },
 			materialize: async () => {
 				collections++;
@@ -185,7 +185,7 @@ test("access rejection precedes all paths and unexpected failures reveal no diag
 			config: { workspace: { guide: "/guide", parents: [] }, guides: [], repositories: [], unavailable: [] },
 			extensions: [],
 		}).analyze,
-		discoverChanges: async () => ({
+		discoverComparison: async () => ({
 			identity: { kind: "live" },
 			materialize: async () => {
 				collections++;

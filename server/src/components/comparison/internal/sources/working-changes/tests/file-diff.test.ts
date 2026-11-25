@@ -221,7 +221,8 @@ test("discovery defers unrelated statistics and isolates selected and complete m
 	assert.deepEqual(secondTree.totals(), tree.totals());
 	assert.notEqual(tree, secondTree);
 	assert.notEqual(tree.nodes.get("selected.txt"), secondTree.nodes.get("selected.txt"));
-	if (file.kind !== "not_changed") assert.deepEqual(file.statistics, tree.nodes.get("selected.txt")?.statistics);
+	if (file.kind !== "not_changed" && file.kind !== "unavailable")
+		assert.deepEqual(file.statistics, tree.nodes.get("selected.txt")?.statistics);
 	const beforeFresh = commands.length;
 	await source.fileDiff(observation, "selected.txt");
 	assert.equal(commands.length, beforeFresh + 1, "selected statistics are not cached on discovery");

@@ -18,7 +18,7 @@ function createFileMapping(root: string) {
 
 export function workspaceFileDiff(root: string, result: FileDiffResult): WorkspaceFileDiff {
 	const mapping = createFileMapping(root);
-	if (result.kind === "not_changed") return { ...result, codebases: {} };
+	if (result.kind === "not_changed" || result.kind === "unavailable") return { ...result, codebases: {} };
 	const base = mapping.side(result.base);
 	const current = mapping.side(result.current);
 	return { ...result, base, current, codebases: mapping.definitions() };

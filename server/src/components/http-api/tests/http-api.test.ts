@@ -1,9 +1,16 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { WorkspaceAnalysis } from "../../api-contract/index.ts";
+import {
+	type ComparisonDiagnostic,
+	type ComparisonSelection,
+	ComparisonUnavailableError,
+	InvalidComparisonSelectionError,
+	SourceForbiddenError,
+} from "../../comparison/index.ts";
 import { createTreeAnalyzer } from "../../tree-analysis/index.ts";
 import { createWorkspaceTree } from "../../workspace-tree/index.ts";
-import { createWorkspaceRoutes } from "../index.ts";
+import { createWorkspaceRoutes, type WorkspaceRouteDeps } from "../index.ts";
 import { workspaceFileDiff } from "../internal/file-wire.ts";
 import { workspaceAnalysis, workspaceChanges } from "../internal/wire.ts";
 
@@ -23,7 +30,7 @@ test("identity snapshots repository declarations without collecting or exposing 
 			config: { workspace: { guide: "/guide", parents: [] }, guides: [], repositories: [], unavailable: [] },
 			extensions: [],
 		}).analyze,
-		discoverChanges: async () => ({
+		discoverComparison: async () => ({
 			identity: { kind: "live" },
 			materialize: async () => {
 				throw new Error("Identity must not collect");
@@ -71,14 +78,18 @@ test("flat projection uses present-side concrete roots, safe keys and response-l
 			config: { workspace: { guide: "/guide", parents: [] }, guides: [], repositories: [], unavailable: [] },
 			extensions: [],
 		}).analyze,
-		discoverChanges: async () => ({
-			identity: { kind: "live" },
-			materialize: async () => {
-				collections++;
-				return { tree: tree, currentByteSize: async () => 0 };
-			},
-			fileDiff: async () => ({ kind: "not_changed" }),
-		}),
+		discoverComparison: async (selection, refresh) => {
+			assert.deepEqual(selection, { kind: "working-changes" });
+			assert.equal(refresh, true);
+			return {
+				identity: { kind: "live" },
+				materialize: async () => {
+					collections++;
+					return { tree: tree, currentByteSize: async () => 0 };
+				},
+				fileDiff: async () => ({ kind: "not_changed" }),
+			};
+		},
 		changesRequests: { run: (work) => work(new AbortController().signal, (pending) => pending) },
 	});
 	assert.deepEqual(await (await routes.request("/changes")).json(), {
@@ -155,7 +166,7 @@ test("analysis emits finalized adjacency, owners, annotations and totals with sa
 		guidance: { workspace: [], codebases: {} },
 		name: "selected",
 		repositories: [],
-		discoverChanges: async () => ({
+		discoverComparison: async () => ({
 			identity: { kind: "live" },
 			materialize: async ({ characterDeltas }) => {
 				supplementalRequests.push(characterDeltas);
@@ -221,7 +232,7 @@ test("file queries decode once, validate context and preserve literal names", as
 			config: { workspace: { guide: "/guide", parents: [] }, guides: [], repositories: [], unavailable: [] },
 			extensions: [],
 		}).analyze,
-		discoverChanges: async () => ({
+		discoverComparison: async () => ({
 			identity: { kind: "live" },
 			materialize: async () => ({
 				tree: createWorkspaceTree({ root: "/selected", repositories: [], codebases: [] }),
@@ -461,4 +472,190 @@ test("analysis wire preserves zero and null while light projection omits charact
 	assert.equal(result.nodes["1.md"]?.characterDelta, null);
 	assert.equal("characterDelta" in (result.nodes["2.md"] ?? {}), false);
 	for (const entry of workspaceChanges(root, tree).changes) assert.equal("characterDelta" in entry, false);
+});
+
+test("comparison query grammar is strict and preserves one-pass literal file identities", async () => {
+	const { parseComparisonQuery } = await import("../internal/comparison-query.ts");
+	const { parseFileQuery } = await import("../internal/file-query.ts");
+	for (const query of [
+		"comparison=",
+		"planPath=p/ChunkPlan.md",
+		"comparison=gitlab-mr",
+		"comparison=chunk-plan",
+		"comparison=chunk-plan&planPath=../ChunkPlan.md",
+		"comparison=working-changes&planPath=p/ChunkPlan.md",
+		"comparison=working-changes&comparison=working-changes",
+		"other=1",
+		"path=a",
+	]) {
+		assert.equal(parseComparisonQuery(`http://local/?${query}`), undefined, query);
+	}
+	assert.deepEqual(parseComparisonQuery("http://local/"), { kind: "working-changes" });
+	assert.deepEqual(parseComparisonQuery("http://local/?comparison=working-changes"), { kind: "working-changes" });
+	const selection = { kind: "chunk-plan", planPath: "plans/😀 #?%/ChunkPlan.md" };
+	const params = new URLSearchParams({
+		comparison: selection.kind,
+		planPath: selection.planPath,
+		path: "literal #?%😀.md",
+		context: "all",
+	});
+	assert.deepEqual(parseFileQuery(`http://local/?${params}`), { selection, path: "literal #?%😀.md", context: "all" });
+	for (const suffix of ["&path=other", "&context=3", "&repo=x", "&unknown=x"])
+		assert.equal(parseFileQuery(`http://local/?${params}${suffix}`), undefined);
+});
+
+function comparisonRouteDeps(discoverComparison: WorkspaceRouteDeps["discoverComparison"]): WorkspaceRouteDeps {
+	const requests: WorkspaceRouteDeps["analysis"] = {
+		run: (work, signal = new AbortController().signal) => work(signal, (pending) => pending),
+	};
+	return {
+		root: "/selected",
+		name: "Selected",
+		guidance: { workspace: [], codebases: {} },
+		repositories: [],
+		analysis: requests,
+		fileRequests: requests,
+		changesRequests: requests,
+		discoverComparison,
+		analyze: createTreeAnalyzer({
+			config: { workspace: { guide: "/guide", parents: [] }, guides: [], repositories: [], unavailable: [] },
+			extensions: [],
+		}).analyze,
+	};
+}
+
+function chunkPlanQuery(name: string, path?: string) {
+	return new URLSearchParams({
+		comparison: "chunk-plan",
+		planPath: `plans/${name}/ChunkPlan.md`,
+		...(path === undefined ? {} : { path }),
+	});
+}
+
+test("selected file reads skip analysis while concurrent selections keep their own discovery and refresh flags", async () => {
+	const calls: { selection: ComparisonSelection; refresh: boolean | undefined }[] = [];
+	const release = Promise.withResolvers<void>();
+	const bothStarted = Promise.withResolvers<void>();
+	let materializations = 0;
+	let analyses = 0;
+	const deps = comparisonRouteDeps(async (selection, refresh) => {
+		calls.push({ selection, refresh });
+		assert.equal(selection.kind, "chunk-plan");
+		if (selection.kind !== "chunk-plan") throw new Error("Expected a plan");
+		const name = selection.planPath.split("/")[1];
+		return {
+			identity: { kind: "live" },
+			materialize: async ({ characterDeltas }) => {
+				materializations++;
+				assert.equal(characterDeltas, true);
+				if (materializations === 2) bothStarted.resolve();
+				await release.promise;
+				const tree = createWorkspaceTree({ root: "/selected", repositories: [{ path: "." }], codebases: [] });
+				tree.insert({
+					repo: ".",
+					path: `${name}.md`,
+					kind: "added",
+					current: { kind: "file" },
+					statistics: { added: 1, removed: 0, binary: false },
+				});
+				return {
+					tree,
+					currentByteSize: async () => 1,
+					comparison: { kind: "chunk-plan", planPath: selection.planPath, synthetic: true },
+				};
+			},
+			fileDiff: async ({ path, context }) => {
+				assert.equal(path, `${name}.md`);
+				assert.equal(context, 3);
+				return { kind: "not_changed" };
+			},
+		};
+	});
+	const analyze = deps.analyze;
+	deps.analyze = (...args) => {
+		analyses++;
+		return analyze(...args);
+	};
+	const routes = createWorkspaceRoutes(deps);
+	assert.deepEqual(await (await routes.request(`/changes/file?${chunkPlanQuery("a", "a.md")}`)).json(), {
+		kind: "not_changed",
+		codebases: {},
+	});
+	assert.equal(materializations, 0);
+	assert.equal(analyses, 0);
+	const a = routes.request(`/changes/analysis?${chunkPlanQuery("a")}`);
+	const b = routes.request(`/changes/analysis?${chunkPlanQuery("b")}`);
+	await bothStarted.promise;
+	release.resolve();
+	const results = await Promise.all([a, b].map(async (pending) => (await (await pending).json()) as WorkspaceAnalysis));
+	assert.deepEqual(Object.keys(results[0]?.nodes ?? {}).sort(), [".", "a.md"]);
+	assert.deepEqual(Object.keys(results[1]?.nodes ?? {}).sort(), [".", "b.md"]);
+	assert.equal(results[0]?.comparison?.planPath, "plans/a/ChunkPlan.md");
+	assert.equal(results[1]?.comparison?.planPath, "plans/b/ChunkPlan.md");
+	assert.equal((await routes.request(`/changes/file?${chunkPlanQuery("b", "b.md")}`)).status, 200);
+	assert.equal(materializations, 2);
+	assert.equal(analyses, 2);
+	assert.deepEqual(calls, [
+		{ selection: { kind: "chunk-plan", planPath: "plans/a/ChunkPlan.md" }, refresh: false },
+		{ selection: { kind: "chunk-plan", planPath: "plans/a/ChunkPlan.md" }, refresh: true },
+		{ selection: { kind: "chunk-plan", planPath: "plans/b/ChunkPlan.md" }, refresh: true },
+		{ selection: { kind: "chunk-plan", planPath: "plans/b/ChunkPlan.md" }, refresh: false },
+	]);
+});
+
+test("analysis and file routes project source refusal diagnostics", async () => {
+	const diagnostic: ComparisonDiagnostic = {
+		path: "missing.md",
+		action: "DELETE",
+		code: "missing_baseline",
+		message: "Baseline is unavailable",
+	};
+	const comparison = { kind: "chunk-plan", planPath: "plans/mixed/ChunkPlan.md", synthetic: true } as const;
+	const tree = createWorkspaceTree({ root: "/selected", repositories: [], codebases: [] });
+	const deps = comparisonRouteDeps(async () => ({
+		identity: { kind: "live" },
+		materialize: async () => ({ tree, diagnostics: [diagnostic], comparison, currentByteSize: async () => 7 }),
+		fileDiff: async ({ path }) =>
+			path === "missing.md"
+				? { kind: "unavailable", path, baseline: { kind: "synthetic", planPath: comparison.planPath }, diagnostic }
+				: { kind: "not_changed" },
+	}));
+	const routes = createWorkspaceRoutes(deps);
+	const response = await routes.request(`/changes/analysis?${chunkPlanQuery("mixed")}`);
+	assert.equal(response.status, 200);
+	const result = (await response.json()) as WorkspaceAnalysis;
+	assert.deepEqual(result.comparison, comparison);
+	assert.deepEqual(result.diagnostics, [diagnostic]);
+	const refused = await routes.request(`/changes/file?${chunkPlanQuery("mixed", "missing.md")}`);
+	assert.equal(refused.status, 200);
+	assert.deepEqual(await refused.json(), {
+		kind: "unavailable",
+		path: "missing.md",
+		baseline: { kind: "synthetic", planPath: comparison.planPath },
+		diagnostic,
+		codebases: {},
+	});
+	assert.deepEqual(
+		await (await routes.request(`/changes/file?${chunkPlanQuery("mixed", "outside-membership.md")}`)).json(),
+		{ kind: "not_changed", codebases: {} },
+	);
+});
+
+test("analysis and file selection errors translate to sanitized 400 or 403 responses", async () => {
+	for (const [error, status, code, message] of [
+		[new InvalidComparisonSelectionError("private details"), 400, "invalid_request", "Invalid request"],
+		[new ComparisonUnavailableError("private details"), 400, "invalid_request", "Invalid request"],
+		[new SourceForbiddenError("/outside/private/plan"), 403, "forbidden", "Request forbidden"],
+	] as const) {
+		const routes = createWorkspaceRoutes(
+			comparisonRouteDeps(async () => {
+				throw error;
+			}),
+		);
+		for (const path of [`/changes/analysis?${chunkPlanQuery("a")}`, `/changes/file?${chunkPlanQuery("a", "a.md")}`]) {
+			const response = await routes.request(path);
+			assert.equal(response.status, status);
+			assert.deepEqual(await response.json(), { error: { code, message } });
+		}
+	}
 });

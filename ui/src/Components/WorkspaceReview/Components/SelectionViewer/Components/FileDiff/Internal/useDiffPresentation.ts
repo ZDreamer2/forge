@@ -20,13 +20,15 @@ export type ContextPresentation =
 	| { kind: "none" }
 	| { kind: "changed" }
 	| { kind: "load"; pending: boolean; disabled: boolean }
-	| { kind: "retry"; reason: "size" | "request"; disabled: boolean };
+	| { kind: "retry"; reason: "size" | "request"; disabled: boolean }
+	| { kind: "retry"; reason: "unavailable"; message: string; disabled: boolean };
 
 type ContextModel =
 	| { kind: "short" }
 	| { kind: "complete"; model: FileDiffMetadata }
 	| { kind: "changed" }
 	| { kind: "refused" }
+	| { kind: "unavailable"; message: string }
 	| { kind: "failed"; error: unknown };
 
 type ReadySession = {
@@ -124,7 +126,17 @@ function acceptContext(
 	if (session.context.kind === "changed") context = session.context;
 	else if (!complete) context = { kind: "short" };
 	else if (complete.kind === "unsupported" && complete.reason === "too_large") context = { kind: "refused" };
-	else {
+	else if (
+		complete.kind === "unavailable" &&
+		short.baseline.kind === "synthetic" &&
+		complete.path === short.path &&
+		complete.baseline.planPath === short.baseline.planPath
+	) {
+		context =
+			complete.diagnostic.code === "too_large"
+				? { kind: "refused" }
+				: { kind: "unavailable", message: complete.diagnostic.message };
+	} else {
 		try {
 			context = { kind: "complete", model: hydrateObservation(short, session.short, complete) };
 		} catch (error) {
@@ -142,6 +154,8 @@ function presentContext(session: ReadySession, request: ContextRequest): Context
 			return { kind: "changed" };
 		case "refused":
 			return { kind: "retry", reason: "size", disabled };
+		case "unavailable":
+			return { kind: "retry", reason: "unavailable", message: session.context.message, disabled };
 		case "failed":
 			return { kind: "retry", reason: "request", disabled };
 		case "complete":

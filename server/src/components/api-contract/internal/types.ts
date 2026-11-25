@@ -91,6 +91,8 @@ export type WorkspaceGuidance = {
 	codebases: Record<string, GuidanceEntry[]>;
 };
 export type WorkspaceAnalysis = {
+	comparison?: ChunkPlanIdentity;
+	diagnostics?: ComparisonDiagnostic[];
 	guidance: WorkspaceGuidance;
 	root: ".";
 	nodes: Record<string, AnalysisWireNode>;
@@ -98,12 +100,21 @@ export type WorkspaceAnalysis = {
 	handlers: Record<string, AnalysisHandlerDefinition>;
 };
 
-export type FileBaseline = { kind: "commit"; oid: string } | { kind: "unborn" };
+export type ChunkPlanIdentity = { kind: "chunk-plan"; planPath: string; synthetic: true };
+export type ComparisonDiagnostic = ({ path: string } | { entry: number }) & {
+	action: "CREATE" | "UPDATE" | "DELETE";
+	code: string;
+	message: string;
+};
+export type FileBaseline =
+	| { kind: "commit"; oid: string }
+	| { kind: "unborn" }
+	| { kind: "synthetic"; planPath: string };
 export type FileUnsupportedReason = "binary" | "encoding" | "too_large";
 export type FileSide = {
 	path: string;
 	kind: "file" | "symlink" | "directory";
-	mode: string;
+	mode?: string;
 	present: boolean;
 	codebase?: string;
 };
@@ -111,6 +122,12 @@ export type WorkspaceFileDiff = {
 	codebases: WorkspaceChanges["codebases"];
 } & (
 	| { kind: "not_changed" }
+	| {
+			kind: "unavailable";
+			path: string;
+			baseline: { kind: "synthetic"; planPath: string };
+			diagnostic: Extract<ComparisonDiagnostic, { path: string }>;
+	  }
 	| ({
 			path: string;
 			repo: string;

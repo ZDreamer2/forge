@@ -1,8 +1,9 @@
 # Comparison Guide
 
 Owns the server-internal comparison contract. Concrete implementations live in
-`internal/sources/`. The working-changes source owns fresh discovery,
-request-local change facts and bounded selected-file patches.
+`internal/sources/`. Sources own discovery, request-local change facts and bounded
+selected-file patches. The working source acquires Git comparisons; ChunkPlan
+produces a synthetic local preview.
 
 ## Comparison source contract
 
@@ -15,16 +16,18 @@ A live discovery can resolve baselines without freezing working bytes. A pinned
 version identifies fixed comparison inputs within the selected source; reads must
 use those inputs or fail, not fall forward to a newer version. Selection and
 version transport are outside the interface. The app's typed comparison selector
-resolves a selection to a configured source; only working changes is wired in
-production. The ChunkPlan prototype selection names an exact workspace-relative
-`ChunkPlan.md`, not an issue or chunk number. The selector checks path syntax;
-checking filesystem containment and opening the document belong to the eventual
-source. HTTP routes consume the discovered comparison without depending on its
-concrete source.
+resolves a selection to a configured source. Working changes and exact-path
+ChunkPlan are wired in production; GitLab MR acquisition remains unavailable.
+`ComparisonSelection` and its structural key belong here; HTTP owns URL grammar.
+A ChunkPlan selection names a workspace-relative `ChunkPlan.md`, not an issue or
+chunk number. The selector checks syntax; the source checks participation and
+filesystem containment before opening it. HTTP routes consume the discovered
+comparison without depending on its concrete source.
 
 ## Discovery and materialization
 
-`index.ts` exposes `createWorkingComparison`. The working source's `discover()` observes startup
+`index.ts` exposes `createWorkingComparison` and `createChunkPlanComparison`.
+The working source's `discover()` observes startup
 repository participation, fresh path boundaries and finalized change membership.
 Its opaque token keeps comparison descriptors and a canonical ownership tree
 private. Bulk tracked numstat and exceptional comparisons needed for reconciliation
@@ -33,18 +36,20 @@ remain discovery work; whole-addition/deletion statistics are deferred.
 `materialize()` acquires complete statistics into a new tree. With `characterDeltas`,
 it also measures eligible entries from canonical node paths and side kinds, including
 inferred directory sides. `fileDiff()` acquires only the selected final pair's missing
-statistics and patch. Both reuse the discovered baseline and comparison context
-without mutating shared descriptors. Discovered facts and collected changes have
+statistics and patch. Both reuse the discovered comparison context without mutating
+shared descriptors. Discovered facts and collected changes have
 distinct types; only complete trees become analysis inputs and authorize `currentByteSize`.
 
-The app shares in-flight discovery and retains the latest successful discovery
-for file reads. Listing and analysis refresh it. Each request owns its
-materialization/patch work independently. Bounded repository lanes cancel
-and join peers before propagating failure. Omitting unrelated statistics also
+The app shares in-flight discovery and retains successful discoveries by typed
+selection within a fixed bound. Analysis refreshes only its selection; working
+listing refreshes working changes. File reads reuse retained discovery without
+rerunning analysis. Each request owns its materialization/patch work independently.
+For working changes, bounded repository lanes cancel and join peers before
+propagating failure. Omitting unrelated statistics also
 excludes their failures from a selected-file operation; the
 [change contract](../../../../docs/protocol/changes.md) owns that failure scope and observable limits.
 
-## Comparison and patch context
+## Working-change acquisition and patch context
 
 Final descriptors retain effective Git modes, a resolved baseline and explicit
 source-index, scratch-index or whole-addition context. Recreated and boundary-clipped
@@ -79,13 +84,45 @@ owns the public measurement and availability rules.
 
 ## Current-file size
 
-The materialized comparison's `currentByteSize(node, signal)` lazily observes metadata for collected current
-regular files. It verifies complete-tree membership, startup repository identity and
-current path boundaries, rejecting symlink ancestors/leaves and new undeclared
-clones. Analysis owns reuse within its run; the source reads no content and caches
-no observations. Missing or changed paths fail rather than becoming zero-byte files.
+Every materialized comparison supplies `currentByteSize(node, signal)` for its
+own current regular files. The working source lazily observes metadata. It verifies
+complete-tree membership, startup repository identity and current path boundaries,
+rejecting symlink ancestors/leaves and new undeclared clones. Analysis owns reuse
+within its run; the working source reads no content and caches no observations.
+Missing or changed paths fail rather than becoming zero-byte files.
 Historical-path discovery scope is deliberately more permissive than this physical
 filesystem traversal.
+
+## ChunkPlan acquisition
+
+The source reads the emitted `Files` section from one ordinary local plan. It
+freezes parsed membership and literal purpose notes in discovery, while each
+materialization or selected-file request reacquires its own baseline bytes.
+Discovery is live, never a promise that separate requests share a byte snapshot.
+
+CREATE compares absence to notes, UPDATE prepends notes to the unchanged local
+file, and DELETE compares the local file to absence. Notes retain their indented
+source spelling with LF framing; local BOM, CRLF and missing-final-LF semantics
+are preserved. Source-local patch formatting covers these three transformations
+without Git, filters, temporary indexes or writes. Synthetic baselines identify
+the exact plan path, and file sides omit Git modes. The
+[change contract](../../../../docs/protocol/changes.md) owns supported syntax,
+limits and refusal semantics.
+
+Acquisition uses public repository participation with fresh ancestor checks,
+canonical containment, no-follow regular-file reads and incremental byte bounds.
+Missing CREATE directories are allowed after the existing ancestors pass checks.
+A recognized entry refusal adds a path/action diagnostic beside the materialized
+tree, never a fabricated node or hook signal. Selecting that entry returns
+diagnostic-only `unavailable`; paths outside parsed membership cannot authorize
+reads. Cancellation and unknown failures propagate, so they cannot be mistaken
+for partial success.
+
+Materialization processes one entry at a time, retaining only complete tree facts,
+diagnostics and numeric represented-current sizes. `currentByteSize` returns that
+same materialization's synthetic right-side UTF-8 byte length and validates exact
+node membership. It does not reread the matching local file or retain content.
+Failed entries are absent from the tree and therefore never reach analysis hooks.
 
 ## Source boundaries
 

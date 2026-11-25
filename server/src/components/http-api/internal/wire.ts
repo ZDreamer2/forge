@@ -7,6 +7,7 @@ import type {
 	WorkspaceGuidance,
 	WorkspaceIdentity,
 } from "../../api-contract/index.ts";
+import type { MaterializedComparison } from "../../comparison/index.ts";
 import type { AnalysisResult } from "../../tree-analysis/index.ts";
 import type { RepositoryResolution } from "../../workspace-repositories/index.ts";
 import type { WorkspaceTree } from "../../workspace-tree/index.ts";
@@ -66,6 +67,7 @@ export function workspaceAnalysis(
 	root: string,
 	result: AnalysisResult,
 	guidance: WorkspaceGuidance,
+	source?: Pick<MaterializedComparison, "comparison" | "diagnostics">,
 ): WorkspaceAnalysis {
 	const codebases = new Map<string, WorkspaceAnalysis["codebases"][string]>();
 	const owner = (codebase: { id: string; root: string; guide: string }): string => {
@@ -131,5 +133,13 @@ export function workspaceAnalysis(
 			];
 		}),
 	);
-	return { root: result.root, nodes, codebases: Object.fromEntries(codebases), handlers, guidance };
+	return {
+		root: result.root,
+		nodes,
+		codebases: Object.fromEntries(codebases),
+		handlers,
+		guidance,
+		...(source?.comparison ? { comparison: { ...source.comparison } } : {}),
+		...(source?.diagnostics ? { diagnostics: source.diagnostics.map((diagnostic) => ({ ...diagnostic })) } : {}),
+	};
 }

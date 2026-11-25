@@ -120,7 +120,7 @@ test("a failed size candidate aborts and drains the other probe before releasing
 		repositories: [],
 		port: 43210,
 		analysis: owner,
-		discoverChanges: async () => ({
+		discoverComparison: async () => ({
 			identity: { kind: "live" },
 			materialize: async () => ({
 				tree: tree,
@@ -205,7 +205,7 @@ test("shutdown keeps a cancelled analysis registered until its source probe is r
 		repositories: [],
 		port: 43210,
 		analysis: owner,
-		discoverChanges: async () => ({
+		discoverComparison: async () => ({
 			identity: { kind: "live" },
 			materialize: async () => ({
 				tree: tree,

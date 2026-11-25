@@ -1,12 +1,22 @@
 import type { RootedCodebase } from "../../workspace-config/index.ts";
 import type { LineStatistics } from "../../workspace-tree/index.ts";
 
-export type Baseline = { kind: "commit"; oid: string } | { kind: "unborn" };
+export interface ChunkPlanIdentity {
+	readonly kind: "chunk-plan";
+	readonly planPath: string;
+	readonly synthetic: true;
+}
+export type ComparisonDiagnostic = ({ readonly path: string } | { readonly entry: number }) & {
+	readonly action: "CREATE" | "UPDATE" | "DELETE";
+	readonly code: string;
+	readonly message: string;
+};
+export type Baseline = { kind: "commit"; oid: string } | { kind: "unborn" } | { kind: "synthetic"; planPath: string };
 export type FilePatchContext = 3 | "all";
 export interface FileSide {
 	path: string;
 	kind: "file" | "symlink" | "directory";
-	mode: string;
+	mode?: string;
 	present: boolean;
 	codebase?: RootedCodebase;
 }
@@ -25,6 +35,12 @@ export interface FileDiffMetadata {
 
 export type FileDiffResult =
 	| { kind: "not_changed" }
+	| {
+			kind: "unavailable";
+			path: string;
+			baseline: { kind: "synthetic"; planPath: string };
+			diagnostic: Extract<ComparisonDiagnostic, { path: string }>;
+	  }
 	| (FileDiffMetadata &
 			(
 				| { kind: "text"; patch: string }
