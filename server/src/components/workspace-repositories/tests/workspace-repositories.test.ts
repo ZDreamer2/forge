@@ -5,7 +5,14 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { createGitProcess } from "../../../lib/git/index.ts";
-import { createScope, type RepositoryResolution, repositoryExclusions, resolveRepositories } from "../index.ts";
+import {
+	createScope,
+	OutsideLiveRepositoryScope,
+	type RepositoryResolution,
+	repositoryExclusions,
+	requireLiveRepositoryScope,
+	resolveRepositories,
+} from "../index.ts";
 
 const git = createGitProcess({ GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: "/dev/null" });
 
@@ -46,6 +53,30 @@ test("main repository may extend above the workspace but nested declarations can
 	} finally {
 		await rm(parent, { recursive: true, force: true });
 	}
+});
+
+test("live scope selects the deepest declaration and rechecks repository markers", async (t) => {
+	const root = await realpath(await fixture());
+	t.after(() => rm(root, { recursive: true, force: true }));
+	const child = join(root, "a");
+	const leaf = join(child, "ChunkPlan.md");
+	execFileSync("git", ["init", "-q", child]);
+	const repositories = await resolveRepositories(root, [{ path: "." }, { path: "a" }, { path: "b" }], git);
+	const signal = new AbortController().signal;
+	assert.equal(await requireLiveRepositoryScope(root, repositories, leaf, signal), "a");
+	assert.equal(
+		await requireLiveRepositoryScope(root, repositories, child, signal, { allowParticipantRoot: true }),
+		"a",
+	);
+	await assert.rejects(requireLiveRepositoryScope(root, repositories, child, signal), OutsideLiveRepositoryScope);
+	await assert.rejects(
+		requireLiveRepositoryScope(root, repositories, join(root, "b", "ChunkPlan.md"), signal),
+		OutsideLiveRepositoryScope,
+	);
+	await rm(join(child, ".git"), { recursive: true });
+	await assert.rejects(requireLiveRepositoryScope(root, repositories, leaf, signal), { code: "ENOENT" });
+	await symlink(join(root, ".git"), join(child, ".git"));
+	await assert.rejects(requireLiveRepositoryScope(root, repositories, leaf, signal), OutsideLiveRepositoryScope);
 });
 
 test("startup rejects unrelated core.worktree roots and preserves trailing whitespace", async () => {

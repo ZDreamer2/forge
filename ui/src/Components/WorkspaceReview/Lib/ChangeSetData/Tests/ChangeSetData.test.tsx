@@ -5,6 +5,7 @@ import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
 import { createTestSuiteLifecycle } from "@zdreamer/forge-ts-react-frontend/testing";
 import { http } from "msw";
 import { expect, it, vi } from "vitest";
+import { type ComparisonSelection, workingChanges } from "../../../Internal/comparisonSelection";
 import { useChangeSetAnalysis, useSelectedFile } from "../ChangeSetData";
 
 const suite = createTestSuiteLifecycle({
@@ -94,8 +95,8 @@ function textFile(path: string, patch: string, context: 3 | "all" = 3): Workspac
 	};
 }
 
-function useFileReader(path: string) {
-	const selected = useSelectedFile(path);
+function useFileReader(path: string, selection: ComparisonSelection = workingChanges) {
+	const selected = useSelectedFile(path, selection);
 	return { ...selected, file: { ...selected.file }, complete: { ...selected.complete } };
 }
 
@@ -527,4 +528,85 @@ it("identifies identical successful short observations without relying on data i
 	});
 	await waitFor(() => expect(result.current.observation).toBe(observation + 1));
 	expect(result.current.file.data).toBe(first);
+});
+
+it("isolates same-path comparisons and prevents an obsolete refresh from refetching the new selection", async () => {
+	const plan: ComparisonSelection = { kind: "chunk-plan", planPath: "plans/雪 & ?/10-Plan/ChunkPlan.md" };
+	const late = suite.defer<Response>({
+		label: "obsolete comparison refresh",
+		unfinished: { type: "resolve", value: Response.json({ ...facts, root: "obsolete" }) },
+	});
+	let workingAnalysisCalls = 0;
+	let planFileCalls = 0;
+	let oldSignal: AbortSignal | undefined;
+	let rejectPlanAnalysis = false;
+	const requests: string[] = [];
+	const fetch = vi.spyOn(globalThis, "fetch").mockImplementation(async (input, options) => {
+		const url = new URL(String(input));
+		const isPlan = url.searchParams.get("comparison") === "chunk-plan";
+		if (isPlan) expect(url.searchParams.get("planPath")).toBe(plan.planPath);
+		const source = isPlan ? "plan" : "working";
+		const analysis = url.pathname.endsWith("/analysis");
+		requests.push(`${source}:${analysis ? "analysis" : url.searchParams.get("context")}`);
+		if (analysis) {
+			if (!isPlan && ++workingAnalysisCalls === 2) {
+				oldSignal = options?.signal as AbortSignal;
+				return late.promise;
+			}
+			if (isPlan && rejectPlanAnalysis) return new Response(null, { status: 503 });
+			return Response.json({ ...facts, root: source });
+		}
+		expect(url.searchParams.get("path")).toBe("same.ts");
+		const context = url.searchParams.get("context") === "all" ? "all" : 3;
+		if (isPlan && context === 3) planFileCalls++;
+		return Response.json(textFile("same.ts", `${source}:${context}`, context));
+	});
+	const { wrapper } = readers();
+	try {
+		const { result, rerender } = renderHook(
+			({ selection }: { selection: ComparisonSelection }) => ({
+				changes: useChangeSetAnalysis(selection),
+				selected: useFileReader("same.ts", selection),
+			}),
+			{ wrapper, initialProps: { selection: workingChanges } },
+		);
+		await waitFor(() => expect(result.current.selected.file.data).toEqual(textFile("same.ts", "working:3")));
+		await act(async () => {
+			await result.current.selected.loadComplete();
+		});
+		await waitFor(() =>
+			expect(result.current.selected.complete.data).toEqual(textFile("same.ts", "working:all", "all")),
+		);
+		let oldRefresh!: Promise<void>;
+		act(() => {
+			oldRefresh = result.current.changes.refresh("same.ts");
+		});
+		await waitFor(() => expect(oldSignal).toBeDefined());
+		rerender({ selection: plan });
+		await waitFor(() => expect(result.current.changes.analysis.data?.root).toBe("plan"));
+		await waitFor(() => expect(result.current.selected.file.data).toEqual(textFile("same.ts", "plan:3")));
+		expect(result.current.selected.complete.data).toBeUndefined();
+		expect(oldSignal?.aborted).toBe(true);
+		await act(async () => {
+			late.resolve(Response.json({ ...facts, root: "obsolete" }));
+			await oldRefresh;
+		});
+		expect(result.current.changes.analysis.data?.root).toBe("plan");
+		expect(planFileCalls).toBe(1);
+		await act(async () => {
+			await result.current.selected.loadComplete();
+		});
+		await waitFor(() => expect(result.current.selected.complete.data).toEqual(textFile("same.ts", "plan:all", "all")));
+		rejectPlanAnalysis = true;
+		requests.length = 0;
+		await act(async () => {
+			await result.current.changes.refresh("same.ts");
+		});
+		await waitFor(() => expect(result.current.changes.analysis.isError).toBe(true));
+		expect(requests).toEqual(["plan:analysis", "plan:3"]);
+		expect(planFileCalls).toBe(2);
+		expect(result.current.selected.complete.data).toBeUndefined();
+	} finally {
+		fetch.mockRestore();
+	}
 });

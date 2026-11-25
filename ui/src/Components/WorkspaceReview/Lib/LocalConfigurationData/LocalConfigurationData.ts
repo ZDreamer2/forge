@@ -1,6 +1,7 @@
 import type { ConfigurationReload } from "@forge/api-contract";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { refreshServerHubSelection } from "../../Components/ServerSwitcher/ServerSwitcherApi";
+import { refreshChunkPlans } from "../ChunkPlansData/ChunkPlansData";
 import { refreshCurrentIssue } from "../CurrentIssueData/CurrentIssueData";
 
 export function useReloadLocalConfiguration() {
@@ -20,7 +21,14 @@ export function useReloadLocalConfiguration() {
 		// Partial concern rejection still accepts other settings. Reconcile every
 		// consumer before completing, even if the initiating view has unmounted.
 		onSuccess: async () => {
-			await Promise.all([refreshCurrentIssue(client), refreshServerHubSelection(client)]);
+			await Promise.allSettled([
+				refreshChunkPlans(client, false),
+				refreshCurrentIssue(client),
+				refreshServerHubSelection(client),
+			]);
+		},
+		onError: async () => {
+			await refreshChunkPlans(client, true);
 		},
 	});
 }

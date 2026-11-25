@@ -291,7 +291,7 @@ export async function verifyInstalledDiffs({ page, address, workspace, screensho
 		await page.screenshot({ path: join(screenshots, name) });
 	}
 	async function refresh() {
-		const button = page.getByRole("button", { name: "Refresh", exact: true });
+		const button = page.getByRole("button", { name: "Refresh workspace", exact: true });
 		await button.and(page.locator(":enabled")).waitFor();
 		const path = new URL(page.url()).searchParams.get("path");
 		// A briefly enabled control can precede Query's fetch notification. Wait

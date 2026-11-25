@@ -205,10 +205,10 @@ it("contains file failures and retries only that file, retaining usable content 
 	expect(reads.workspace).toBe(1);
 	expect(reads.analysis).toBe(1);
 	network.use(http.get("http://localhost/api/changes/file", () => new Response("failed", { status: 503 })));
-	await user.click(screen.getByRole("button", { name: "Refresh" }));
+	await user.click(screen.getByRole("button", { name: "Refresh workspace" }));
 	expect(await file().findByRole("alert")).toHaveTextContent("File diff is stale");
 	expect(text()).toHaveTextContent("new a.ts");
-	expect(screen.getByRole("button", { name: "Refresh" })).toBeEnabled();
+	expect(screen.getByRole("button", { name: "Refresh workspace" })).toBeEnabled();
 	network.use(http.get("http://localhost/api/changes/file", () => Response.json(observation("a.ts"))));
 	await user.click(file().getByRole("button", { name: "Retry file" }));
 	await waitFor(() => expect(file().queryByRole("alert")).not.toBeInTheDocument());
@@ -278,7 +278,7 @@ it("retains short content through context failure and incompatible observations,
 	expect(file().queryByRole("button", { name: "Load omitted context" })).not.toBeInTheDocument();
 });
 
-it("cancels obsolete selection work and removes a disappeared subject only after accepted analysis", async () => {
+it("cancels obsolete selection work and retains a disappeared subject address for recovery", async () => {
 	const { network } = serve();
 	const pending = network.deferResponse();
 	network.use(
@@ -304,9 +304,9 @@ it("cancels obsolete selection work and removes a disappeared subject only after
 			}),
 		),
 	);
-	await user.click(screen.getByRole("button", { name: "Refresh" }));
-	expect(await screen.findByText(/Selection is unavailable: b.ts/)).toBeInTheDocument();
-	expect(new URL(window.location.href).searchParams.get("path")).toBeNull();
+	await user.click(screen.getByRole("button", { name: "Refresh workspace" }));
+	expect(await screen.findByText(/This entry is unavailable in the requested comparison/)).toBeInTheDocument();
+	expect(new URL(window.location.href).searchParams.get("path")).toBe("b.ts");
 	expect(screen.queryByRole("region", { name: "File diff" })).not.toBeInTheDocument();
 });
 
@@ -318,14 +318,14 @@ it("retires complete context during Refresh and waits for the selected file befo
 	await waitFor(() => expect(text().textContent).toContain("context 1\n"));
 	const pending = network.deferResponse();
 	network.use(http.get("http://localhost/api/changes/file", ({ request }) => pending.handle(request)));
-	await user.click(screen.getByRole("button", { name: "Refresh" }));
+	await user.click(screen.getByRole("button", { name: "Refresh workspace" }));
 	await waitFor(() => expect(pending.request).toBeDefined());
-	expect(screen.getByRole("button", { name: "Refresh" })).toBeDisabled();
+	expect(screen.getByRole("button", { name: "Refresh workspace" })).toBeDisabled();
 	expect(screen.getByRole("button", { name: "Select b.ts" })).toBeEnabled();
 	expect(text()).toHaveTextContent("new a.ts");
 	await act(async () => pending.release(new Response("failed", { status: 503 })));
 	expect(await file().findByRole("alert")).toHaveTextContent("File diff is stale");
-	expect(screen.getByRole("button", { name: "Refresh" })).toBeEnabled();
+	expect(screen.getByRole("button", { name: "Refresh workspace" })).toBeEnabled();
 	expect(text().textContent).not.toContain("context 1\n");
 	expect(file().getByRole("button", { name: "Load omitted context" })).toBeDisabled();
 	let completeReads = 0;
@@ -421,7 +421,7 @@ it("loads a transition's own diff alongside its subtree and supports signal-sour
 	expect(reads.files).toHaveLength(count);
 });
 
-it("refreshes an older summary and patch without reloading workspace identity or local configuration", async () => {
+it("refreshes an older summary and patch through the workspace Refresh", async () => {
 	const { network, reads } = serve();
 	const older = fixture();
 	const entry = older.nodes["a.ts"];
@@ -436,14 +436,15 @@ it("refreshes an older summary and patch without reloading workspace identity or
 		}),
 	);
 	const user = start();
-	await user.click(await screen.findByRole("button", { name: "Refresh summary" }));
+	await screen.findByText(/Use Refresh beside the comparison selector/);
+	await user.click(screen.getByRole("button", { name: "Refresh workspace" }));
 	await waitFor(() => {
 		expect(reads.analysis).toBe(2);
 		expect(reads.files).toHaveLength(2);
 		expect(file().queryByRole("button", { name: "Refresh summary" })).not.toBeInTheDocument();
 	});
-	expect(reads.workspace).toBe(1);
-	expect(reloads).toBe(0);
+	expect(reads.workspace).toBe(2);
+	expect(reloads).toBe(1);
 });
 
 it.each([false, true])("compares available statistics including binary status (missing: %s)", async (missing) => {

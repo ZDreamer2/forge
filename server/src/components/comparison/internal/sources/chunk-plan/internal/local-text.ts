@@ -2,10 +2,9 @@ import { constants } from "node:fs";
 import { lstat, open, realpath } from "node:fs/promises";
 import { relative, resolve, sep } from "node:path";
 import {
-	createScope,
-	inside,
+	OutsideLiveRepositoryScope,
 	type RepositoryResolution,
-	repositoryExclusions,
+	requireLiveRepositoryScope,
 } from "../../../../../workspace-repositories/index.ts";
 import { SourceForbiddenError } from "../../../source-errors.ts";
 import { ordinaryPath } from "./parse-plan.ts";
@@ -52,41 +51,10 @@ export function createLocalText(deps: Deps) {
 		signal.throwIfAborted();
 		if (!ordinaryPath(path)) throw new SourceForbiddenError("Path does not participate");
 		const target = resolve(root, path);
-		const repository = [...deps.repositories]
-			.sort((a, b) => b.path.length - a.path.length || (a.path === "." ? 1 : -1))
-			.find((r) => inside(resolve(root, r.path), target));
-		if (repository?.status !== "available") throw new SourceForbiddenError("Path does not participate");
-		const participant = resolve(root, repository.path);
-		if (target === participant || !inside(root, target)) throw new SourceForbiddenError("Path does not participate");
-		if (
-			(await realpath(root)) !== root ||
-			(await realpath(participant)) !== participant ||
-			(await realpath(repository.gitRoot)) !== repository.gitRoot
-		)
-			throw new SourceForbiddenError("Workspace location changed");
-		// Startup participation is authority; a deleted repository must not become ordinary files.
-		const marker = await lstat(resolve(repository.gitRoot, ".git"));
-		if (marker.isSymbolicLink()) throw new SourceForbiddenError("Repository metadata location changed");
-		if (participant !== repository.gitRoot) {
-			let nested = false;
-			try {
-				await lstat(resolve(participant, ".git"));
-				nested = true;
-			} catch (error) {
-				if (!missing(error)) throw error;
-			}
-			if (nested) throw new SourceForbiddenError("Participating repository location changed");
-		}
-		const local = relative(repository.gitRoot, target).split(sep).join("/");
-		if (
-			!(await createScope(
-				repository.gitRoot,
-				root,
-				participant,
-				repositoryExclusions(root, repository.path, participant, deps.repositories),
-			)(local))
-		)
-			throw new SourceForbiddenError("Path does not participate");
+		const repo = await requireLiveRepositoryScope(root, deps.repositories, target, signal).catch((error) => {
+			if (error instanceof OutsideLiveRepositoryScope) throw new SourceForbiddenError(error.message);
+			throw error;
+		});
 		let ancestor = root;
 		let absentAncestor = false;
 		for (const part of relative(root, target).split(sep).slice(0, -1)) {
@@ -103,7 +71,7 @@ export function createLocalText(deps: Deps) {
 			}
 		}
 		signal.throwIfAborted();
-		return { target, repo: repository.path };
+		return { target, repo };
 	}
 	async function read(path: string, limit: number, signal: AbortSignal) {
 		const located = await location(path, signal);

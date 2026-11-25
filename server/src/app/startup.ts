@@ -1,4 +1,5 @@
 import { basename } from "node:path";
+import { createChunkPlans } from "../components/chunk-plans/index.ts";
 import { createChunkPlanComparison, createWorkingComparison } from "../components/comparison/index.ts";
 import { createConfiguration } from "../components/configuration/index.ts";
 import { resolveCurrentIssue } from "../components/current-issue/index.ts";
@@ -68,6 +69,8 @@ export async function start(options: Options) {
 	const analyzer = createTreeAnalyzer({ config: workspaceConfig, extensions });
 	const analysis = createAnalysis();
 	const fileRequests = createFileRequests();
+	const chunkPlans = createChunkPlans({ root: config.root, repositories });
+	const catalogRequests = createRequestRuns({ operation: "ChunkPlan catalog" });
 	const changesRequests = createRequestRuns({ operation: "Workspace changes" });
 	const collection = createCollection({ collect: (signal, selection) => selectComparison(selection).discover(signal) });
 	const registrations = configuration.readServers();
@@ -107,6 +110,8 @@ export async function start(options: Options) {
 		const app = createHttpApp({
 			...snapshot,
 			reloadConfiguration,
+			catalogRequests,
+			listChunkPlans: (signal, context) => chunkPlans.list(context, signal),
 			inspectCurrentIssue: () => resolveCurrentIssue(config.root, configuration.observeCurrentIssue()),
 			inspectSelectedHub: selectedHub.inspect,
 			...(hub ? { serverHub: { inspectServerHub: hub.inspect } } : {}),
@@ -144,6 +149,7 @@ export async function start(options: Options) {
 					analysis.close(),
 					fileRequests.close(),
 					changesRequests.close(),
+					catalogRequests.close(),
 					collection.close(),
 					listener?.close(),
 					hub?.close(),
@@ -166,6 +172,7 @@ export async function start(options: Options) {
 			analysis.close(),
 			fileRequests.close(),
 			changesRequests.close(),
+			catalogRequests.close(),
 			collection.close(),
 			listener?.close(),
 			hub?.close(),

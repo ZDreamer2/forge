@@ -230,7 +230,7 @@ otherwise absolute. No selection and unavailable configuration are distinct;
 retained context is marked stale after a failed reload or read. Workspace Refresh
 reloads local configuration (including hub settings), then rereads issue context
 and switcher inspection independently of change-analysis success. It does not wait
-for fresh hub probes. `GET /api/current-issue` exposes accepted context; see the
+for fresh hub probes. `GET /api/issues/current` exposes accepted context; see the
 [current-issue contract](server/docs/protocol/overview.md#inspect-current-issue).
 
 Current-issue storage stays in the selected guidance folder's `.local/state.json`,

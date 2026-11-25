@@ -2,6 +2,7 @@ import type { AnalysisWireNode, WorkspaceFileDiff } from "@forge/api-contract";
 import { Button } from "@mantine/core";
 import type { FileDiffMetadata, FileDiffOptions } from "@pierre/diffs";
 import { createContext, type ReactElement, type ReactNode, useContext, useEffect, useRef, useState } from "react";
+import { type ComparisonSelection, workingChanges } from "../../../../Internal/comparisonSelection";
 import { useSelectedFile } from "../../../../Lib/ChangeSetData/ChangeSetData";
 import styles from "./FileDiff.module.css";
 import type { TextObservation } from "./Internal/pierreAdapter";
@@ -36,13 +37,14 @@ export function FileDiffMode() {
 export function FileDiff({
 	path,
 	summary,
-	onRefresh,
+	comparison = workingChanges,
 }: {
+	comparison?: ComparisonSelection;
 	path: string;
 	summary: AnalysisWireNode;
-	onRefresh: () => void;
+	onRefresh?: () => void;
 }) {
-	const data = useSelectedFile(path);
+	const data = useSelectedFile(path, comparison);
 	const { file, complete } = data;
 	return (
 		<section aria-label="File diff" className={styles.diff}>
@@ -57,7 +59,7 @@ export function FileDiff({
 			)}
 			{file.data && (
 				<>
-					<ObservationFacts observation={file.data} summary={summary} onRefresh={onRefresh} />
+					<ObservationFacts observation={file.data} summary={summary} />
 					{file.data.kind === "text" ? (
 						<TextDiff
 							key={data.observation}
@@ -94,15 +96,7 @@ function explanation(observation: WorkspaceFileDiff) {
 	return "";
 }
 
-function ObservationFacts({
-	observation,
-	summary,
-	onRefresh,
-}: {
-	observation: WorkspaceFileDiff;
-	summary: AnalysisWireNode;
-	onRefresh: () => void;
-}) {
+function ObservationFacts({ observation, summary }: { observation: WorkspaceFileDiff; summary: AnalysisWireNode }) {
 	if (observation.kind === "not_changed") return null;
 	if (observation.kind === "unavailable")
 		return <p className={styles.notice}>Synthetic preview · ChunkPlan {observation.baseline.planPath}</p>;
@@ -126,10 +120,7 @@ function ObservationFacts({
 			{observation.baseline.kind === "synthetic" && <p className={styles.notice}>Synthetic preview</p>}
 			{differs && (
 				<p className={styles.notice}>
-					The analysis summary describes an older observation.{" "}
-					<button type="button" onClick={onRefresh}>
-						Refresh summary
-					</button>
+					The analysis summary describes an older observation. Use Refresh beside the comparison selector.
 				</p>
 			)}
 			<details className={styles.facts}>

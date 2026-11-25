@@ -36,6 +36,7 @@ its design context.
 | --- | --- | --- |
 | `workspace-config` | Trusted authored workspace knowledge: registered codebases, declared repositories, display name and guide composition | None |
 | `configuration` | Accepted user hub settings and workspace current-issue selection storage, with freshness observations and independent concern reload | None |
+| `chunk-plans` | Bounded metadata catalog of immediate plans under the captured current issue; no plan parsing or comparison acquisition | workspace-repositories |
 | `current-issue` | Tracker-neutral issue context derived from a supplied selection/freshness observation, without storage or filesystem validation knowledge | None |
 | `server-hub` | Independent hosted observations and selected-hub consumption; background refresh and reconciliation | configuration (type-only) |
 | `workspace-repositories` | Observed participating repositories: startup resolution, status, path participation | workspace-config |
@@ -43,7 +44,7 @@ its design context.
 | `comparison` | Owns the comparison contract and concrete sources for change discovery, tree materialization and bounded file reads | workspace-tree, workspace-repositories, workspace-config |
 | `tree-analysis` | Schedules applicable guide hooks per node over a run-local tree facade and finalizes review metadata | workspace-tree, workspace-config |
 | `guide-extensions` | Discovers and validates trusted guide modules; publishes the authoring contract listing engine-known hooks | workspace-config, tree-analysis |
-| `http-api` | Domain endpoints: consumes the app-selected comparison, analyzes its tree and maps results to the wire contract; validates reload requests | comparison, tree-analysis, workspace-tree, workspace-repositories, workspace-config, api-contract; configuration, server-hub, current-issue (type-only) |
+| `http-api` | Domain endpoints: consumes the app-selected comparison, analyzes its tree and maps results to the wire contract; validates reload requests | comparison, tree-analysis, workspace-tree, workspace-repositories, workspace-config, api-contract; configuration, server-hub, current-issue, chunk-plans (type-only) |
 | `api-contract` | Browser-safe wire vocabulary consumed by server and UI; contract changes also require consumer verification | None |
 | `ui-assets` | Delivers installed HTML and bundled assets through protected HTTP routes | None |
 
@@ -61,7 +62,9 @@ App serializes configuration reload with accepted registrations and source selec
 the configuration owner retains storage authority. Configuration publishes current-issue
 selection and freshness as one observation after reloads and successful writes; the
 stateless current-issue interpreter derives tracker-neutral context from that
-observation. Hosting and consuming are independent: consumption uses only an
+observation. App captures that context for `current` reads; `chunk-plans` resolves explicit
+numeric IDs in the local Forge plans layout and validates filesystem participation without interpreting configuration storage. Catalog work has
+independent admission, cancellation and shutdown drainage. Hosting and consuming are independent: consumption uses only an
 explicitly selected URL, including for self.
 HTTP inspection maps each owner separately, so hosting never relays a learned list
 or grants authority over registered workspaces. The

@@ -7,10 +7,14 @@
 	color: #45594b;
 }
 .header {
+	box-sizing: border-box;
+	height: var(--review-header-height, 44px);
+	min-height: var(--review-header-height, 44px);
+	flex: 0 0 var(--review-header-height, 44px);
 	display: flex;
 	align-items: center;
 	gap: 12px;
-	padding: 15px 26px;
+	padding: 0 26px;
 	border-bottom: 1px solid #e3e8e4;
 	flex-shrink: 0;
 	min-width: 0;
@@ -137,7 +141,7 @@
 		display: flex;
 		align-items: center;
 		gap: 12px;
-		padding: 15px 18px;
+		padding: 0 18px;
 	}
 	.content {
 		padding: 15px 18px 40px;

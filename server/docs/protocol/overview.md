@@ -67,7 +67,8 @@ installation; those retain their startup/restart lifecycle.
 
 ### Inspect current issue
 
-Every server exposes `GET /current-issue` and HEAD. Queries return 400; other
+Every server exposes `GET /issues/current` and HEAD. Other issue selectors and
+`/current-issue` return 404. Queries return 400; other
 methods return 405 with `Allow: GET, HEAD`. Shared access checks apply. Success
 returns 200 with `Cache-Control: no-store` and `{status, issue, stale}`:
 
@@ -90,6 +91,43 @@ read current issue afterward for the result. Other concerns' rejection does not
 prevent valid issue context from updating. Responses omit configuration sources,
 diagnostics and unrelated state. Selection denotes intended work, not verified
 issue existence.
+
+### List current-issue ChunkPlans
+
+`GET /issues/current/chunk-plans` and HEAD return a bounded, read-only catalog for
+the accepted current issue. Other issue selectors return 404.
+Queries return 400; other methods return 405 with `Allow: GET, HEAD`. Shared
+access checks apply. Successful inspection returns 200 with `Cache-Control: no-store`
+and `{status, issue, stale, entries, defaultPlanPath}`:
+
+- `status: "available"`: a successful list, including an empty `entries` array.
+- `status: "none"`: accepted absence, with `issue: null`.
+- `status: "unavailable"`: initially unavailable selection configuration, with
+  `issue: null` and `stale: true`.
+- `status: "unlistable"`: a selected issue cannot be safely enumerated, including
+  missing/non-directory or outside-workspace selections and exceeded entry bounds.
+
+`issue` uses the current-issue `{id, forgeDirectory}` vocabulary and identifies the
+selection captured with its freshness at the start of this read. A stale accepted
+selection remains listable. Reads do not reload configuration. Non-available
+states have empty entries and a null default. Unknown operational errors use the
+sanitized 500 envelope rather than an empty successful list.
+
+Only immediate conventional `{NN}-{Name}/ChunkPlan.md` ordinary files under that
+issue participate, with at least two decimal digits. Symbolic links, Git internals,
+excluded repositories, missing plan leaves and unsafe candidates are omitted.
+Each entry contains its exact workspace-relative `planPath`, original digit label
+`chunkNumber` and chunk directory suffix `name`. Entries sort by numeric chunk
+number descending without precision loss, then ascending exact `planPath`; mtime
+has no role. `defaultPlanPath` is the first entry's exact path, or null when empty.
+Enumeration examines at most 4096 immediate directory entries; exceeding this bound
+returns unlistable with no partial catalog or default.
+
+Listing reads metadata, never plan content or baselines, and writes no files or Git
+state. A listed plan can still fail acquisition. The catalog scopes the menu, not
+comparison authority: direct exact-path comparisons outside the selected issue
+remain valid under the [comparison access rules](changes.md#comparison-selection).
+Changing issue selection or refreshing the catalog does not change an open comparison.
 
 ### Inspect hosted server hub
 

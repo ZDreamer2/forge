@@ -80,15 +80,21 @@ export function rendererBoundary() {
 	};
 }
 
+export function noChunkPlansHandler() {
+	return http.get("http://localhost/api/issues/current/chunk-plans", () =>
+		Response.json({ status: "none", issue: null, stale: false, entries: [], defaultPlanPath: null }),
+	);
+}
+
 /** Unrelated review scenarios explicitly opt out of issue context and reload effects. */
 export function noCurrentIssueHandler() {
-	return http.get("http://localhost/api/current-issue", () =>
+	return http.get("http://localhost/api/issues/current", () =>
 		Response.json({ status: "none", issue: null, stale: false }),
 	);
 }
 
 export function reviewContextHandlers() {
-	return [unconfiguredHubHandler(), noCurrentIssueHandler(), configurationReloadHandler()];
+	return [unconfiguredHubHandler(), noCurrentIssueHandler(), configurationReloadHandler(), noChunkPlansHandler()];
 }
 
 export function configurationReloadResult(

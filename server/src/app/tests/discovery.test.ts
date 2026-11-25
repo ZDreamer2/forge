@@ -52,6 +52,8 @@ async function fixture(t: TestContext, decorate: (git: GitProcess) => GitProcess
 		await rm(root, { recursive: true, force: true });
 	});
 	const app = createHttpApp({
+		listChunkPlans: async () => ({ status: "none", issue: null, stale: false, entries: [], defaultPlanPath: null }),
+		catalogRequests: { run: (work) => work(new AbortController().signal, (pending) => pending) },
 		inspectCurrentIssue: () => ({ status: "none", issue: null, stale: false }),
 		inspectSelectedHub: () => ({
 			source: { status: "unconfigured", url: null },

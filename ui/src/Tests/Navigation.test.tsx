@@ -183,12 +183,12 @@ it.each([
 	"?path=a&path=b",
 	"?path=%E0%A4%A",
 	"?path=C%3A%5Cabsolute",
-])("repairs invalid address %s with explanatory local feedback", async (search) => {
+])("retains invalid address %s with explanatory pane recovery", async (search) => {
 	serve();
 	window.history.replaceState({}, "", `/${search}`);
 	render(<App queryClient={suite.createQueryClient()} env="test" />);
-	expect(await screen.findByText(/Invalid selection address/)).toBeInTheDocument();
-	await waitFor(() => expect(selectedPath()).toBeNull());
+	expect(await screen.findByText(/Invalid comparison or selection address/)).toBeInTheDocument();
+	expect(new URL(window.location.href).searchParams.has("path")).toBe(true);
 });
 
 it("keeps current interactions through pending refresh, failure, and successful branch reconciliation", async () => {
@@ -199,7 +199,7 @@ it("keeps current interactions through pending refresh, failure, and successful 
 	await user.click(screen.getByRole("button", { name: "Collapse src" }));
 	const pending = network.deferResponse();
 	network.use(http.get("http://localhost/api/changes/analysis", ({ request }) => pending.handle(request)));
-	await user.click(screen.getByRole("button", { name: "Refresh" }));
+	await user.click(screen.getByRole("button", { name: "Refresh workspace" }));
 	await waitFor(() => expect(pending.request).toBeDefined());
 	await user.click(screen.getByRole("button", { name: "Code" }));
 	await act(async () => pending.release(new Response("failed", { status: 503 })));
@@ -226,19 +226,19 @@ it("keeps current interactions through pending refresh, failure, and successful 
 	expect(selectedPath()).toBe("src/a.ts");
 	await user.click(screen.getByRole("button", { name: "Expand low" }));
 	network.use(http.get("http://localhost/api/changes/analysis", () => Response.json(fixture(["src/a.ts"]))));
-	await user.click(screen.getByRole("button", { name: "Refresh" }));
+	await user.click(screen.getByRole("button", { name: "Refresh workspace" }));
 	await screen.findByText(/^\d+ of 1$/);
 	network.use(
 		http.get("http://localhost/api/changes/analysis", () =>
 			Response.json(fixture(["src/a.ts", "low/child.ts"], ["low/child.ts"])),
 		),
 	);
-	await user.click(screen.getByRole("button", { name: "Refresh" }));
+	await user.click(screen.getByRole("button", { name: "Refresh workspace" }));
 	await screen.findByText(/^\d+ of 2$/);
 	expect(screen.getByRole("button", { name: "Expand low" })).toBeInTheDocument();
 });
 
-it("keeps filtered selection metadata and repairs disappearing paths only after successful required reads", async () => {
+it("keeps filtered selection metadata and preserves disappearing paths for recovery", async () => {
 	const network = serve();
 	const user = observe("src/a.ts");
 	await screen.findByRole("button", { name: "Select src/a.ts", pressed: true });
@@ -251,16 +251,16 @@ it("keeps filtered selection metadata and repairs disappearing paths only after 
 		http.get("http://localhost/api/workspace", ({ request }) => workspace.handle(request)),
 		http.get("http://localhost/api/changes/analysis", ({ request }) => changes.handle(request)),
 	);
-	await user.click(screen.getByRole("button", { name: "Refresh" }));
+	await user.click(screen.getByRole("button", { name: "Refresh workspace" }));
 	await waitFor(() => {
 		expect(workspace.request).toBeDefined();
 		expect(changes.request).toBeDefined();
 	});
 	await act(async () => changes.release(Response.json(fixture([]))));
 	await screen.findByText(/^\d+ of 0$/);
-	expect(screen.getByRole("button", { name: "Refresh" })).toBeDisabled();
+	expect(screen.getByRole("button", { name: "Refresh workspace" })).toBeDisabled();
 	expect(selectedPath()).toBe("src/a.ts");
-	expect(screen.queryByText(/Selection is unavailable/)).not.toBeInTheDocument();
+	expect(screen.getByText(/This entry is unavailable in the requested comparison/)).toBeInTheDocument();
 
 	await act(async () => workspace.release(new Response("failed", { status: 503 })));
 	expect(await screen.findByRole("alert")).toHaveTextContent("Workspace identity is stale");
@@ -271,8 +271,8 @@ it("keeps filtered selection metadata and repairs disappearing paths only after 
 	await waitFor(() => expect(retry.request).toBeDefined());
 	expect(selectedPath()).toBe("src/a.ts");
 	await act(async () => retry.release(Response.json(identity)));
-	expect(await screen.findByText(/Selection is unavailable: src\/a.ts/)).toBeInTheDocument();
-	await waitFor(() => expect(selectedPath()).toBeNull());
+	expect(await screen.findByText(/This entry is unavailable in the requested comparison/)).toBeInTheDocument();
+	expect(selectedPath()).toBe("src/a.ts");
 });
 
 it("preserves a repository address while Refresh adds and removes its first and last matching change", async () => {
@@ -283,13 +283,13 @@ it("preserves a repository address while Refresh adds and removes its first and 
 	expect(screen.queryByRole("button", { name: "Select repos/empty" })).not.toBeInTheDocument();
 	expect(screen.queryByRole("button", { name: "Select ." })).not.toBeInTheDocument();
 	network.use(http.get("http://localhost/api/changes/analysis", () => Response.json(fixture(["repos/new.ts"]))));
-	await user.click(screen.getByRole("button", { name: "Refresh" }));
+	await user.click(screen.getByRole("button", { name: "Refresh workspace" }));
 	await screen.findByText(/^\d+ of 1$/);
 	expect(details().getByRole("heading", { name: "repos/empty" })).toBeInTheDocument();
 	expect(selectedPath()).toBe("repos/empty");
 	await user.click(screen.getByRole("button", { name: "Collapse ." }));
-	await user.click(screen.getByRole("button", { name: "Refresh" }));
-	await waitFor(() => expect(screen.getByRole("button", { name: "Refresh" })).toBeEnabled());
+	await user.click(screen.getByRole("button", { name: "Refresh workspace" }));
+	await waitFor(() => expect(screen.getByRole("button", { name: "Refresh workspace" })).toBeEnabled());
 	expect(screen.getByRole("button", { name: "Expand ." })).toBeInTheDocument();
 	await user.click(screen.getByRole("button", { name: "Expand ." }));
 	expect(screen.getByRole("button", { name: "Select repos/new.ts" })).toBeInTheDocument();
@@ -300,7 +300,7 @@ it("preserves a repository address while Refresh adds and removes its first and 
 			Response.json(fixture(["repos/new.ts", "repos/empty/child.ts"])),
 		),
 	);
-	await user.click(screen.getByRole("button", { name: "Refresh" }));
+	await user.click(screen.getByRole("button", { name: "Refresh workspace" }));
 	await screen.findByRole("button", { name: "Select repos/empty/child.ts" });
 	expect(screen.getByRole("button", { name: "Select repos/empty", pressed: true })).toBeInTheDocument();
 	expect(
@@ -311,14 +311,14 @@ it("preserves a repository address while Refresh adds and removes its first and 
 	expect(selectedPath()).toBe("repos/empty");
 
 	network.use(http.get("http://localhost/api/changes/analysis", () => Response.json(fixture(["repos/new.ts"]))));
-	await user.click(screen.getByRole("button", { name: "Refresh" }));
+	await user.click(screen.getByRole("button", { name: "Refresh workspace" }));
 	await screen.findByText(/^\d+ of 1$/);
 	expect(screen.queryByRole("button", { name: "Select repos/empty" })).not.toBeInTheDocument();
 	expect(details().getByRole("heading", { name: "repos/empty" })).toBeInTheDocument();
 	expect(selectedPath()).toBe("repos/empty");
 
 	network.use(http.get("http://localhost/api/changes/analysis", () => Response.json(fixture([]))));
-	await user.click(screen.getByRole("button", { name: "Refresh" }));
+	await user.click(screen.getByRole("button", { name: "Refresh workspace" }));
 	await screen.findByText(/^\d+ of 0$/);
 	expect(screen.queryByRole("button", { name: "Select repos/empty" })).not.toBeInTheDocument();
 	expect(details().getByRole("heading", { name: "repos/empty" })).toBeVisible();
@@ -372,4 +372,207 @@ it("copies header prefixes silently without navigating and reports clipboard fai
 	expect(await screen.findByText(/Could not copy path/)).toBeInTheDocument();
 	expect(selectedPath()).toBe("src/a.ts");
 	copy.mockRestore();
+});
+
+it("opens the ordered catalog default, retains its exact URL through Refresh and history, and restores a diagnostic deep link", async () => {
+	const network = serve();
+	const planA = 'plans/42-issue/09-Space Ю # % ? "quoted"/ChunkPlan.md';
+	const planB = "plans/42-issue/10-Later/ChunkPlan.md";
+	let entries = [{ planPath: planA, chunkNumber: "09", name: "Space" }];
+	const requested: string[] = [];
+	network.use(
+		http.get("http://localhost/api/issues/current/chunk-plans", () =>
+			Response.json({
+				status: "available",
+				issue: { id: "42", forgeDirectory: "plans/42-issue" },
+				stale: false,
+				entries,
+				defaultPlanPath: entries[0]?.planPath ?? null,
+			}),
+		),
+		http.get("http://localhost/api/changes/analysis", ({ request }) => {
+			const params = new URL(request.url).searchParams;
+			requested.push(params.toString());
+			return Response.json({
+				...fixture(),
+				...(params.get("comparison") === "chunk-plan"
+					? {
+							comparison: { kind: "chunk-plan", planPath: params.get("planPath"), synthetic: true },
+							diagnostics: [{ path: "missing.md", action: "DELETE", code: "missing", message: "Baseline is missing" }],
+						}
+					: {}),
+			});
+		}),
+	);
+	const user = observe();
+	await screen.findByRole("button", { name: "Select src/a.ts" });
+	await user.click(screen.getByRole("button", { name: "Change comparison" }));
+	await user.click(await screen.findByRole("menuitem", { name: "ChunkPlan" }));
+	await screen.findByText("Synthetic preview");
+	expect(new URL(window.location.href).searchParams.get("planPath")).toBe(planA);
+	expect(selectedPath()).toBeNull();
+	await user.click(screen.getByRole("button", { name: "Select src/a.ts" }));
+	expect(selectedPath()).toBe("src/a.ts");
+	entries = [{ planPath: planB, chunkNumber: "10", name: "Later" }, ...entries];
+	await user.click(screen.getByRole("button", { name: "Refresh workspace" }));
+	await waitFor(() => expect(screen.getByRole("button", { name: "Refresh workspace" })).toBeEnabled());
+	expect(new URL(window.location.href).searchParams.get("planPath")).toBe(planA);
+	expect(selectedPath()).toBe("src/a.ts");
+	await user.click(screen.getByRole("button", { name: "Select missing.md" }));
+	expect(await details().findByText("DELETE: Baseline is missing")).toBeInTheDocument();
+	expect(selectedPath()).toBe("missing.md");
+	await user.click(screen.getByRole("button", { name: "Change comparison" }));
+	await user.click(await screen.findByRole("menuitem", { name: "ChunkPlan" }));
+	await waitFor(() => expect(new URL(window.location.href).searchParams.get("planPath")).toBe(planB));
+	expect(selectedPath()).toBeNull();
+	await user.click(screen.getByRole("button", { name: "Change comparison" }));
+	await user.click(await screen.findByRole("menuitem", { name: "Working Changes" }));
+	await waitFor(() => expect(new URL(window.location.href).searchParams.get("comparison")).toBeNull());
+	await act(async () => window.history.back());
+	await waitFor(() => expect(new URL(window.location.href).searchParams.get("planPath")).toBe(planB));
+	await screen.findByText("Synthetic preview");
+	expect(requested.some((query) => new URLSearchParams(query).get("planPath") === planA)).toBe(true);
+});
+
+it.each([
+	"?comparison=gitlab-mr&repo=app&mr=42",
+	"?comparison=chunk-plan",
+	"?comparison=working-changes&planPath=a/ChunkPlan.md",
+	"?comparison=chunk-plan&comparison=working-changes&planPath=a/ChunkPlan.md",
+])("keeps invalid comparison %s without a fallback request", async (search) => {
+	const network = serve();
+	let calls = 0;
+	network.use(
+		http.get("http://localhost/api/changes/analysis", () => {
+			calls++;
+			return Response.json(fixture());
+		}),
+	);
+	window.history.replaceState({}, "", `/${search}`);
+	render(<App queryClient={suite.createQueryClient()} env="test" />);
+	expect(await screen.findByText(/Invalid comparison or selection address/)).toBeInTheDocument();
+	expect(calls).toBe(0);
+	expect(new URL(window.location.href).searchParams.getAll("comparison")).toEqual(
+		new URLSearchParams(search).getAll("comparison"),
+	);
+});
+
+it("retains an outside-catalog ChunkPlan deep link through initial failure, Retry and an accepted current-issue reload", async () => {
+	const network = serve();
+	const planPath = "plans/another-issue/02-Outside/ChunkPlan.md";
+	let failed = true;
+	let currentIssue = "plans/42-Current";
+	let calls = 0;
+	network.use(
+		http.get("http://localhost/api/changes/analysis", ({ request }) => {
+			const query = new URL(request.url).searchParams;
+			expect(query.get("comparison")).toBe("chunk-plan");
+			expect(query.get("planPath")).toBe(planPath);
+			calls++;
+			return failed
+				? new Response(null, { status: 503 })
+				: Response.json({ ...fixture(), comparison: { kind: "chunk-plan", planPath, synthetic: true } });
+		}),
+		http.get("http://localhost/api/issues/current", () =>
+			Response.json({ status: "selected", issue: { id: null, forgeDirectory: currentIssue }, stale: false }),
+		),
+		http.get("http://localhost/api/issues/current/chunk-plans", () =>
+			Response.json({
+				status: "available",
+				issue: { id: null, forgeDirectory: currentIssue },
+				stale: false,
+				entries: [],
+				defaultPlanPath: null,
+			}),
+		),
+	);
+	window.history.replaceState(
+		{},
+		"",
+		`/?${new URLSearchParams({ comparison: "chunk-plan", planPath, path: "src/a.ts" })}`,
+	);
+	const user = userEvent.setup();
+	const mounted = render(<App queryClient={suite.createQueryClient()} env="test" />);
+	expect(await screen.findByRole("button", { name: "Retry changes" })).toBeEnabled();
+	expect(screen.getByRole("button", { name: "Change comparison" })).toHaveTextContent("ChunkPlan");
+	expect(selectedPath()).toBe("src/a.ts");
+	failed = false;
+	await user.click(screen.getByRole("button", { name: "Retry changes" }));
+	await screen.findByRole("heading", { name: "src/a.ts" });
+	expect(calls).toBe(2);
+	currentIssue = "plans/99-New";
+	await user.click(screen.getByRole("button", { name: "Refresh workspace" }));
+	await waitFor(() => expect(screen.getByRole("status", { name: "Current issue" })).toHaveTextContent(currentIssue));
+	expect(new URL(window.location.href).searchParams.get("planPath")).toBe(planPath);
+	expect(selectedPath()).toBe("src/a.ts");
+	mounted.unmount();
+	render(<App queryClient={suite.createQueryClient()} env="test" />);
+	await screen.findByRole("heading", { name: "src/a.ts" });
+	expect(new URL(window.location.href).searchParams.get("planPath")).toBe(planPath);
+});
+
+it.each(["repos/empty", "untouched"])(
+	"shows a refusal before canonical context for %s while a valid sibling remains reviewable",
+	async (refusedPath) => {
+		const facts = fixture(["src/a.ts"]);
+		facts.guidance.workspace = [
+			{
+				id: "codebase:untouched",
+				name: "Untouched",
+				root: "untouched",
+				guidance: "guides/untouched",
+				source: "workspace-parent",
+			},
+		];
+		facts.diagnostics = [
+			{ path: refusedPath, action: "UPDATE", code: "unsupported", message: "Baseline is not an ordinary file" },
+		];
+		const planPath = "plans/42/09-Preview/ChunkPlan.md";
+		facts.comparison = { kind: "chunk-plan", planPath, synthetic: true };
+		serve(facts);
+		window.history.replaceState(
+			{},
+			"",
+			`/?${new URLSearchParams({ comparison: "chunk-plan", planPath, path: refusedPath })}`,
+		);
+		render(<App queryClient={suite.createQueryClient()} env="test" />);
+		await screen.findByRole("region", { name: "Selection details" });
+		expect(details().getByText("UPDATE: Baseline is not an ordinary file")).toBeInTheDocument();
+		expect(details().queryByRole("region", { name: "Matching subtree summary" })).not.toBeInTheDocument();
+		expect(details().queryByRole("table", { name: "Forge guidance" })).not.toBeInTheDocument();
+		expect(details().getByRole("heading", { name: refusedPath })).toBeInTheDocument();
+		const user = userEvent.setup();
+		await user.click(screen.getByRole("button", { name: "Select src/a.ts" }));
+		expect(await details().findByRole("region", { name: "File diff" })).toBeInTheDocument();
+		expect(selectedPath()).toBe("src/a.ts");
+	},
+);
+
+it("keeps the session folder-counter preference through comparison switches and history when browser storage is blocked", async () => {
+	serve();
+	const get = vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => {
+		throw new Error("blocked");
+	});
+	const set = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+		throw new Error("blocked");
+	});
+	try {
+		const planPath = "plans/42/09-Preview/ChunkPlan.md";
+		window.history.replaceState({}, "", `/?${new URLSearchParams({ comparison: "chunk-plan", planPath })}`);
+		render(<App queryClient={suite.createQueryClient()} env="test" />);
+		const user = userEvent.setup();
+		await screen.findByRole("button", { name: "Select src/a.ts" });
+		await user.click(screen.getByRole("button", { name: "Show folder counters" }));
+		expect(screen.getByRole("button", { name: "Show folder counters" })).toHaveAttribute("aria-pressed", "true");
+		await user.click(screen.getByRole("button", { name: "Change comparison" }));
+		await user.click(await screen.findByRole("menuitem", { name: "Working Changes" }));
+		await waitFor(() => expect(new URL(window.location.href).searchParams.get("comparison")).toBeNull());
+		expect(screen.getByRole("button", { name: "Show folder counters" })).toHaveAttribute("aria-pressed", "true");
+		await act(async () => window.history.back());
+		await waitFor(() => expect(new URL(window.location.href).searchParams.get("planPath")).toBe(planPath));
+		expect(screen.getByRole("button", { name: "Show folder counters" })).toHaveAttribute("aria-pressed", "true");
+	} finally {
+		get.mockRestore();
+		set.mockRestore();
+	}
 });

@@ -31,9 +31,9 @@ The 100-file example exercises density, long paths, and coordinated repository c
 
 The navigator identifies the active change set; the viewer identifies the file or folder within it. Keep those headers aligned and the source visible during review without repeating it in every patch. Put both filter rows below the navigator header. Keep workspace and current-issue context separate from comparison selection.
 
-The comparison control opens on pointer hover and remains usable by keyboard and touch. Present source choices in this order: **ChunkPlan**, **Working Changes**, **MR**, **Commits**. Sources that need input open a dedicated dialog. The Commits dialog is a draft; it does not open a comparison.
+The comparison control opens on pointer hover and remains usable by keyboard and touch. The production picker supports **ChunkPlan** and **Working Changes**. The fixture prototype additionally presents MR and Commits; those dialogs are design references, not supported production sources. Present prototype source choices in this order: **ChunkPlan**, **Working Changes**, **MR**, **Commits**. Sources that need input open a dedicated dialog. The Commits dialog is a draft; it does not open a comparison.
 
-- **ChunkPlan** opens the current issue’s most recent plan directly. Hover, keyboard focus, or a touch tap reveals all plans in that issue; selecting an entry opens it. Explain when the issue or its plans are unavailable. Issue and chunk are labels; the exact workspace-relative path identifies the selection. The menu’s scope does not invalidate an already-open or directly linked comparison. Mark plan patches as synthetic so their hunks and counts cannot be mistaken for implementation changes.
+- **ChunkPlan** opens the current issue’s highest-numbered chunk plan directly. Numeric chunk directory number sorts descending across digit widths, followed by ascending exact workspace-relative path; filesystem modification time has no role. Hover, keyboard focus, or a touch tap reveals all plans in that issue; selecting an entry opens it. Explain when the issue or its plans are unavailable. Issue and chunk are labels; the exact workspace-relative path identifies the selection. The menu’s scope does not invalidate an already-open or directly linked comparison. Mark plan patches as synthetic so their hunks and counts cannot be mistaken for implementation changes.
 - **Working Changes** remains the default and takes no inputs. Returning from another source takes one action.
 - **MR** accepts a GitLab merge request link rather than asking for project and number separately. Resolve it to a declared repository and repository-scoped MR number, and use both to identify the active MR. Its title is secondary.
 - Choosing a source to configure does not interrupt the review. Commit only when the user opens the comparison. Cancel leaves the active comparison and file unchanged. Show invalid inputs beside the affected field and preserve the attempted inputs when reopening a comparison that failed to load.
@@ -42,9 +42,7 @@ The comparison control opens on pointer hover and remains usable by keyboard and
 
 ## Operation feedback
 
-Use consistent floating **Info**, **Warning**, and **Error** messages for operation outcomes without shifting the review panes or stealing focus. By default, information expires after about three seconds, non-actionable warnings after six, and errors and messages with recovery actions remain until dismissed or resolved. Allow explicitly chosen durations or persistence. Pause timed messages while hovered or keyboard-focused. Replace or coalesce repeated messages about the same operation; announce messages accessibly and let the user dismiss them.
-
-A notification is not the only record of what is unavailable. Input validation, unavailable content, and stale-state indicators belong where they affect the user's work. Avoid repeating a pane error as a floating message.
+Show **Updating…** beside Refresh while it runs, then return to the normal control. Keep clipboard failure in a dismissible notice in the selection pane. Neither should shift the panes or steal focus. Input validation, unavailable content, and stale-state indicators belong where they affect the user's work; do not duplicate them in notifications.
 
 ## Workspace navigation
 
@@ -177,7 +175,7 @@ Selection is URL-addressable and supports browser history. Filtering retains a m
 
 ## Observation and scope
 
-Review is read-only and proceeds through explicit Refresh. Service/status messages, including refresh failure, clipboard failure, and navigation previews, float outside the working layout: their appearance MUST NOT move or resize either pane. Actionable failures remain until recovery. Use the Forge favicon for browser-tab recognition. Failed refresh leaves retained content visibly stale with recovery; file-level failure preserves usable navigation.
+Review is read-only and proceeds through explicit Refresh. Refresh status, clipboard failure, and navigation previews do not move or resize either pane. Pane failures and stale content remain visible with recovery in the affected pane. Use the Forge favicon for browser-tab recognition. Failed refresh leaves retained content visibly stale with recovery; file-level failure preserves usable navigation.
 
 The intended renderer provides unified/split diffs and on-demand omitted context through the accepted patch API and Pierre, with explicit explanations for binary, metadata-only, and other nontext changes. The prototype illustrates only part of this behavior. Initial-load, retry, context-expansion failure, and refresh reconciliation remain application requirements whose full interaction design is not established by demo scenario switches.
 

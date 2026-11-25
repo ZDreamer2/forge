@@ -60,7 +60,7 @@ async function waitSelected(page: Page, path?: string) {
 }
 
 async function settled(page: Page) {
-	await page.getByRole("button", { name: "Refresh", exact: true }).and(page.locator(":enabled")).waitFor();
+	await page.getByRole("button", { name: "Refresh workspace", exact: true }).and(page.locator(":enabled")).waitFor();
 }
 
 async function refreshAnalysis(page: Page): Promise<WorkspaceAnalysis> {
@@ -69,7 +69,7 @@ async function refreshAnalysis(page: Page): Promise<WorkspaceAnalysis> {
 	// cannot acknowledge a new Refresh. Callers still assert the resulting UI.
 	const workspace = page.waitForResponse((response) => new URL(response.url()).pathname === "/api/workspace");
 	const analysis = page.waitForResponse((response) => new URL(response.url()).pathname === "/api/changes/analysis");
-	await page.getByRole("button", { name: "Refresh", exact: true }).click();
+	await page.getByRole("button", { name: "Refresh workspace", exact: true }).click();
 	const [workspaceResponse, analysisResponse] = await Promise.all([workspace, analysis]);
 	assert.equal(workspaceResponse.status(), 200);
 	assert.equal(analysisResponse.status(), 200);
@@ -136,6 +136,239 @@ async function workingGeometry(page: Page) {
 		page.getByRole("separator", { name: "Resize changes sidebar", exact: true }).boundingBox(),
 		page.getByRole("region", { name: "Selection details", exact: true }).boundingBox(),
 	]);
+}
+
+async function verifyInstalledChunkPlans(
+	browser: Browser,
+	{ address, workspace, sourceState }: Deps,
+	screenshots: string,
+) {
+	const issue = "plans/Browser/777-picker # % ? café";
+	const planA = `${issue}/09-Preview/ChunkPlan.md`;
+	const planB = `${issue}/10-Next/ChunkPlan.md`;
+	const older = `${issue}/02-Older/ChunkPlan.md`;
+	const statePath = join(workspace, "docs/forge/workspace/.local/state.json");
+	const originalState = existsSync(statePath) ? readFileSync(statePath) : undefined;
+	const updatePath = "app/plan-preview-update.md";
+	const createPath = "app/plan-preview-create.md";
+	const deletePath = "app/plan-preview-delete.md";
+	const refusedPath = "app/plan-preview-missing.md";
+	const notes = "  - Preview café 🧪\n";
+	const baseline = "Baseline 🧪\r\n";
+	const page = await browser.newPage({ viewport: { width: 1100, height: 800 }, hasTouch: true });
+	const errors: string[] = [];
+	page.on("pageerror", (error) => errors.push(error.message));
+	page.setDefaultTimeout(10_000);
+	const write = (path: string, value: string) => {
+		mkdirSync(dirname(join(workspace, path)), { recursive: true });
+		writeFileSync(join(workspace, path), value);
+	};
+	const planText = `# Preview\n\n## Files\n\n- CREATE \`${createPath}\`\n${notes}- UPDATE \`${updatePath}\`\n${notes}- DELETE \`${deletePath}\`\n  - Delete preview\n- DELETE \`${refusedPath}\`\n  - Missing baseline\n`;
+	const picker = page.getByRole("button", { name: "Change comparison", exact: true });
+	const viewer = page.getByRole("region", { name: "Selection details", exact: true });
+	const chosen = async (planPath: string, path?: string) => {
+		await page.waitForURL(
+			(url) => url.searchParams.get("planPath") === planPath && url.searchParams.get("path") === (path ?? null),
+		);
+		await viewer
+			.getByText(/Synthetic preview/)
+			.first()
+			.waitFor();
+	};
+	const openDefault = async () => {
+		await picker.click();
+		await page.getByRole("menuitem", { name: "ChunkPlan", exact: true }).click();
+	};
+	const alignedHeaders = async () => {
+		const [navigatorHeader, viewerHeader] = await Promise.all([
+			picker.locator("..").boundingBox(),
+			viewer.locator(":scope > header").boundingBox(),
+		]);
+		assert.ok(navigatorHeader && viewerHeader);
+		assert.equal(navigatorHeader.y, viewerHeader.y, "Comparison and selection headers share their top edge");
+		assert.equal(
+			navigatorHeader.y + navigatorHeader.height,
+			viewerHeader.y + viewerHeader.height,
+			"Comparison and selection headers align above the filter rows",
+		);
+	};
+	try {
+		write(planA, planText);
+		write(older, planText);
+		for (let index = 0; index < 20; index++) write(`${issue}/00-Archive-${index}/ChunkPlan.md`, planText);
+		write(updatePath, baseline);
+		write(deletePath, "Delete baseline\n");
+		mkdirSync(dirname(statePath), { recursive: true });
+		writeFileSync(statePath, JSON.stringify({ current_issue: { directory: issue } }));
+		await page.request.post(`${address}/api/configuration/reload`, { data: {} });
+		const before = sourceState(workspace);
+		const catalog = await page.request.get(`${address}/api/issues/current/chunk-plans`);
+		assert.equal(catalog.status(), 200);
+		assert.equal((await catalog.json()).defaultPlanPath, planA);
+		const catalogHead = await page.request.head(`${address}/api/issues/current/chunk-plans`);
+		assert.equal(catalogHead.status(), 200);
+		assert.equal(catalogHead.headers()["cache-control"], "no-store");
+		assert.equal(await catalogHead.text(), "");
+		for (const path of ["/api/current-issue", "/api/current-issue/chunk-plans"]) {
+			assert.equal((await page.request.get(`${address}${path}`)).status(), 404);
+			assert.equal((await page.request.head(`${address}${path}`)).status(), 404);
+		}
+		assert.equal((await page.request.get(`${address}/api/issues/current`)).status(), 200);
+		await page.goto(address);
+		await settled(page);
+		assert.equal(new URL(page.url()).searchParams.has("comparison"), false);
+		await picker.hover();
+		const menu = page.getByRole("menu").first();
+		await menu.waitFor();
+		assert.equal(await menu.evaluate((element) => !element.closest("main")), true, "Comparison menu uses a portal");
+		await page.getByRole("menuitem", { name: "ChunkPlan", exact: true }).click();
+		await chosen(planA);
+		await alignedHeaders();
+		assert.equal(await page.getByRole("button", { name: "Refresh workspace", exact: true }).count(), 1);
+		assert.equal(await page.getByRole("button", { name: "Refresh summary", exact: true }).count(), 0);
+		const analysisResponse = await page.request.get(
+			`${address}/api/changes/analysis?${new URLSearchParams({ comparison: "chunk-plan", planPath: planA })}`,
+		);
+		assert.equal(analysisResponse.status(), 200);
+		const analysis = (await analysisResponse.json()) as WorkspaceAnalysis;
+		assert.ok(analysis.nodes[createPath] && analysis.nodes[updatePath] && analysis.nodes[deletePath]);
+		assert.equal(analysis.nodes[refusedPath], undefined);
+		assert.equal(analysis.nodes[createPath]?.characterDelta, [...notes].length);
+		assert.equal(analysis.nodes[updatePath]?.characterDelta, [...notes].length);
+		assert.ok(
+			analysis.nodes[createPath]?.signals.some(
+				(signal) => signal.message === `Represented bytes: ${Buffer.byteLength(notes)}`,
+			),
+		);
+		assert.ok(
+			analysis.nodes[updatePath]?.signals.some(
+				(signal) => signal.message === `Represented bytes: ${Buffer.byteLength(notes + baseline)}`,
+			),
+		);
+		await select(page, updatePath).click();
+		await chosen(planA, updatePath);
+		await viewer.locator("diffs-container [data-line]").filter({ hasText: "Preview café" }).first().waitFor();
+		await select(page, refusedPath).click();
+		await chosen(planA, refusedPath);
+		await alignedHeaders();
+		await viewer
+			.getByRole("status")
+			.filter({ hasText: /DELETE/ })
+			.waitFor();
+		assert.equal(await select(page, updatePath).isVisible(), true, "Refusal preserves valid siblings");
+		await select(page, deletePath).click();
+		await chosen(planA, deletePath);
+		await viewer.locator("diffs-container [data-line]").filter({ hasText: "Delete baseline" }).first().waitFor();
+		assert.deepEqual(
+			sourceState(workspace),
+			before,
+			"Catalog, hooks and synthetic review preserve files and Git contents",
+		);
+
+		write(planB, planText);
+		const withNext = sourceState(workspace);
+		await refreshAnalysis(page);
+		await chosen(planA, deletePath);
+		await openDefault();
+		await chosen(planB);
+		await page.goBack();
+		await chosen(planA, deletePath);
+		await page.goForward();
+		await chosen(planB);
+		await page.reload();
+		await chosen(planB);
+		await page.goto(
+			`${address}/?${new URLSearchParams({ comparison: "chunk-plan", planPath: planA, path: updatePath })}`,
+		);
+		await chosen(planA, updatePath);
+		await viewer.locator("diffs-container [data-line]").filter({ hasText: "Preview café" }).first().waitFor();
+		await page.setViewportSize({ width: 360, height: 740 });
+		await alignedHeaders();
+		await picker.focus();
+		await picker.press("Enter");
+		const chunk = page.getByRole("menuitem", { name: "ChunkPlan", exact: true });
+		await chunk.focus();
+		await chunk.press("ArrowRight");
+		const olderEntry = page.getByRole("menuitem", { name: `Chunk 02: Older · ${older}`, exact: true });
+		await olderEntry.waitFor();
+		const containingMenus = page.getByRole("menu").filter({ has: olderEntry });
+		// A non-portalled submenu inherits its parent dropdown's opacity.
+		await Promise.all(
+			(await containingMenus.elementHandles()).map((dropdown) =>
+				page.waitForFunction(
+					(element) => element.ownerDocument.defaultView.getComputedStyle(element).opacity === "1",
+					dropdown,
+				),
+			),
+		);
+		const submenu = containingMenus.last();
+		const submenuBounds = await submenu.boundingBox();
+		assert.ok(
+			submenuBounds && submenuBounds.y >= 0 && submenuBounds.y + submenuBounds.height <= 741,
+			"Long plan catalogs stay inside the viewport",
+		);
+		assert.ok(
+			await submenu.evaluate((element) => element.scrollHeight > element.clientHeight),
+			"Long catalogs scroll inside the submenu",
+		);
+		const entryBounds = await olderEntry.boundingBox();
+		assert.ok(
+			entryBounds && entryBounds.x >= 0 && entryBounds.x + entryBounds.width <= 361,
+			"Plan submenu stays inside narrow viewport",
+		);
+		await page.screenshot({ path: join(screenshots, "chunk-plan-narrow-menu.png") });
+		await olderEntry.click();
+		await chosen(older);
+		await picker.click();
+		await page.getByRole("menuitem", { name: "Working Changes", exact: true }).click();
+		await page.waitForURL((url) => !url.searchParams.has("comparison") && !url.searchParams.has("path"));
+		await picker.tap();
+		await page.getByRole("menuitem", { name: "ChunkPlan", exact: true }).tap();
+		await olderEntry.waitFor();
+		assert.equal(
+			new URL(page.url()).searchParams.has("comparison"),
+			false,
+			"Touch reveals plans before committing a comparison",
+		);
+		await olderEntry.tap();
+		await chosen(older);
+		await page.setViewportSize({ width: 1100, height: 800 });
+		renameSync(join(workspace, older), join(workspace, `${older}.held`));
+		try {
+			await page.reload();
+			await page.getByRole("alert").filter({ hasText: "Could not load change summary" }).waitFor();
+			assert.equal(
+				new URL(page.url()).searchParams.get("planPath"),
+				older,
+				"Analysis failure retains the requested source",
+			);
+			assert.match(await picker.innerText(), /ChunkPlan/);
+		} finally {
+			renameSync(join(workspace, `${older}.held`), join(workspace, older));
+		}
+		await page.getByRole("button", { name: "Retry changes", exact: true }).click();
+		await chosen(older);
+		await page.getByRole("button", { name: "Expand all", exact: true }).click();
+		await select(page, createPath).click();
+		await chosen(older, createPath);
+		await viewer.locator("diffs-container [data-line]").filter({ hasText: "Preview café" }).first().waitFor();
+		assert.deepEqual(sourceState(workspace), withNext, "Refresh/history/menu reads preserve source and Git contents");
+		assert.deepEqual(errors, []);
+		console.log(
+			"Installed Chromium ChunkPlans: numeric default, catalog refresh without reselection, exact encoded paths, synthetic CREATE/UPDATE/DELETE, selectable refusal, represented hook byte sizes, portal/keyboard/narrow submenu, history/reload and read-only source/Git snapshots passed",
+		);
+	} finally {
+		await page.close();
+		for (const path of [updatePath, deletePath]) rmSync(join(workspace, path), { force: true });
+		rmSync(join(workspace, issue), { recursive: true, force: true });
+		if (originalState) writeFileSync(statePath, originalState);
+		else rmSync(statePath, { force: true });
+		await fetch(`${address}/api/configuration/reload`, {
+			method: "POST",
+			headers: { "Content-Type": "application/json" },
+			body: "{}",
+		});
+	}
 }
 
 async function expectPathHelp(page: Page, target: Locator) {
@@ -245,7 +478,7 @@ async function verifyInstalledCurrentIssue(browser: Browser, address: string, wo
 		await label.waitFor();
 		assert.equal(await label.getAttribute("title"), directory);
 		assert.equal(await issue.getByRole("link").count(), 0);
-		const response = await page.request.get(`${address}/api/current-issue`);
+		const response = await page.request.get(`${address}/api/issues/current`);
 		assert.deepEqual(await response.json(), {
 			status: "selected",
 			issue: { id: "777", forgeDirectory: directory },
@@ -275,7 +508,7 @@ async function verifyInstalledCurrentIssue(browser: Browser, address: string, wo
 		await issue.getByText("No current issue", { exact: true }).waitFor();
 		writeFileSync(statePath, JSON.stringify({ current_issue: { directory: "plans/888-AnalysisFailed" } }));
 		await page.route(`${address}/api/changes/analysis`, (route) => route.fulfill({ status: 503, body: "failed" }));
-		await page.getByRole("button", { name: "Refresh", exact: true }).click();
+		await page.getByRole("button", { name: "Refresh workspace", exact: true }).click();
 		await issue.getByText("plans/888-AnalysisFailed", { exact: true }).waitFor();
 		await page.getByRole("button", { name: "Retry changes", exact: true }).waitFor();
 		assert.equal(await issue.getByText("(stale)", { exact: true }).count(), 0);
@@ -680,7 +913,7 @@ export async function verifyInstalledUi({ address, workspace, workspaceName, sou
 		write(unusual, "encoded browser path\n");
 		for (let i = 0; i < 100; i++) write(`app/bulk/file-${String(i).padStart(3, "0")}.ts`, `bulk ${i}\n`);
 		const edited = sourceState(workspace);
-		const refresh = page.getByRole("button", { name: "Refresh", exact: true });
+		const refresh = page.getByRole("button", { name: "Refresh workspace", exact: true });
 		const analysis = await refreshAnalysis(page);
 		for (const [path, expected] of [
 			["app/readme.md", 13],
@@ -1136,13 +1369,15 @@ export async function verifyInstalledUi({ address, workspace, workspaceName, sou
 		);
 		const beforeCopyFailure = await workingGeometry(page);
 		await select(page, unusual).click({ modifiers: ["Control"] });
-		await page.getByRole("status").filter({ hasText: "Could not copy path" }).waitFor();
+		await page.getByRole("alert").filter({ hasText: "Could not copy path" }).waitFor();
 		assert.deepEqual(
 			await workingGeometry(page),
 			beforeCopyFailure,
 			"Clipboard failure leaves all working panes fixed",
 		);
 		await waitSelected(page, unusual);
+		await page.getByRole("button", { name: "Dismiss", exact: true }).click();
+		await page.getByRole("alert").filter({ hasText: "Could not copy path" }).waitFor({ state: "hidden" });
 		await page
 			.locator("body")
 			.evaluate((element) =>
@@ -1545,7 +1780,11 @@ export async function verifyInstalledUi({ address, workspace, workspaceName, sou
 		});
 		try {
 			await refresh.click();
-			await page.getByRole("status").filter({ hasText: "Updating…" }).waitFor();
+			await page
+				.getByRole("complementary", { name: "Changes navigator", exact: true })
+				.getByRole("status")
+				.filter({ hasText: "Updating…" })
+				.waitFor();
 			assert.deepEqual(
 				await workingGeometry(page),
 				beforeRefreshFailure,
@@ -1557,7 +1796,7 @@ export async function verifyInstalledUi({ address, workspace, workspaceName, sou
 		await page.getByRole("alert").filter({ hasText: "Change summary is stale." }).waitFor();
 		await page.unroute(analysisUrl);
 		assert.deepEqual(await workingGeometry(page), beforeRefreshFailure, "Stale failure leaves all working panes fixed");
-		await page.screenshot({ path: join(screenshots, "floating-stale-feedback.png") });
+		await page.screenshot({ path: join(screenshots, "stale-change-summary.png") });
 		await summary(page, ". visible subtree", visible.files, visible.removed, visible.added);
 		await signalDetails(page).getByText("Tracked source warning", { exact: true }).waitFor();
 		assert.equal(new URL(page.url()).searchParams.get("path"), "app/tracked.txt");
@@ -1568,8 +1807,8 @@ export async function verifyInstalledUi({ address, workspace, workspaceName, sou
 		await retryChanges.focus();
 		assert.equal(await retryChanges.evaluate((element) => element === element.ownerDocument.activeElement), true);
 		await retryChanges.press("Enter");
-		await page.getByText(/selection.*unavailable|selected.*disappeared/i).waitFor();
-		await waitSelected(page);
+		await page.getByText(/This entry is unavailable in the requested comparison/i).waitFor();
+		assert.equal(new URL(page.url()).searchParams.get("path"), "app/tracked.txt");
 		assert.deepEqual(
 			await workingGeometry(page),
 			beforeRefreshFailure,
@@ -1635,7 +1874,8 @@ export async function verifyInstalledUi({ address, workspace, workspaceName, sou
 					path === "/api/changes/analysis" ||
 					path === "/api/changes/file" ||
 					path === "/api/server-hub/selection" ||
-					path === "/api/current-issue" ||
+					path === "/api/issues/current" ||
+					path === "/api/issues/current/chunk-plans" ||
 					path === "/api/configuration/reload",
 			),
 			apiRequests.join(", "),
@@ -1661,6 +1901,7 @@ export async function verifyInstalledUi({ address, workspace, workspaceName, sou
 		);
 
 		await verifyInstalledCurrentIssue(browser, address, workspace, screenshots);
+		await verifyInstalledChunkPlans(browser, { address, workspace, workspaceName, sourceState, run }, screenshots);
 		await verifyInstalledSwitcher(browser, address, screenshots);
 
 		console.log(

@@ -5,7 +5,7 @@ import { read, readPolicy } from "../../Internal/readPolicy";
 const issueRead = queryOptions({
 	...readPolicy,
 	queryKey: ["current-issue"],
-	queryFn: ({ signal }) => read<CurrentIssueContext>("/api/current-issue", signal),
+	queryFn: ({ signal }) => read<CurrentIssueContext>("/api/issues/current", signal),
 });
 
 export async function refreshCurrentIssue(client: QueryClient) {

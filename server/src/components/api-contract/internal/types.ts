@@ -169,3 +169,12 @@ export interface ServerHubSelection {
 	error: string | null;
 	stale: boolean;
 }
+
+export type ChunkPlanEntry = { planPath: string; chunkNumber: string; name: string };
+export type ChunkPlanCatalog = {
+	status: "available" | "none" | "unavailable" | "unlistable";
+	issue: { id: string | null; forgeDirectory: string } | null;
+	stale: boolean;
+	entries: ChunkPlanEntry[];
+	defaultPlanPath: string | null;
+};

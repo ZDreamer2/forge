@@ -16,6 +16,7 @@ import {
 	configurationReloadHandler,
 	configurationReloadResult,
 	fileHandler,
+	noChunkPlansHandler,
 	noCurrentIssueHandler,
 } from "../Lib/Testing/Testing";
 
@@ -96,6 +97,7 @@ function snapshot(servers: ServerHubSelection["servers"], extra: Partial<ServerH
 function reviewHandlers() {
 	return [
 		noCurrentIssueHandler(),
+		noChunkPlansHandler(),
 		configurationReloadHandler(),
 		http.get("http://localhost/api/workspace", () => Response.json(identity)),
 		http.get("http://localhost/api/changes/analysis", () => Response.json(analysis)),
@@ -146,10 +148,10 @@ it("preserves literal registration order and exact URL matches, refreshing only 
 	await screen.findByRole("button", { name: "Select b.ts", pressed: true });
 	await user.click(screen.getByRole("button", { name: "Code" }));
 	expect(screen.queryByRole("button", { name: "Select ." })).not.toBeInTheDocument();
-	await user.click(screen.getByRole("button", { name: "Refresh" }));
-	await waitFor(() => expect(screen.getByRole("button", { name: "Refresh" })).toBeEnabled());
+	await user.click(screen.getByRole("button", { name: "Refresh workspace" }));
+	await waitFor(() => expect(screen.getByRole("button", { name: "Refresh workspace" })).toBeEnabled());
 	network.use(http.get("http://localhost/api/changes/analysis", () => new Response("failed", { status: 503 })));
-	await user.click(screen.getByRole("button", { name: "Refresh" }));
+	await user.click(screen.getByRole("button", { name: "Refresh workspace" }));
 	await screen.findByRole("button", { name: "Retry changes" });
 	network.use(http.get("http://localhost/api/changes/analysis", () => Response.json(analysis)));
 	await user.click(screen.getByRole("button", { name: "Retry changes" }));
@@ -187,8 +189,8 @@ it("retires an initial pending hub inspection before reading the post-reload sel
 	);
 	render(<App queryClient={suite.createQueryClient()} env="test" />);
 	await waitFor(() => expect(initial.request).toBeDefined());
-	await waitFor(() => expect(screen.getByRole("button", { name: "Refresh" })).toBeEnabled());
-	await user.click(screen.getByRole("button", { name: "Refresh" }));
+	await waitFor(() => expect(screen.getByRole("button", { name: "Refresh workspace" })).toBeEnabled());
+	await user.click(screen.getByRole("button", { name: "Refresh workspace" }));
 	await switcher().findByRole("link", { name: /After reload/ });
 	expect(initial.state).toBe("cancelled");
 	expect(reads).toBe(2);
@@ -211,7 +213,7 @@ it("keeps actual unmatched identity when filters hide the root and resolves defe
 	);
 	expect(await header().findByText("Switcher not configured")).toBeInTheDocument();
 	expect(screen.getByRole("heading", { name: identity.workspace.name })).toBeVisible();
-	expect(screen.getByRole("button", { name: "Refresh" })).toBeEnabled();
+	expect(screen.getByRole("button", { name: "Refresh workspace" })).toBeEnabled();
 });
 
 it("keeps retained destinations and each recorded stale status actionable through a hub failure", async () => {

@@ -1,7 +1,9 @@
 import { fileURLToPath } from "node:url";
 import { Hono } from "hono";
+import { HTTPException } from "hono/http-exception";
 import {
 	apiError,
+	createChunkPlanRoutes,
 	createConfigurationRoutes,
 	createCurrentIssueRoutes,
 	createSelectedHubRoutes,
@@ -12,9 +14,9 @@ import { AnalysisHandlerError } from "../components/tree-analysis/index.ts";
 import { createUiAssetRoutes } from "../components/ui-assets/index.ts";
 import { AccessRejectedError, createRequestGuard } from "../lib/loopback-access/index.ts";
 
-type Deps = import("../components/http-api/index.ts").WorkspaceRouteDeps &
+type Deps = import("../components/http-api/index.ts").ChunkPlanRouteDeps &
+	import("../components/http-api/index.ts").WorkspaceRouteDeps &
 	import("../components/http-api/index.ts").ConfigurationRouteDeps &
-	import("../components/http-api/index.ts").CurrentIssueRouteDeps &
 	import("../components/http-api/index.ts").SelectedHubRouteDeps & {
 		port: number;
 		serverHub?: import("../components/http-api/index.ts").ServerHubRouteDeps;
@@ -35,6 +37,8 @@ export function createHttpApp({
 	analyze,
 	fileRequests,
 	reloadConfiguration,
+	listChunkPlans,
+	catalogRequests,
 	inspectCurrentIssue,
 	inspectSelectedHub,
 	serverHub,
@@ -47,6 +51,7 @@ export function createHttpApp({
 }: Deps) {
 	const app = new Hono();
 	app.onError((error, context) => {
+		if (error instanceof HTTPException) return error.getResponse();
 		if (error instanceof AccessRejectedError) return context.json(apiError("forbidden"), 403);
 		reportError?.(error);
 		return context.json(
@@ -58,6 +63,7 @@ export function createHttpApp({
 	app.route("/", createUiAssetRoutes({ directory: uiDirectory, prototypeDirectory }));
 	app.route("/api", createConfigurationRoutes({ reloadConfiguration }));
 	app.route("/api", createCurrentIssueRoutes({ inspectCurrentIssue }));
+	app.route("/api", createChunkPlanRoutes({ listChunkPlans, catalogRequests, inspectCurrentIssue }));
 	app.route("/api", createSelectedHubRoutes({ inspectSelectedHub }));
 	if (serverHub) app.route("/api", createServerHubRoutes(serverHub));
 	app.route(

@@ -1,6 +1,6 @@
 import type { WorkspaceAnalysis, WorkspaceIdentity } from "@forge/api-contract";
 import { ActionIcon, Tooltip } from "@mantine/core";
-import { useMemo, useState } from "react";
+import { type ReactNode, useMemo } from "react";
 import type { Filters, ReviewAnalysis } from "../../Internal/changeAnalysis";
 import type { PathRequest } from "../../Internal/pathRequest";
 import type { SignalAnalysis } from "../../Internal/signalAnalysis";
@@ -12,8 +12,13 @@ import { expansionVisibleSummary, projectTree } from "./Internal/treeProjection"
 import { useExpansion } from "./Internal/useExpansion";
 
 type Props = {
+	showFolderCounters: boolean;
+	onToggleFolderCounters: () => void;
+	comparisonControl?: ReactNode;
+	recovery?: ReactNode;
 	onRefresh: () => void;
 	updating: boolean;
+	refreshing?: boolean;
 	signals?: SignalAnalysis | undefined;
 	onInspect?: ((path: string) => void) | undefined;
 	revealRequest?: PathRequest | undefined;
@@ -26,8 +31,7 @@ type Props = {
 	onSelect: (path: string, copy: boolean) => void;
 };
 
-// Keep this instance mounted across addresses and refreshes: expansion belongs to
-// the navigation session, not to the selected subject's lifetime.
+// Comparison switches reset expansion; display preferences belong to the composing review.
 export function ChangesNavigator({
 	review,
 	analysis,
@@ -41,34 +45,42 @@ export function ChangesNavigator({
 	revealRequest,
 	onRefresh,
 	updating,
+	refreshing,
+	comparisonControl,
+	recovery,
+	showFolderCounters,
+	onToggleFolderCounters,
 }: Props) {
 	// memo-reason: hierarchy/style projection traverses the complete canonical tree;
 	// divider and clipboard updates in the composing review do not change its inputs.
 	const projection = useMemo(() => projectTree(review), [review]);
 	const expansion = useExpansion(projection, selectedPath, revealRequest);
-	const [showFolderCounters, setShowFolderCounters] = useState(() => {
-		try {
-			return localStorage.getItem("forge-folder-counters") === "true";
-		} catch {
-			return false;
-		}
-	});
-	function toggleFolderCounters() {
-		const visible = !showFolderCounters;
-		setShowFolderCounters(visible);
-		try {
-			localStorage.setItem("forge-folder-counters", String(visible));
-		} catch {
-			// The preference remains usable when browser storage is unavailable.
-		}
-	}
+
 	return (
 		<aside className={styles.sidebar} aria-label="Changes navigator">
+			<div className={styles.comparisonHeader}>
+				{comparisonControl}
+				<span className={styles.refreshStatus} aria-live="polite" role={refreshing ? "status" : undefined}>
+					{refreshing ? "Updating…" : ""}
+				</span>
+				<Tooltip label="Refresh workspace changes, current issue and local configuration.">
+					<ActionIcon
+						variant="subtle"
+						color="gray"
+						size="sm"
+						aria-label="Refresh workspace"
+						disabled={updating}
+						onClick={onRefresh}
+					>
+						↻
+					</ActionIcon>
+				</Tooltip>
+			</div>
 			<ChangeFilters
 				filters={filters}
 				onChange={onFiltersChange}
 				showFolderCounters={showFolderCounters}
-				onToggleFolderCounters={toggleFolderCounters}
+				onToggleFolderCounters={onToggleFolderCounters}
 			/>
 			<div className={styles.treeScroll} data-testid="changes-scroll">
 				<div className={styles.heading}>
@@ -84,21 +96,7 @@ export function ChangesNavigator({
 							</div>
 						)}
 						<h2>Changes</h2>
-						<Tooltip
-							label="Refresh workspace changes, current issue and local configuration."
-							events={{ hover: true, focus: true, touch: true }}
-						>
-							<ActionIcon
-								variant="subtle"
-								color="gray"
-								size="sm"
-								aria-label="Refresh"
-								disabled={updating}
-								onClick={onRefresh}
-							>
-								↻
-							</ActionIcon>
-						</Tooltip>
+
 						{analysis && (
 							<span className={styles.matching}>
 								{projection.visible.files} of {projection.all.files}
@@ -121,6 +119,7 @@ export function ChangesNavigator({
 						</div>
 					)}
 				</div>
+				{recovery}
 				{analysis ? (
 					<ChangesTree
 						projection={projection}

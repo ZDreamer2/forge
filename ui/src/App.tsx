@@ -71,7 +71,10 @@ function parseAddressSearch(search: string): Record<string, unknown> {
 function stringifyAddressSearch(search: Record<string, unknown>): string {
 	const params = new URLSearchParams();
 	for (const [key, value] of Object.entries(search)) {
-		if (value !== undefined) params.set(key, String(value));
+		if (Array.isArray(value)) {
+			if (value.length === 0) params.set(key, "");
+			else for (const item of value) params.append(key, String(item));
+		} else if (value !== undefined) params.set(key, String(value));
 	}
 	const text = params.toString();
 	return text ? `?${text}` : "";

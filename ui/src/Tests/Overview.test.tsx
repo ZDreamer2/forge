@@ -75,7 +75,7 @@ it("distinguishes unknown from empty changes, then refreshes literal identity an
 	network.use(http.get("http://localhost/api/changes/analysis", ({ request }) => pending.handle(request)));
 	start();
 	await screen.findByRole("heading", { name: identity.workspace.name });
-	expect(screen.getByRole("button", { name: "Refresh" })).toBeDisabled();
+	expect(screen.getByRole("button", { name: "Refresh workspace" })).toBeDisabled();
 	const repositories = within(screen.getByRole("navigation", { name: "Registered repositories" }));
 	expect(repositories.getByRole("button", { name: "Select <script>repository</script>" })).toBeInTheDocument();
 	expect(repositories.getByText("Available · changes unknown")).toBeInTheDocument();
@@ -89,10 +89,10 @@ it("distinguishes unknown from empty changes, then refreshes literal identity an
 	expect(screen.queryByRole("button", { name: "Select <script>repository</script>" })).not.toBeInTheDocument();
 	expect(screen.queryByRole("button", { name: "Select missing-checkout" })).not.toBeInTheDocument();
 	expect(screen.queryByRole("button", { name: "Select ." })).not.toBeInTheDocument();
-	await waitFor(() => expect(screen.getByRole("button", { name: "Refresh" })).toBeEnabled());
+	await waitFor(() => expect(screen.getByRole("button", { name: "Refresh workspace" })).toBeEnabled());
 
 	network.use(analysisHandler());
-	await user.click(screen.getByRole("button", { name: "Refresh" }));
+	await user.click(screen.getByRole("button", { name: "Refresh workspace" }));
 	await workspaceSummary(3);
 	const navigator = within(screen.getByRole("complementary", { name: "Changes navigator" }));
 	expect(navigator.getByRole("button", { name: "Select src/mode" })).toBeInTheDocument();
@@ -124,7 +124,7 @@ it("recovers malformed analysis and failed identity independently without invent
 		expect(screen.getByText(/Could not load change summary/)).toBeVisible();
 		expect(screen.queryByRole("button", { name: "Expand all" })).not.toBeInTheDocument();
 		expect(screen.queryByText("No changed entries.")).not.toBeInTheDocument();
-		expect(screen.getByRole("button", { name: "Refresh" })).toBeEnabled();
+		expect(screen.getByRole("button", { name: "Refresh workspace" })).toBeEnabled();
 		expect(screen.getByRole("heading", { name: "Changes" })).toBeInTheDocument();
 
 		// Analysis can recover while workspace identity is still unavailable.
@@ -162,7 +162,7 @@ it("retains observations through online and offline Refresh failures and accepts
 	start();
 	await workspaceSummary(0);
 	await screen.findByRole("heading", { name: identity.workspace.name });
-	await waitFor(() => expect(screen.getByRole("button", { name: "Refresh" })).toBeEnabled());
+	await waitFor(() => expect(screen.getByRole("button", { name: "Refresh workspace" })).toBeEnabled());
 
 	const fresh = network.deferResponse();
 	network.use(
@@ -171,9 +171,9 @@ it("retains observations through online and offline Refresh failures and accepts
 			return fresh.handle(request);
 		}),
 	);
-	await user.click(screen.getByRole("button", { name: "Refresh" }));
+	await user.click(screen.getByRole("button", { name: "Refresh workspace" }));
 	await waitFor(() => expect(fresh.request).toBeDefined());
-	expect(screen.getByRole("button", { name: "Refresh" })).toBeDisabled();
+	expect(screen.getByRole("button", { name: "Refresh workspace" })).toBeDisabled();
 	await workspaceSummary(0);
 	expect(screen.queryByRole("button", { name: "Select src/mode" })).not.toBeInTheDocument();
 	await act(async () => fresh.release(new Response("failed", { status: 500 })));
@@ -193,7 +193,7 @@ it("retains observations through online and offline Refresh failures and accepts
 	await workspaceSummary(3);
 	expect(screen.queryByRole("alert")).not.toBeInTheDocument();
 	expect(screen.getByRole("button", { name: "Select src/mode" })).toBeInTheDocument();
-	await waitFor(() => expect(screen.getByRole("button", { name: "Refresh" })).toBeEnabled());
+	await waitFor(() => expect(screen.getByRole("button", { name: "Refresh workspace" })).toBeEnabled());
 
 	try {
 		await act(async () => window.dispatchEvent(new Event("offline")));
@@ -204,16 +204,18 @@ it("retains observations through online and offline Refresh failures and accepts
 				return failed.handle(request);
 			}),
 		);
-		await user.click(screen.getByRole("button", { name: "Refresh" }));
+		await user.click(screen.getByRole("button", { name: "Refresh workspace" }));
 		await waitFor(() => expect(failed.request).toBeDefined());
-		expect(screen.getByRole("button", { name: "Refresh" })).toBeDisabled();
-		expect(screen.getByRole("status", { name: "" })).toHaveTextContent("Updating");
+		expect(screen.getByRole("button", { name: "Refresh workspace" })).toBeDisabled();
+		expect(
+			within(screen.getByRole("complementary", { name: "Changes navigator" })).getByRole("status"),
+		).toHaveTextContent("Updating");
 		await workspaceSummary(3);
 		await act(async () => failed.release(new Response("failed", { status: 500 })));
 		expect(await screen.findByRole("alert")).toHaveTextContent("Change summary is stale.");
 		await workspaceSummary(3);
 		expect(screen.getByRole("button", { name: "Select src/mode" })).toBeInTheDocument();
-		expect(screen.getByRole("button", { name: "Refresh" })).toBeEnabled();
+		expect(screen.getByRole("button", { name: "Refresh workspace" })).toBeEnabled();
 
 		const retry = network.deferResponse();
 		network.use(

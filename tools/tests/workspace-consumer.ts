@@ -245,7 +245,9 @@ export default {
       : segments.slice(0, -1);
     if (directories.some((segment) => /^(?:test|tests|__tests__)$/.test(segment)) || /\\.(?:test|spec)\\./.test(name)) ctx.classify('tests');
   },
-  annotateNode({node}) {
+  async annotateNode({node, source}) {
+    if (node.path.startsWith('app/plan-preview-') && node.current?.kind === 'file')
+      node.notice('Represented bytes: ' + await source.currentByteSize(node));
     if (node.base?.kind !== 'directory' && node.current?.kind !== 'directory') return;
     const name = node.path.slice(node.path.lastIndexOf('/') + 1);
     if (node.path === 'plans' || name === 'tests' || name === 'Tests') node.deemphasize('Fixture directory policy');

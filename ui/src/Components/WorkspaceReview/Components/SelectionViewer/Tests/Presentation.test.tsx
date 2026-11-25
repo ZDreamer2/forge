@@ -7,6 +7,7 @@ import { expect, it, vi } from "vitest";
 import { ForgeTheme } from "../../../../ForgeTheme/ForgeTheme";
 import { analyzeChanges, initialFilters } from "../../../Internal/changeAnalysis";
 import type { GuidanceEntry, WorkspaceAnalysis, WorkspaceGuidance } from "../../../Internal/guidance";
+import { analyzeSignals } from "../../../Internal/signalAnalysis";
 import { FolderContext } from "../Components/FolderContext/FolderContext";
 import { PathHeader } from "../Components/PathHeader/PathHeader";
 import { SelectionViewer } from "../SelectionViewer";
@@ -239,4 +240,32 @@ it("uses matrix totals without duplicate summaries or legend and keeps the filte
 	expect(screen.getByText("No changes match the current filters.")).toBeInTheDocument();
 	expect(screen.queryByRole("table", { name: "Matching changes by type and importance" })).not.toBeInTheDocument();
 	expect(screen.getByRole("table", { name: "Forge guidance" })).toBeInTheDocument();
+});
+
+it("opens signal inspection locally when the optional inspection callback is absent", async () => {
+	const facts: WorkspaceAnalysis = {
+		root: ".",
+		codebases: {},
+		handlers: {},
+		guidance: { workspace: [], codebases: {} },
+		nodes: {
+			".": node(".", {
+				signals: [{ severity: "warning", message: "Local inspection", handler: "fixture" }],
+				signalCounts: { warning: 1, notice: 0 },
+			}),
+		},
+	};
+	render(
+		<ForgeTheme env="test">
+			<SelectionViewer
+				selectedPath="."
+				review={analyzeChanges(facts, undefined, initialFilters())}
+				signals={analyzeSignals(facts)}
+				comparison={{ kind: "chunk-plan", planPath: "plans/42/09-Preview/ChunkPlan.md" }}
+			/>
+		</ForgeTheme>,
+	);
+	const user = userEvent.setup();
+	await user.click(screen.getByRole("button", { name: "Inspect warnings for ." }));
+	expect(await screen.findByRole("region", { name: "Signal details" })).toHaveTextContent("Local inspection");
 });

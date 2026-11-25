@@ -1,0 +1,22 @@
+.control {
+	max-width: 100%;
+	min-width: 0;
+}
+.menu {
+	max-width: min(430px, calc(100vw - 16px));
+	overflow-wrap: anywhere;
+}
+.path {
+	display: block;
+	font-size: 10px;
+	max-width: 340px;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	color: #667181;
+}
+
+.plans {
+	max-height: calc(100dvh - 16px);
+	overflow-y: auto;
+}

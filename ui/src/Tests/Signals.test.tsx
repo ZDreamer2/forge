@@ -258,9 +258,9 @@ it("retains interactive messages during refresh and failure, replaces them only 
 	await user.click(navigator().getByRole("button", { name: "Inspect warnings for src" }));
 	const pending = network.deferResponse();
 	network.use(http.get("http://localhost/api/changes/analysis", ({ request }) => pending.handle(request)));
-	await user.click(screen.getByRole("button", { name: "Refresh" }));
+	await user.click(screen.getByRole("button", { name: "Refresh workspace" }));
 	await waitFor(() => expect(pending.request).toBeDefined());
-	expect(screen.getByRole("status", { name: "" })).toHaveTextContent("Updating");
+	expect(navigator().getByRole("status")).toHaveTextContent("Updating");
 	expect(messages().getAllByText("Repeated concern")).toHaveLength(2);
 	await user.click(viewer().getByRole("button", { name: "Hide signal details" }));
 	await user.click(navigator().getByRole("button", { name: "Inspect notices for src" }));
@@ -281,7 +281,7 @@ it("retains interactive messages during refresh and failure, replaces them only 
 	expect(screen.queryByRole("alert")).not.toBeInTheDocument();
 });
 
-it("removes vanished messages, resets a surviving subject and clears a disappeared source after success", async () => {
+it("removes vanished messages, resets a surviving subject and retains a disappeared source address after success", async () => {
 	const network = serve();
 	const user = await observe("nested");
 	await viewer().findByRole("button", { name: "Show signal details" });
@@ -295,20 +295,68 @@ it("removes vanished messages, resets a surviving subject and clears a disappear
 		guidance: { workspace: [], codebases: {} },
 	};
 	network.use(http.get("http://localhost/api/changes/analysis", () => Response.json(empty)));
-	await user.click(screen.getByRole("button", { name: "Refresh" }));
+	await user.click(screen.getByRole("button", { name: "Refresh workspace" }));
 	await screen.findByText(/^\d+ of 0$/);
 	expect(within(screen.getByRole("navigation", { name: "Changed files" })).getByText("No changes")).toBeInTheDocument();
 	expect(selectedPath()).toBe("nested");
 	expect(screen.queryByRole("region", { name: "Signal details" })).not.toBeInTheDocument();
 	expect(viewer().queryByRole("button", { name: "Show signal details" })).not.toBeInTheDocument();
 	network.use(http.get("http://localhost/api/changes/analysis", () => Response.json(fixture())));
-	await user.click(screen.getByRole("button", { name: "Refresh" }));
+	await user.click(screen.getByRole("button", { name: "Refresh workspace" }));
 	await viewer().findByRole("button", { name: "Show signal details" });
 	expect(screen.queryByRole("region", { name: "Signal details" })).not.toBeInTheDocument();
 	await user.click(navigator().getByRole("button", { name: "Inspect warnings for src/renamed.ts" }));
 	network.use(http.get("http://localhost/api/changes/analysis", () => Response.json(empty)));
-	await user.click(screen.getByRole("button", { name: "Refresh" }));
-	expect(await screen.findByText(/Selection is unavailable: src\/renamed.ts/)).toBeInTheDocument();
-	expect(selectedPath()).toBeNull();
+	await user.click(screen.getByRole("button", { name: "Refresh workspace" }));
+	expect(await viewer().findByText(/This entry is unavailable in the requested comparison/)).toBeInTheDocument();
+	expect(viewer().getByText("src/renamed.ts")).toBeInTheDocument();
+	expect(selectedPath()).toBe("src/renamed.ts");
 	expect(screen.queryByRole("region", { name: "Signal details" })).not.toBeInTheDocument();
+});
+
+it("does not replay another comparison's inspection after an invalid address unmounts the viewer before cached history restoration", async () => {
+	const network = serve();
+	const planPath = "plans/42-Issue/09-Preview/ChunkPlan.md";
+	network.use(
+		http.get("http://localhost/api/issues/current/chunk-plans", () =>
+			Response.json({
+				status: "available",
+				issue: { id: "42", forgeDirectory: "plans/42-Issue" },
+				stale: false,
+				entries: [{ planPath, chunkNumber: "09", name: "Preview" }],
+				defaultPlanPath: planPath,
+			}),
+		),
+	);
+	window.history.replaceState(
+		{},
+		"",
+		`/?${new URLSearchParams({ comparison: "chunk-plan", planPath, path: "src/renamed.ts" })}`,
+	);
+	render(<App queryClient={suite.createQueryClient()} env="test" />);
+	const user = userEvent.setup();
+	await screen.findByRole("region", { name: "Selection details" });
+	await viewer().findByRole("button", { name: "Show signal details" });
+	await user.click(screen.getByRole("button", { name: "Change comparison" }));
+	await user.click(await screen.findByRole("menuitem", { name: "Working Changes" }));
+	await navigator().findByRole("button", { name: "Select src/renamed.ts" });
+	await user.click(navigator().getByRole("button", { name: "Select src/renamed.ts" }));
+	await user.click(navigator().getByRole("button", { name: "Inspect warnings for src/renamed.ts" }));
+	expect(messages().getAllByText("Repeated concern")).toHaveLength(2);
+	await act(async () => {
+		window.history.pushState(
+			{},
+			"",
+			`/?${new URLSearchParams({ comparison: "working-changes", path: "src/renamed.ts", unsupported: "1" })}`,
+		);
+		window.dispatchEvent(new PopStateEvent("popstate"));
+	});
+	expect(await screen.findByText(/Invalid comparison or selection address/)).toBeInTheDocument();
+	expect(screen.queryByRole("region", { name: "Selection details" })).not.toBeInTheDocument();
+	await act(async () => window.history.go(-3));
+	await waitFor(() => expect(new URL(window.location.href).searchParams.get("planPath")).toBe(planPath));
+	await screen.findByRole("region", { name: "Selection details" });
+	expect(await viewer().findByRole("button", { name: "Show signal details" })).toBeInTheDocument();
+	expect(screen.queryByRole("region", { name: "Signal details" })).not.toBeInTheDocument();
+	expect(selectedPath()).toBe("src/renamed.ts");
 });

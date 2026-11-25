@@ -42,7 +42,7 @@ it("shows the server directory as literal nonlinked text and refreshes configura
 	let directory = "plans/42-Example";
 	const requests: string[] = [];
 	network.use(
-		http.get("http://localhost/api/current-issue", () => {
+		http.get("http://localhost/api/issues/current", () => {
 			requests.push("issue");
 			return Response.json({ status: "selected", issue: { id: "42", forgeDirectory: directory }, stale: false });
 		}),
@@ -58,9 +58,9 @@ it("shows the server directory as literal nonlinked text and refreshes configura
 	await waitFor(() => expect(currentIssue()).toHaveTextContent(directory));
 	expect(within(currentIssue()).queryByRole("link")).not.toBeInTheDocument();
 	expect(currentIssue()).not.toHaveTextContent("42 ·");
-	await waitFor(() => expect(screen.getByRole("button", { name: "Refresh" })).toBeEnabled());
+	await waitFor(() => expect(screen.getByRole("button", { name: "Refresh workspace" })).toBeEnabled());
 	network.use(http.get("http://localhost/api/changes/analysis", () => new Response(null, { status: 500 })));
-	await user.click(screen.getByRole("button", { name: "Refresh" }));
+	await user.click(screen.getByRole("button", { name: "Refresh workspace" }));
 	await waitFor(() => expect(currentIssue()).toHaveTextContent(directory));
 	expect(requests).toEqual(["issue", "reload", "issue"]);
 	expect(currentIssue().querySelector("img")).toBeNull();
@@ -75,12 +75,12 @@ it("retains usable context with a stale marker after reload/read failures and re
 		issue: { id: null, forgeDirectory: "plans/custom" },
 		stale: false,
 	};
-	network.use(http.get("http://localhost/api/current-issue", () => Response.json(context)));
+	network.use(http.get("http://localhost/api/issues/current", () => Response.json(context)));
 	start();
 	await waitFor(() => expect(currentIssue()).toHaveTextContent("plans/custom"));
-	await waitFor(() => expect(screen.getByRole("button", { name: "Refresh" })).toBeEnabled());
+	await waitFor(() => expect(screen.getByRole("button", { name: "Refresh workspace" })).toBeEnabled());
 	network.use(http.post("http://localhost/api/configuration/reload", () => new Response(null, { status: 500 })));
-	await user.click(screen.getByRole("button", { name: "Refresh" }));
+	await user.click(screen.getByRole("button", { name: "Refresh workspace" }));
 	await waitFor(() => expect(currentIssue()).toHaveTextContent("plans/custom(stale)"));
 	expect(screen.queryByRole("button", { name: "Retry changes" })).not.toBeInTheDocument();
 	network.use(
@@ -98,39 +98,39 @@ it("retains usable context with a stale marker after reload/read failures and re
 		),
 	);
 	context = { ...context, stale: true };
-	await user.click(screen.getByRole("button", { name: "Refresh" }));
-	await waitFor(() => expect(screen.getByRole("button", { name: "Refresh" })).toBeEnabled());
+	await user.click(screen.getByRole("button", { name: "Refresh workspace" }));
+	await waitFor(() => expect(screen.getByRole("button", { name: "Refresh workspace" })).toBeEnabled());
 	expect(currentIssue()).toHaveTextContent("(stale)");
 	context = { ...context, stale: false };
-	await user.click(screen.getByRole("button", { name: "Refresh" }));
+	await user.click(screen.getByRole("button", { name: "Refresh workspace" }));
 	await waitFor(() => expect(currentIssue()).not.toHaveTextContent("(stale)"));
-	network.use(http.get("http://localhost/api/current-issue", () => new Response(null, { status: 503 })));
-	await user.click(screen.getByRole("button", { name: "Refresh" }));
-	await waitFor(() => expect(screen.getByRole("button", { name: "Refresh" })).toBeEnabled());
+	network.use(http.get("http://localhost/api/issues/current", () => new Response(null, { status: 503 })));
+	await user.click(screen.getByRole("button", { name: "Refresh workspace" }));
+	await waitFor(() => expect(screen.getByRole("button", { name: "Refresh workspace" })).toBeEnabled());
 	expect(currentIssue()).toHaveTextContent("plans/custom(stale)");
-	network.use(http.get("http://localhost/api/current-issue", () => Response.json(context)));
+	network.use(http.get("http://localhost/api/issues/current", () => Response.json(context)));
 	context = { status: "none", issue: null, stale: false };
-	await user.click(screen.getByRole("button", { name: "Refresh" }));
+	await user.click(screen.getByRole("button", { name: "Refresh workspace" }));
 	await waitFor(() => expect(currentIssue()).toHaveTextContent("No current issue"));
 	expect(currentIssue()).not.toHaveTextContent("stale");
-	expect(screen.getByRole("button", { name: "Refresh" })).toBeEnabled();
+	expect(screen.getByRole("button", { name: "Refresh workspace" })).toBeEnabled();
 });
 
 it("distinguishes unavailable context from no selection and isolates it from review", async () => {
 	const user = userEvent.setup();
 	const network = suite.createHttpScenario(...handlers());
 	network.use(
-		http.get("http://localhost/api/current-issue", () =>
+		http.get("http://localhost/api/issues/current", () =>
 			Response.json({ status: "unavailable", issue: null, stale: true }),
 		),
 	);
 	start();
 	await waitFor(() => expect(currentIssue()).toHaveTextContent("Current issue unavailable"));
-	await waitFor(() => expect(screen.getByRole("button", { name: "Refresh" })).toBeEnabled());
+	await waitFor(() => expect(screen.getByRole("button", { name: "Refresh workspace" })).toBeEnabled());
 	expect(screen.queryByRole("button", { name: "Retry changes" })).not.toBeInTheDocument();
 	network.use(
-		http.get("http://localhost/api/current-issue", () => Response.json({ status: "none", issue: null, stale: false })),
+		http.get("http://localhost/api/issues/current", () => Response.json({ status: "none", issue: null, stale: false })),
 	);
-	await user.click(screen.getByRole("button", { name: "Refresh" }));
+	await user.click(screen.getByRole("button", { name: "Refresh workspace" }));
 	await waitFor(() => expect(currentIssue()).toHaveTextContent("No current issue"));
 });

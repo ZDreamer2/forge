@@ -6,7 +6,7 @@ import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { type TestContext, test } from "node:test";
-import type { WorkspaceAnalysis, WorkspaceChanges } from "../../components/api-contract/index.ts";
+import type { ChunkPlanCatalog, WorkspaceAnalysis, WorkspaceChanges } from "../../components/api-contract/index.ts";
 import { rootedCodebases } from "../../components/workspace-config/index.ts";
 import { start } from "../startup.ts";
 
@@ -57,7 +57,7 @@ test("current issue follows explicit reload, retains failed selections and recov
 	const server = await start(input.options);
 	t.after(server.close);
 	const inspect = async () => {
-		const response = await fetch(`${server.address}/api/current-issue`);
+		const response = await fetch(`${server.address}/api/issues/current`);
 		assert.equal(response.status, 200);
 		return response.json();
 	};
@@ -89,6 +89,43 @@ test("current issue follows explicit reload, retains failed selections and recov
 	await rm(statePath);
 	await reloadAt(server.address);
 	assert.deepEqual(await inspect(), { status: "none", issue: null, stale: false });
+});
+
+test("ChunkPlan catalog follows accepted reload scope and leaves exact-path comparisons independent", async (t) => {
+	const input = await fixture(t);
+	const issueA = "plans/30476-A",
+		issueB = "plans/72-B";
+	const planA = `${issueA}/02-A/ChunkPlan.md`,
+		planB = `${issueB}/10-B/ChunkPlan.md`;
+	for (const path of [planA, planB])
+		await writeFixtureFile(join(input.root, path), "# Plan\n\n## Files\n\n- CREATE `new.txt`\n  - New content\n");
+	const statePath = join(input.root, "docs/forge/workspace/.local/state.json");
+	await writeFixtureFile(statePath, JSON.stringify({ current_issue: { directory: issueA } }));
+	const server = await start(input.options);
+	t.after(server.close);
+	const list = async () => {
+		const response = await fetch(`${server.address}/api/issues/current/chunk-plans`);
+		assert.equal(response.status, 200);
+		return response.json() as Promise<ChunkPlanCatalog>;
+	};
+	assert.equal((await list()).defaultPlanPath, planA);
+	await writeFile(statePath, JSON.stringify({ current_issue: { directory: issueB } }));
+	assert.equal((await list()).defaultPlanPath, planA);
+	await reloadAt(server.address);
+	const accepted = await list();
+	assert.equal(accepted.defaultPlanPath, planB);
+	assert.equal(accepted.issue?.id, "72");
+	await writeFile(statePath, "{broken");
+	await reloadAt(server.address);
+	assert.deepEqual(await list(), { ...accepted, stale: true });
+	const analysis = await fetch(
+		`${server.address}/api/changes/analysis?comparison=chunk-plan&planPath=${encodeURIComponent(planA)}`,
+	);
+	assert.equal(analysis.status, 200);
+	assert.equal(((await analysis.json()) as WorkspaceAnalysis).comparison?.planPath, planA);
+	await rm(statePath);
+	await reloadAt(server.address);
+	assert.equal((await list()).status, "none");
 });
 
 test("startup loads one configuration and publishes an ordered repository snapshot without per-request effects", async (t) => {

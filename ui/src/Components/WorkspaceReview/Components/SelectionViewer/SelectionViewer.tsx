@@ -1,4 +1,4 @@
-import type { AnalysisSide, ClassificationValue, WorkspaceAnalysis } from "@forge/api-contract";
+import type { AnalysisSide, ClassificationValue, ComparisonDiagnostic, WorkspaceAnalysis } from "@forge/api-contract";
 import { Tooltip } from "@mantine/core";
 import { useEffect, useRef, useState } from "react";
 import {
@@ -11,15 +11,18 @@ import {
 	type Summary,
 	typeLabels,
 } from "../../Internal/changeAnalysis";
+import { type ComparisonSelection, comparisonIdentity, workingChanges } from "../../Internal/comparisonSelection";
 import type { WorkspaceGuidance } from "../../Internal/guidance";
 import { consumePathRequest, type PathRequest, type PathRequestCursor } from "../../Internal/pathRequest";
 import { type SignalAnalysis, signalMessages } from "../../Internal/signalAnalysis";
 import { SignalSummary } from "../SignalSummary/SignalSummary";
-import { FileDiff, FileDiffMode, FileDiffScope } from "./Components/FileDiff/FileDiff";
+import { FileDiff, FileDiffMode } from "./Components/FileDiff/FileDiff";
 import { FolderContext } from "./Components/FolderContext/FolderContext";
 import { PathHeader } from "./Components/PathHeader/PathHeader";
 import { SignalDetails } from "./Components/SignalDetails/SignalDetails";
 import styles from "./SelectionViewer.module.css";
+
+export { FileDiffScope as SelectionViewerScope } from "./Components/FileDiff/FileDiff";
 
 export function SelectionViewer({
 	review,
@@ -33,7 +36,8 @@ export function SelectionViewer({
 	onSourceNavigate,
 	onFolderNavigate,
 	onReveal,
-	onRefreshSummary,
+	comparison = workingChanges,
+	diagnostics,
 }: {
 	review: ReviewAnalysis;
 	signals?: SignalAnalysis | undefined;
@@ -46,27 +50,31 @@ export function SelectionViewer({
 	codebases?: WorkspaceAnalysis["codebases"] | undefined;
 	guidance?: WorkspaceGuidance | undefined;
 	onCopyPath?: ((path: string) => void) | undefined;
-	onRefreshSummary: () => void;
+	onRefreshSummary?: () => void;
+	comparison?: ComparisonSelection;
+	diagnostics?: ComparisonDiagnostic[] | undefined;
 }) {
-	const selected = resolveSelection(review, selectedPath);
+	const diagnostic = diagnostics?.find((entry) => "path" in entry && entry.path === selectedPath);
+	const selected = diagnostic ? undefined : resolveSelection(review, selectedPath);
+	const selectionIdentity = `${comparisonIdentity(comparison)}:${selectedPath ?? ""}`;
 	const messages = signals && selected ? signalMessages(signals, selected.path) : [];
-	const [disclosure, setDisclosure] = useState({ path: selected?.path, open: false });
-	if (disclosure.path !== selected?.path || (disclosure.open && !messages.length)) {
-		setDisclosure({ path: selected?.path, open: false });
+	const [disclosure, setDisclosure] = useState({ path: selectionIdentity, open: false });
+	if (disclosure.path !== selectionIdentity || (disclosure.open && !messages.length)) {
+		setDisclosure({ path: selectionIdentity, open: false });
 	}
-	const open = disclosure.path === selected?.path && disclosure.open && messages.length > 0;
+	const open = disclosure.path === selectionIdentity && disclosure.open && messages.length > 0;
 	const inspection = useRef<PathRequestCursor>({ pending: false });
 	useEffect(() => {
 		if (consumePathRequest(inspection.current, inspectionRequest, selectedPath, !!selected)) {
-			setDisclosure({ path: selected?.path, open: messages.length > 0 });
+			setDisclosure({ path: selectionIdentity, open: messages.length > 0 });
 		}
-	}, [inspectionRequest, selectedPath, selected, messages.length]);
+	}, [inspectionRequest, selectedPath, selected, messages.length, selectionIdentity]);
 	function inspect(path: string) {
 		if (onInspect) onInspect(path);
-		else setDisclosure({ path, open: true });
+		else setDisclosure({ path: selectionIdentity, open: true });
 	}
 	const node = selected?.node;
-	const path = selected?.path;
+	const path = selected?.path ?? (diagnostic && "path" in diagnostic ? diagnostic.path : undefined);
 	const folder =
 		selected &&
 		(!node?.kind || node.children.length > 0 || node.base?.kind === "directory" || node.current?.kind === "directory");
@@ -74,164 +82,180 @@ export function SelectionViewer({
 		selected &&
 		((node?.kind && !selected.ownVisible) || (!node?.kind && selected.total.files > 0 && !selected.shown.files));
 	return (
-		<FileDiffScope>
-			<section aria-label="Selection details" className={styles.details}>
-				<header className={styles.header}>
-					{path ? (
-						<PathHeader key={path} path={path} onCopy={onCopyPath} />
-					) : (
-						<h2 className={styles.title}>Workspace changes</h2>
-					)}
-					{node?.kind && <FileDiffMode />}
-				</header>
-				{selected && messages.length > 0 && signals && (
-					<div className={styles.signalSummary}>
-						<SignalSummary signals={signals} path={selected.path} onInspect={inspect} />
-						<button
-							type="button"
-							aria-expanded={open}
-							onClick={() => setDisclosure({ path: selected.path, open: !open })}
-						>
-							{open ? "Hide signal details" : "Show signal details"}
-						</button>
-					</div>
+		<section aria-label="Selection details" className={styles.details}>
+			<header className={styles.header}>
+				{comparison.kind === "chunk-plan" && !node?.kind && <span title={comparison.planPath}>Synthetic preview</span>}
+				{path ? (
+					<PathHeader key={path} path={path} onCopy={onCopyPath} />
+				) : (
+					<h2 className={styles.title}>{comparison.kind === "chunk-plan" ? "ChunkPlan" : "Workspace changes"}</h2>
 				)}
-				{open && (
-					<SignalDetails messages={messages} review={review} onSourceNavigate={onSourceNavigate} onReveal={onReveal} />
-				)}
-				<div key={path ?? "orientation"} className={styles.content} data-testid="selection-scroll">
-					{!selected ? (
-						<div className={styles.orientation}>
-							<strong>{review.all.files ? "Select a change" : "A clear workspace"}</strong>
-							<p>
-								{review.all.files
-									? "Select a file or folder in the sidebar to read its changes."
-									: "There are no changed entries in this workspace."}
-							</p>
-						</div>
-					) : (
-						<>
-							{filtered && (
-								<p className={styles.filtered} role="status">
-									The selected change is outside the current filters. Its diff and metadata remain available.
-								</p>
-							)}
-							{selected.repository && !folder && (
-								<p className={styles.repository}>
-									Repository {selected.repository.status === "missing" ? "· Missing at startup" : "· Available"}
-								</p>
-							)}
-							{folder && (
-								<section className={styles.subtree} aria-label="Matching subtree summary">
-									<FolderContext selected={selected} guidance={guidance} onNavigate={onFolderNavigate} />
-									{selected.shown.files ? (
-										<>
-											{!selected.shown.added && !selected.shown.removed && (
-												<p>No line changes. Binary files and pure renames still count as changed files.</p>
-											)}
-											<FolderMatrix summary={selected.shown} totalFiles={selected.total.files} />
-										</>
-									) : (
-										<>
-											<h3>
-												<MatrixTitle files={0} totalFiles={selected.total.files} />
-											</h3>
-											{selected.total.files > 0 && <p>No changes match the current filters.</p>}
-										</>
-									)}
-								</section>
-							)}
-							{node?.kind && (
-								<section aria-label="Selected entry metadata" className={styles.metadata}>
-									<details>
-										<summary>Entry metadata</summary>
-										<h3>
-											{node.kind.charAt(0).toUpperCase()}
-											{node.kind.slice(1)} entry
-										</h3>
-										{node.from && (
-											<p className={styles.rename}>
-												Renamed from <code>{node.from}</code>
-											</p>
-										)}
-										<dl>
-											<div>
-												<dt>Type</dt>
-												<dd>
-													{typeLabels[node.classification.value]}
-													{node.classification.reason && <span>{node.classification.reason}</span>}
-													{node.classification.handler && <span>Handler: {node.classification.handler}</span>}
-												</dd>
-											</div>
-											<div>
-												<dt>Importance</dt>
-												<dd>
-													{importanceLabels[importanceOf(node)]}
-													{node.effectiveEmphasis.reason && <span>{node.effectiveEmphasis.reason}</span>}
-													{node.effectiveEmphasis.handler && <span>Handler: {node.effectiveEmphasis.handler}</span>}
-													{node.effectiveEmphasis.origin && <span>Origin: {node.effectiveEmphasis.origin}</span>}
-												</dd>
-											</div>
-											{node.emphasis && (
-												<div>
-													<dt>Direct emphasis</dt>
-													<dd>
-														{node.emphasis.value}
-														{node.emphasis.reason && <span>{node.emphasis.reason}</span>}
-														<span>Handler: {node.emphasis.handler}</span>
-													</dd>
-												</div>
-											)}
-											{node.repo !== undefined && (
-												<div>
-													<dt>Change repository</dt>
-													<dd>
-														<code>{node.repo}</code>
-													</dd>
-												</div>
-											)}
-											{(["base", "current"] as const).map((side) => (
-												<div key={side}>
-													<dt>{side === "base" ? "Base" : "Current"} side</dt>
-													<dd>
-														<SideDetails side={node[side]} codebases={codebases} />
-													</dd>
-												</div>
-											))}
-										</dl>
-										{node.statistics?.binary ? (
-											<p>Binary change. Line totals are unavailable.</p>
-										) : node.statistics ? (
-											<p>
-												Own change: {node.statistics.removed} removed lines, {node.statistics.added} added lines.
-												{!node.statistics.added && !node.statistics.removed ? " No line changes were reported." : ""}
-											</p>
-										) : (
-											<p>Line statistics are unavailable for this entry.</p>
-										)}
-										{node.renameContentChanged !== undefined && (
-											<p>
-												{node.renameContentChanged
-													? "Rename includes a content change."
-													: "Rename has no reported content change."}
-											</p>
-										)}
-									</details>
-								</section>
-							)}
-							{node?.kind && <FileDiff key={node.path} path={node.path} summary={node} onRefresh={onRefreshSummary} />}
-							{!node?.kind && !selected.total.files && (
-								<p className={styles.quiet}>
-									{selected.repository?.status === "missing"
-										? "This repository was unavailable when the server started."
-										: "No changed entries in this subtree."}
-								</p>
-							)}
-						</>
-					)}
+				{node?.kind && <FileDiffMode />}
+			</header>
+			{selected && messages.length > 0 && signals && (
+				<div className={styles.signalSummary}>
+					<SignalSummary signals={signals} path={selected.path} onInspect={inspect} />
+					<button
+						type="button"
+						aria-expanded={open}
+						onClick={() => setDisclosure({ path: selectionIdentity, open: !open })}
+					>
+						{open ? "Hide signal details" : "Show signal details"}
+					</button>
 				</div>
-			</section>
-		</FileDiffScope>
+			)}
+			{open && (
+				<SignalDetails messages={messages} review={review} onSourceNavigate={onSourceNavigate} onReveal={onReveal} />
+			)}
+			<div key={path ?? "orientation"} className={styles.content} data-testid="selection-scroll">
+				{!selected && selectedPath ? (
+					<div className={styles.orientation} role="status">
+						<strong>{selectedPath}</strong>
+						<p>
+							{diagnostic
+								? `${diagnostic.action}: ${diagnostic.message}`
+								: "This entry is unavailable in the requested comparison. It may have disappeared since the previous observation."}
+						</p>
+						<p>Use Refresh beside the comparison selector to retry.</p>
+					</div>
+				) : !selected ? (
+					<div className={styles.orientation}>
+						<strong>{review.all.files ? "Select a change" : "A clear workspace"}</strong>
+						<p>
+							{review.all.files
+								? "Select a file or folder in the sidebar to read its changes."
+								: "There are no changed entries in this workspace."}
+						</p>
+					</div>
+				) : (
+					<>
+						{filtered && (
+							<p className={styles.filtered} role="status">
+								The selected change is outside the current filters. Its diff and metadata remain available.
+							</p>
+						)}
+						{selected.repository && !folder && (
+							<p className={styles.repository}>
+								Repository {selected.repository.status === "missing" ? "· Missing at startup" : "· Available"}
+							</p>
+						)}
+						{folder && (
+							<section className={styles.subtree} aria-label="Matching subtree summary">
+								<FolderContext selected={selected} guidance={guidance} onNavigate={onFolderNavigate} />
+								{selected.shown.files ? (
+									<>
+										{!selected.shown.added && !selected.shown.removed && (
+											<p>No line changes. Binary files and pure renames still count as changed files.</p>
+										)}
+										<FolderMatrix summary={selected.shown} totalFiles={selected.total.files} />
+									</>
+								) : (
+									<>
+										<h3>
+											<MatrixTitle files={0} totalFiles={selected.total.files} />
+										</h3>
+										{selected.total.files > 0 && <p>No changes match the current filters.</p>}
+									</>
+								)}
+							</section>
+						)}
+						{node?.kind && (
+							<section aria-label="Selected entry metadata" className={styles.metadata}>
+								<details>
+									<summary>Entry metadata</summary>
+									<h3>
+										{node.kind.charAt(0).toUpperCase()}
+										{node.kind.slice(1)} entry
+									</h3>
+									{node.from && (
+										<p className={styles.rename}>
+											Renamed from <code>{node.from}</code>
+										</p>
+									)}
+									<dl>
+										<div>
+											<dt>Type</dt>
+											<dd>
+												{typeLabels[node.classification.value]}
+												{node.classification.reason && <span>{node.classification.reason}</span>}
+												{node.classification.handler && <span>Handler: {node.classification.handler}</span>}
+											</dd>
+										</div>
+										<div>
+											<dt>Importance</dt>
+											<dd>
+												{importanceLabels[importanceOf(node)]}
+												{node.effectiveEmphasis.reason && <span>{node.effectiveEmphasis.reason}</span>}
+												{node.effectiveEmphasis.handler && <span>Handler: {node.effectiveEmphasis.handler}</span>}
+												{node.effectiveEmphasis.origin && <span>Origin: {node.effectiveEmphasis.origin}</span>}
+											</dd>
+										</div>
+										{node.emphasis && (
+											<div>
+												<dt>Direct emphasis</dt>
+												<dd>
+													{node.emphasis.value}
+													{node.emphasis.reason && <span>{node.emphasis.reason}</span>}
+													<span>Handler: {node.emphasis.handler}</span>
+												</dd>
+											</div>
+										)}
+										{node.repo !== undefined && (
+											<div>
+												<dt>Change repository</dt>
+												<dd>
+													<code>{node.repo}</code>
+												</dd>
+											</div>
+										)}
+										{(["base", "current"] as const).map((side) => (
+											<div key={side}>
+												<dt>{side === "base" ? "Base" : "Current"} side</dt>
+												<dd>
+													<SideDetails side={node[side]} codebases={codebases} />
+												</dd>
+											</div>
+										))}
+									</dl>
+									{node.statistics?.binary ? (
+										<p>Binary change. Line totals are unavailable.</p>
+									) : node.statistics ? (
+										<p>
+											Own change: {node.statistics.removed} removed lines, {node.statistics.added} added lines.
+											{!node.statistics.added && !node.statistics.removed ? " No line changes were reported." : ""}
+										</p>
+									) : (
+										<p>Line statistics are unavailable for this entry.</p>
+									)}
+									{node.renameContentChanged !== undefined && (
+										<p>
+											{node.renameContentChanged
+												? "Rename includes a content change."
+												: "Rename has no reported content change."}
+										</p>
+									)}
+								</details>
+							</section>
+						)}
+						{node?.kind && (
+							<FileDiff
+								comparison={comparison}
+								key={`${comparisonIdentity(comparison)}:${node.path}`}
+								path={node.path}
+								summary={node}
+							/>
+						)}
+						{!node?.kind && !selected.total.files && (
+							<p className={styles.quiet}>
+								{selected.repository?.status === "missing"
+									? "This repository was unavailable when the server started."
+									: "No changed entries in this subtree."}
+							</p>
+						)}
+					</>
+				)}
+			</div>
+		</section>
 	);
 }
 

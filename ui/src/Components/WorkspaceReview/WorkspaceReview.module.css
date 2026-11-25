@@ -6,6 +6,7 @@
 }
 
 .review {
+	--review-header-height: 44px;
 	--tree-row-height: 25px;
 	--tree-font: "JetBrains Mono", Consolas, monospace;
 	--count-column-width: 46px;
@@ -44,32 +45,6 @@
 	text-overflow: ellipsis;
 }
 
-.feedback {
-	position: fixed;
-	bottom: 18px;
-	left: 50%;
-	transform: translateX(-50%);
-	z-index: 35;
-	width: max-content;
-	max-width: calc(100vw - 36px);
-	max-height: min(40dvh, 300px);
-	overflow: auto;
-	overflow-wrap: anywhere;
-	font-size: 12px;
-	background: #fffbef;
-	border: 1px solid #eadbb7;
-	border-radius: 7px;
-	box-shadow: 0 5px 22px #16302016;
-}
-.feedback p,
-.feedback > div {
-	margin: 0;
-	padding: 4px 12px;
-}
-.feedback:empty {
-	display: none;
-}
-
 .divider {
 	border: 0;
 	margin: 0;
@@ -86,12 +61,28 @@
 	outline: none;
 }
 .details {
+	position: relative;
 	grid-column: 3;
 	grid-row: 2;
 	display: flex;
 	min-width: 0;
 	min-height: 0;
 	overflow: hidden;
+}
+
+.copyError {
+	position: absolute;
+	inset: auto 8px 8px;
+	z-index: 2;
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 8px;
+	padding: 6px 8px;
+	background: var(--mantine-color-body);
+	border: 1px solid var(--mantine-color-red-5);
+	border-radius: 4px;
+	font-size: 0.8rem;
 }
 
 @media (max-width: 700px) {

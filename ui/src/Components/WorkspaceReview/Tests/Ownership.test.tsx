@@ -9,6 +9,7 @@ import { expect, it, vi } from "vitest";
 import {
 	configurationReloadHandler,
 	fileHandler,
+	noChunkPlansHandler,
 	noCurrentIssueHandler,
 	unconfiguredHubHandler,
 } from "../../../Lib/Testing/Testing";
@@ -95,6 +96,8 @@ it("deduplicates codebase boundaries beside names, removes repository badges and
 	const view = () => (
 		<ForgeTheme env="test">
 			<ChangesNavigator
+				showFolderCounters={false}
+				onToggleFolderCounters={() => {}}
 				onRefresh={() => {}}
 				updating={false}
 				review={analyzeChanges(facts, undefined, filters)}
@@ -198,6 +201,8 @@ it("prunes empty and filtered repositories while retaining canonical ancestors o
 		return (
 			<ForgeTheme env="test">
 				<ChangesNavigator
+					showFolderCounters={false}
+					onToggleFolderCounters={() => {}}
 					onRefresh={() => {}}
 					updating={false}
 					review={analyzeChanges(facts, repositories, filters)}
@@ -282,6 +287,8 @@ it("retains manual collapse through new descendants and filter hide/restore with
 			<QueryClientProvider client={client}>
 				<ForgeTheme env="test">
 					<ChangesNavigator
+						showFolderCounters={false}
+						onToggleFolderCounters={() => {}}
 						onRefresh={() => {}}
 						updating={false}
 						review={analyzeChanges(facts, repositories, filters)}
@@ -334,6 +341,8 @@ it("reveals a pending address on first resolution without revealing it again on 
 			<QueryClientProvider client={client}>
 				<ForgeTheme env="test">
 					<ChangesNavigator
+						showFolderCounters={false}
+						onToggleFolderCounters={() => {}}
 						onRefresh={() => {}}
 						updating={false}
 						review={analyzeChanges(facts, undefined, filters)}
@@ -369,6 +378,7 @@ it("coordinates both public data owners while retaining filters, disclosure, sel
 	suite.createHttpScenario(
 		unconfiguredHubHandler(),
 		noCurrentIssueHandler(),
+		noChunkPlansHandler(),
 		configurationReloadHandler(),
 		fileHandler(facts),
 		http.get("http://localhost/api/workspace", () => {
@@ -396,8 +406,8 @@ it("coordinates both public data owners while retaining filters, disclosure, sel
 	divider.focus();
 	await user.keyboard("{ArrowLeft}");
 	const width = divider.getAttribute("aria-valuenow");
-	await user.click(screen.getByRole("button", { name: "Refresh" }));
-	await waitFor(() => expect(screen.getByRole("button", { name: "Refresh" })).toBeEnabled());
+	await user.click(screen.getByRole("button", { name: "Refresh workspace" }));
+	await waitFor(() => expect(screen.getByRole("button", { name: "Refresh workspace" })).toBeEnabled());
 	expect(identityReads).toBe(2);
 	expect(analysisReads).toBe(2);
 	expect(screen.getByRole("button", { name: "Docs", pressed: false })).toBeInTheDocument();
@@ -421,6 +431,8 @@ it("consumes explicit same-path reveals once while preserving unrelated collapse
 			<QueryClientProvider client={client}>
 				<ForgeTheme env="test">
 					<ChangesNavigator
+						showFolderCounters={false}
+						onToggleFolderCounters={() => {}}
 						onRefresh={() => {}}
 						updating={false}
 						review={analyzeChanges(facts, undefined, filters)}
@@ -473,6 +485,8 @@ it("invalidates an unresolved reveal when a newer address supersedes its target"
 			<QueryClientProvider client={client}>
 				<ForgeTheme env="test">
 					<ChangesNavigator
+						showFolderCounters={false}
+						onToggleFolderCounters={() => {}}
 						onRefresh={() => {}}
 						updating={false}
 						review={analyzeChanges(facts, undefined, filters)}
@@ -641,6 +655,7 @@ it("restores the sidebar preference across remounts without losing it to tempora
 	const facts = analysis([node(".")]);
 	suite.createHttpScenario(
 		noCurrentIssueHandler(),
+		noChunkPlansHandler(),
 		unconfiguredHubHandler(),
 		http.get("http://localhost/api/workspace", () => Response.json(identity)),
 		http.get("http://localhost/api/changes/analysis", () => Response.json(facts)),
@@ -697,6 +712,7 @@ it("keeps resizing usable when storage access, reads or writes are blocked", asy
 	const facts = analysis([node(".")]);
 	suite.createHttpScenario(
 		noCurrentIssueHandler(),
+		noChunkPlansHandler(),
 		unconfiguredHubHandler(),
 		http.get("http://localhost/api/workspace", () => Response.json(identity)),
 		http.get("http://localhost/api/changes/analysis", () => Response.json(facts)),
@@ -769,6 +785,8 @@ it("shows source character facts beside canonical Markdown files while retaining
 		<QueryClientProvider client={client}>
 			<ForgeTheme env="test">
 				<ChangesNavigator
+					showFolderCounters={false}
+					onToggleFolderCounters={() => {}}
 					onRefresh={() => {}}
 					updating={false}
 					review={analyzeChanges(facts, identity, filters)}

@@ -12,16 +12,18 @@ authority boundary; [build guidance](forge/on-build.md) owns tooling and accepta
 
 `App.tsx` owns providers and router integration; `Routes/` validates addresses and
 passes selection/navigation through the review component's public interface. The
-URL is the only record of selected path.
+URL is the only record of comparison and selected path. Plain `/` selects Working Changes; exact-path ChunkPlan URLs restore synthetic previews. Invalid, duplicate or mixed comparison inputs stay invalid and issue no fallback working-change request. Explicit source switches clear the file path; history and direct links preserve it.
 
 `ui/src/Components/WorkspaceReview/` owns the review experience:
 
 | Owner | Responsibility |
 | --- | --- |
-| WorkspaceReview | Composes panes; owns filters, cross-pane selection/copy actions, layout with persisted sidebar preference and coordinated explicit Refresh |
+| WorkspaceReview | Composes panes; owns filters, cross-pane selection/copy actions, layout and display preferences with best-effort browser persistence and coordinated explicit Refresh |
 | Owned WorkspaceData | Workspace identity and repository-context reads, independent failure/retry and freshness |
 | Owned CurrentIssueData | Accepted current-issue reads, cancellation and fresh-observation refresh |
-| Owned LocalConfigurationData | Full local-configuration reload and reconciliation through issue/switcher public data capabilities; preserves per-concern outcomes independently of change-analysis success |
+| Owned ChunkPlansData | Current-issue catalog reads, captured issue identity, cancellation and reconciliation after every reload attempt |
+| ComparisonPicker | Active source identity, direct default activation and accessible nested catalog selection; scope never constrains a direct link |
+| Owned LocalConfigurationData | Full local-configuration reload and reconciliation through catalog/issue/switcher public data capabilities; preserves per-concern outcomes independently of change-analysis success |
 | CurrentIssue | Active server's selected directory, absent/unavailable context and visibly stale retained context |
 | Owned ChangeSetData | Comparison analysis and selected short/complete patch reads, cancellation, freshness and coordinated Refresh |
 | ServerSwitcher | Configured destination navigation, responsive overflow and header-local hub feedback; owned ServerHubData reads the selected-hub inspection |
@@ -37,13 +39,13 @@ and query definitions. The review coordinates WorkspaceData and ChangeSetData
 refresh operations rather than maintaining another cache or refresh controller.
 ServerHubData belongs to ServerSwitcher and reads its same-origin hub
 snapshot through ordinary query caching. Explicit workspace Refresh reloads local
-configuration, then refreshes current-issue context and the selected-hub inspection.
+configuration, then starts current-issue context, selected-hub inspection and catalog reads independently.
 Review navigation, focus and reconnect do not refresh these snapshots. The reload
 and its follow-up reads run independently of change analysis; neither failure can
 prevent the other's attempt. Retained issue context is visibly stale after a failed
 reload or inspection. Initial absence and unavailability remain distinct.
 LocalConfigurationData owns the reload mutation and its required reconciliation,
-including after its initiating consumer unmounts. Completion retains the typed
+including after its initiating consumer unmounts. When a reload response arrives, it immediately retires pre-reload catalog reads and reconciles the captured catalog without waiting for the issue or hub reads. It also reconciles the catalog after transport failure. Transport failure retains useful catalog data as stale until a successful configuration reload; listing retry alone cannot establish configuration freshness. Follow-up failure remains on the catalog read. Completion retains the typed
 per-concern response after dependent reads settle; partial concern rejection is not
 transport failure, and a follow-up read failure stays on that read rather than
 reclassifying the completed reload. WorkspaceReview composes this operation with
@@ -109,7 +111,7 @@ requirements for Context, the matrix and path controls.
 
 ## Selected-file observations
 
-ChangeSetData owns path/context query identity and the shared manual/offline read
+ChangeSetData owns complete comparison/path/context query identity and the shared manual/offline read
 policy. Selection acquires a fresh short observation; leaving cancels its reads
 and releases inactive patch data. Explicit expansion alone acquires complete
 context. Every new short request and coordinated Refresh retires complete context,
@@ -130,8 +132,7 @@ header control shares only that presentation scope. Query caches renderer-neutra
 API responses; mutable Pierre models stay inside FileDiff. File-response sides,
 modes, ownership and baseline describe the displayed patch; analysis continues to
 own the canonical tree, signals and totals. A disagreement labels the older summary
-and offers **Refresh summary**, which rereads analysis and the selected short patch
-without reloading local configuration or workspace identity.
+and points to the single workspace **Refresh** beside the comparison picker. That operation independently refreshes workspace identity and comparison analysis/patch while LocalConfigurationData owns configuration and catalog reconciliation.
 
 Complete context is another live observation. Before hydrating short Git hunks,
 the adapter verifies canonical side/baseline identity, changed-block coordinates,
@@ -148,3 +149,11 @@ Shiki JS resources and the fixed light theme. The released vanilla renderer expo
 the async highlight error callback needed for local containment; a small adapter
 connects it to React's file view. No editor, worker pool or external resource loader
 participates.
+
+## Comparison and recovery
+
+The picker consumes the server-ordered current-issue catalog without sorting or reconstructing scope. Highest numeric chunk number, then ascending exact path, determines the server default. Refresh and changed issue selection never rewrite the active comparison. The catalog carries its own captured issue and stale state; a new header issue cannot relabel old rows.
+
+Comparison identity scopes analysis and short/complete patch keys, cancellation, observation counters and refresh coalescing. An obsolete refresh cannot refetch another comparison's same-path patch. Source switches reset comparison-specific expansion, signal inspection and renderer sessions while retaining layout, filters and display preferences. Patch data is released after leaving.
+
+The navigator owns comparison loading, failure, stale recovery and diagnostics beside the ordinary tree. Diagnostics add no tree nodes, statistics or signals. Path diagnostics are selectable; entry-number diagnostics stay visible without invented paths. The viewer resolves diagnostic and missing paths before no-selection orientation, retaining the URL and valid siblings. ChunkPlan overview and patches identify Synthetic preview. File failures and context recovery stay file-local. Header issue/switcher concerns stay header-local. Refresh reports progress beside its control without shifting either pane. Clipboard failure gets a dismissible notice in the selection pane; there are no timed notifications.

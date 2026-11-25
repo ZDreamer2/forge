@@ -137,3 +137,22 @@
 	font: inherit;
 	cursor: help;
 }
+
+.comparisonHeader {
+	box-sizing: border-box;
+	height: var(--review-header-height, 44px);
+	min-height: var(--review-header-height, 44px);
+	flex: 0 0 var(--review-header-height, 44px);
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 4px;
+	padding: 4px 10px;
+	border-bottom: 1px solid #e1e4e9;
+}
+
+.refreshStatus {
+	margin-inline-start: auto;
+	font-size: 0.75rem;
+	white-space: nowrap;
+}

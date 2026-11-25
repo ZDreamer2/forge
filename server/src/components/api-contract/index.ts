@@ -8,6 +8,8 @@ export type {
 	AnalysisWireNode,
 	ApiErrorCode,
 	ApiFailure,
+	ChunkPlanCatalog,
+	ChunkPlanEntry,
 	ChunkPlanIdentity,
 	ClassificationValue,
 	ComparisonDiagnostic,

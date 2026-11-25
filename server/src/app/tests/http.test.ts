@@ -22,6 +22,8 @@ test("HTTP page and API operations have consistent routing failures", async (t) 
 	let collections = 0;
 	const app = createHttpApp({
 		prototypeDirectory,
+		listChunkPlans: async () => ({ status: "none", issue: null, stale: false, entries: [], defaultPlanPath: null }),
+		catalogRequests: { run: (work) => work(new AbortController().signal, (pending) => pending) },
 		inspectCurrentIssue: () => ({ status: "none", issue: null, stale: false }),
 		inspectSelectedHub: () => ({
 			source: { status: "unconfigured", url: null },
@@ -59,6 +61,12 @@ test("HTTP page and API operations have consistent routing failures", async (t) 
 		changesRequests: { run: (work) => work(new AbortController().signal, (pending) => pending) },
 	});
 	const headers = { host: "127.0.0.1:43210" };
+	for (const method of ["GET", "HEAD"]) {
+		const catalog = await app.request("/api/issues/current/chunk-plans", { method, headers });
+		assert.equal(catalog.status, 200);
+		assert.equal(catalog.headers.get("cache-control"), "no-store");
+		assert.equal((await app.request("/api/issues/current", { method, headers })).status, 200);
+	}
 	const selection = await app.request("/api/server-hub/selection", { headers });
 	assert.equal(selection.status, 200);
 	assert.deepEqual(await selection.json(), {
@@ -79,14 +87,19 @@ test("HTTP page and API operations have consistent routing failures", async (t) 
 		"/workspace",
 		"/changes",
 		"/api/unknown",
+		"/api/current-issue",
+		"/api/current-issue/chunk-plans",
+		"/api/issues/42",
+		"/api/issues/42/chunk-plans",
 		"/api/server-hub/servers",
 		"/assets/missing.js",
 		"/assets/%2fsecret.js",
 	]) {
-		for (const method of ["GET", "OPTIONS"]) {
+		for (const method of ["GET", "HEAD", "POST", "OPTIONS"]) {
 			const missing = await app.request(path, { method, headers });
 			assert.equal(missing.status, 404);
-			assert.deepEqual(await missing.json(), { error: { code: "not_found", message: "Not found" } });
+			if (method === "HEAD") assert.equal(await missing.text(), "");
+			else assert.deepEqual(await missing.json(), { error: { code: "not_found", message: "Not found" } });
 		}
 	}
 	for (const path of [
@@ -96,6 +109,7 @@ test("HTTP page and API operations have consistent routing failures", async (t) 
 		"/prototype/index.html",
 		"/api/workspace",
 		"/api/changes",
+		"/api/issues/current/chunk-plans",
 		"/api/changes/analysis",
 		"/api/changes/file",
 		"/api/server-hub/selection",
@@ -150,6 +164,8 @@ test("access rejection precedes all paths and unexpected failures reveal no diag
 	let inspections = 0;
 	let selectedInspections = 0;
 	const app = createHttpApp({
+		listChunkPlans: async () => ({ status: "none", issue: null, stale: false, entries: [], defaultPlanPath: null }),
+		catalogRequests: { run: (work) => work(new AbortController().signal, (pending) => pending) },
 		inspectCurrentIssue: () => {
 			throw new Error("secret issue failure");
 		},
@@ -212,13 +228,14 @@ test("access rejection precedes all paths and unexpected failures reveal no diag
 		"/explode",
 		"/api/workspace",
 		"/api/changes",
+		"/api/issues/current/chunk-plans",
 		"/api/changes/analysis",
 		"/api/changes/file",
 		"/api/unknown",
 		"/api/server-hub/servers",
 		"/api/server-hub/selection",
 		"/api/configuration/reload",
-		"/api/current-issue",
+		"/api/issues/current",
 	]) {
 		for (const headers of [
 			{},
@@ -273,7 +290,7 @@ test("access rejection precedes all paths and unexpected failures reveal no diag
 	assert.equal(reloads, 0);
 	assert.equal(reached, false);
 	assert.equal(collections, 0);
-	for (const path of ["/explode", "/api/changes", "/api/current-issue"]) {
+	for (const path of ["/explode", "/api/changes", "/api/issues/current"]) {
 		const failed = await app.request(path, { headers: { host: "127.0.0.1:43210" } });
 		assert.equal(failed.status, 500);
 		assert.deepEqual(await failed.json(), { error: { code: "internal_error", message: "Internal server error" } });
@@ -296,4 +313,46 @@ test("access rejection precedes all paths and unexpected failures reveal no diag
 			"secret configuration failure",
 		],
 	);
+});
+
+test("catalog request admission owns cancellation and drains held filesystem work on shutdown", async (t) => {
+	const { createChunkPlanRoutes } = await import("../../components/http-api/index.ts");
+	const { createRequestRuns } = await import("../request-runs.ts");
+	const { Hono } = await import("hono");
+	const started = Promise.withResolvers<void>();
+	const aborted = Promise.withResolvers<void>();
+	const released = Promise.withResolvers<void>();
+	t.after(() => released.resolve());
+	const requests = createRequestRuns({ operation: "ChunkPlan catalog" });
+	t.after(requests.close);
+	const app = new Hono();
+	app.onError((_error, context) => context.json({ error: "sanitized" }, 500));
+	app.route(
+		"/api",
+		createChunkPlanRoutes({
+			inspectCurrentIssue: () => ({ status: "none", issue: null, stale: false }),
+			catalogRequests: requests,
+			listChunkPlans: async (signal) => {
+				signal.addEventListener("abort", () => aborted.resolve(), { once: true });
+				started.resolve();
+				await released.promise;
+				signal.throwIfAborted();
+				return { status: "none", issue: null, stale: false, entries: [], defaultPlanPath: null };
+			},
+		}),
+	);
+	const pending = app.request("/api/issues/current/chunk-plans");
+	await started.promise;
+	let closed = false;
+	const closing = requests.close().then(() => {
+		closed = true;
+	});
+	await aborted.promise;
+	await new Promise((resolve) => setImmediate(resolve));
+	assert.equal(closed, false);
+	released.resolve();
+	assert.equal((await pending).status, 500);
+	await closing;
+	assert.equal(closed, true);
+	assert.equal((await app.request("/api/issues/current/chunk-plans")).status, 500);
 });
