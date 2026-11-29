@@ -143,6 +143,7 @@ h2 {
 	display: flex;
 	align-items: center;
 	gap: 17px;
+	margin-inline-start: auto;
 	flex-shrink: 0;
 	min-width: 0;
 }
@@ -172,15 +173,25 @@ h2 {
 	max-width: 65%;
 }
 .current-issue {
-	flex: 1;
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	min-width: 0;
+	padding: 4px 7px;
+	border-color: transparent;
+	background: transparent;
+	font-family: var(--tree-font);
+	font-size: 12px;
+	color: #58655b;
+}
+#current-issue {
 	min-width: 0;
 	overflow: hidden;
 	text-overflow: ellipsis;
 	white-space: nowrap;
-	font-family: var(--tree-font);
-	font-size: 12px;
-	color: #64716a;
-	cursor: text;
+}
+.current-issue [aria-hidden] {
+	font-family: system-ui, sans-serif;
 }
 .current-issue[data-state="none"],
 .current-issue[data-state="unavailable"] {
@@ -1312,6 +1323,34 @@ body:not(.show-folder-counters) .folder-row:not(.repository-row) > .line-counts 
 .comparison-dialog h2 {
 	margin-bottom: 14px;
 	font-size: 15px;
+}
+#issue-choices {
+	display: grid;
+	gap: 4px;
+	margin: 10px 0 0;
+	padding: 0;
+	list-style: none;
+}
+#issue-choices button {
+	display: flex;
+	align-items: baseline;
+	justify-content: space-between;
+	gap: 8px;
+	width: 100%;
+	text-align: start;
+	overflow-wrap: anywhere;
+	font-family: var(--tree-font);
+}
+#issue-choices button[aria-current] {
+	background: #eef3ed;
+	cursor: default;
+}
+#issue-choices small {
+	color: #58655b;
+	font-family: system-ui, sans-serif;
+}
+#issue-switch-error:empty {
+	display: none;
 }
 .commit-fields {
 	display: flex;

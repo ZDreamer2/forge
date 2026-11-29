@@ -54,12 +54,20 @@ Selection and availability remain visually independent. Availability is the hub'
 
 Show the active server's selected issue directory immediately to the right of the workspace switching controls. This helps the developer identify what work belongs to the current devbox without consulting an external issue tracker.
 
-- Display the server-provided directory as selectable plain text, not a link or issue-selection control. Use a workspace-relative directory inside the workspace and an absolute directory outside it. Do not display the issue ID separately or use tracker URLs, external issue lookups, IssueSpec parsing or additional metadata in the browser.
+- Display the server-provided directory as the label of the current-issue control, not as a tracker link. Use a workspace-relative directory inside the workspace and an absolute directory outside it. Do not display the issue ID separately or use tracker URLs, external issue lookups, IssueSpec parsing or additional metadata in the browser.
 - Keep long directories on one line without obscuring navigation or header actions; expose the complete directory on hover when it is truncated.
 - Distinguish `No current issue` from `Current issue unavailable`. A selected directory is not a guarantee that the issue still exists.
 - Read context on initial load. Explicit workspace Refresh reloads local configuration (selection and hub settings), then updates issue context and the switcher inspection, independently of whether change analysis succeeds. No polling or watching is required.
 - Retain usable issue context after a failed reload or read, but visibly mark it stale and explain Refresh recovery. Successful configuration reload and issue reading clear that marker; never silently imply the retained path is freshly observed.
 - Context belongs only to the active server. Switching destinations must not present the previous server's issue as belonging to the new server.
+
+### Switching the current issue
+
+Switching issues is infrequent and changes a saved workspace setting. Open the chooser only on explicit activation (click, tap, Enter or Space), never on hover or focus alone. Opening or dismissing it makes no change.
+
+- Show the active developer's plans directory and its immediate issue directories. Identify choices by exact workspace-relative directory and mark the current one when it belongs to the list. No selection should not prevent choosing an issue. Distinguish an empty list from an unavailable list without guessing another developer's scope.
+- Activating a different directory saves it directly. On success, close the chooser and update the header and ChunkPlan catalog. Keep the open comparison, selected file and review URL unchanged, even when they refer to the previous issue.
+- On save failure, keep the last accepted issue and the current review. Explain the failure in the chooser and let the user retry the attempted selection or dismiss it. Dismissing returns focus to the issue control.
 
 ### Initial production integration
 
@@ -175,7 +183,7 @@ Selection is URL-addressable and supports browser history. Filtering retains a m
 
 ## Observation and scope
 
-Review is read-only and proceeds through explicit Refresh. Refresh status, clipboard failure, and navigation previews do not move or resize either pane. Pane failures and stale content remain visible with recovery in the affected pane. Use the Forge favicon for browser-tab recognition. Failed refresh leaves retained content visibly stale with recovery; file-level failure preserves usable navigation.
+Review does not modify compared content and proceeds through explicit Refresh. Switching the current issue changes only the saved workspace selection. Refresh status, clipboard failure, and navigation previews do not move or resize either pane. Pane failures and stale content remain visible with recovery in the affected pane. Use the Forge favicon for browser-tab recognition. Failed refresh leaves retained content visibly stale with recovery; file-level failure preserves usable navigation.
 
 The intended renderer provides unified/split diffs and on-demand omitted context through the accepted patch API and Pierre, with explicit explanations for binary, metadata-only, and other nontext changes. The prototype illustrates only part of this behavior. Initial-load, retry, context-expansion failure, and refresh reconciliation remain application requirements whose full interaction design is not established by demo scenario switches.
 

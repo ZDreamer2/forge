@@ -54,7 +54,7 @@
 			issue: "30510",
 			chunk: "01",
 			title: "Tender review",
-			path: "plans/Team/30510-TenderReview/01-Review/ChunkPlan.md",
+			path: "plans/ZDreamer/30510-TenderReview/01-Review/ChunkPlan.md",
 			files: [entry("src/Modules/Tender/Review.md", "A", [["+", "Document the tender review flow."]])],
 		},
 	];

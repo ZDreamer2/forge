@@ -1,4 +1,5 @@
 (() => {
+	const $ = (id) => document.getElementById(id);
 	const servers = [
 		{ id: "bico-1", name: "Bico 1", status: "reachable" },
 		{ id: "bico-2", name: "Bico 2", status: "reachable" },
@@ -9,28 +10,94 @@
 		{ id: "admin", name: "Admin", status: "reachable" },
 	];
 	const current = "bico-2";
+	const issue = $("current-issue");
+	const issueTrigger = $("issue-trigger");
+	const issueDialog = $("issue-dialog");
+	const issueError = $("issue-switch-error");
+	const issueRetry = $("issue-retry");
+	const directory = "plans/ZDreamer/";
+	const choices = ["30510-TenderReview", "30476-SeriyaDorabotok2Po", "30419-WorkspaceNotes"].map(
+		(name) => `${directory}${name}`,
+	);
+	const defaultIssue = issue.textContent;
 	const issueExamples = {
-		selected: "plans/ZDreamer/30476-SeriyaDorabotok2Po",
+		selected: defaultIssue,
 		long: "/workspaces/shared/development/plans/Team/30476-A-very-long-issue-directory-name-for-header-overflow",
-		none: "No current issue",
-		unavailable: "Current issue unavailable",
-		stale: "plans/ZDreamer/30476-SeriyaDorabotok2Po (stale)",
+		none: "",
+		unavailable: "",
+		stale: defaultIssue,
 	};
-	document.getElementById("refresh").addEventListener("click", () => {
-		const state = document.getElementById("issue-scenario").value;
-		const issue = document.getElementById("current-issue");
-		const text = issueExamples[state];
-		issue.textContent = text;
-		issue.title =
-			state === "stale"
-				? `${text} · Could not refresh current issue; showing the last accepted selection. Use Refresh to retry.`
-				: text;
+	let issuePath = defaultIssue;
+	let pendingScenario = false;
+	let failedPath;
+
+	function showIssue(path, state = "selected") {
+		issuePath = path;
+		const text = state === "unavailable" ? "Current issue unavailable" : path || "No current issue";
+		const label = `${text}${state === "stale" ? " (stale)" : ""}`;
+		issue.textContent = label;
 		issue.dataset.state = state;
-		issue.setAttribute(
-			"aria-label",
-			state === "selected" || state === "long" ? `Current issue directory: ${text}` : text,
-		);
+		issueTrigger.dataset.state = state;
+		issueTrigger.title =
+			state === "stale" ? `${label} · Could not refresh current issue. Use Refresh to retry.` : text;
+		issueTrigger.setAttribute("aria-label", `Switch current issue: ${label}`);
+	}
+	function chooseIssue(path) {
+		if ($("fail-issue-save").checked) {
+			$("fail-issue-save").checked = false;
+			failedPath = path;
+			issueError.textContent = `Could not switch to ${path.slice(directory.length)}. The current issue did not change.`;
+			issueRetry.hidden = false;
+			return;
+		}
+		showIssue(path);
+		try {
+			sessionStorage.setItem("forge-prototype-issue", path);
+		} catch {
+			// The fixture remains usable without browser storage.
+		}
+		issueDialog.close();
+	}
+	try {
+		const saved = sessionStorage.getItem("forge-prototype-issue");
+		if (choices.includes(saved)) showIssue(saved);
+	} catch {
+		// No saved fixture selection is required.
+	}
+	$("issue-scenario").addEventListener("change", () => {
+		pendingScenario = true;
 	});
+	$("refresh").addEventListener("click", () => {
+		if (!pendingScenario) return;
+		pendingScenario = false;
+		const state = $("issue-scenario").value;
+		showIssue(issueExamples[state], state);
+	});
+	issueTrigger.addEventListener("click", () => {
+		issueError.textContent = "";
+		issueRetry.hidden = true;
+		const list = $("issue-choices");
+		list.replaceChildren(...choices.map((path) => {
+			const row = document.createElement("li");
+			const button = document.createElement("button");
+			button.type = "button";
+			button.textContent = path.slice(directory.length);
+			button.title = path;
+			if (path === issuePath) {
+				button.setAttribute("aria-current", "true");
+				button.disabled = true;
+				const badge = document.createElement("small");
+				badge.textContent = "Current";
+				button.append(badge);
+			}
+			button.addEventListener("click", () => chooseIssue(path));
+			row.append(button);
+			return row;
+		}));
+		issueDialog.showModal();
+		list.querySelector("button:not(:disabled)").focus();
+	});
+	issueRetry.addEventListener("click", () => chooseIssue(failedPath));
 	const nav = document.getElementById("server-switcher");
 	const strip = document.getElementById("server-strip");
 	const overflow = document.getElementById("server-overflow");
