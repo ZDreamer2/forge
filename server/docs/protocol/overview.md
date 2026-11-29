@@ -20,7 +20,7 @@ Failures use `{ "error": { "code": "...", "message": "..." } }`:
 
 | Status | Code | Meaning |
 | --- | --- | --- |
-| 400 | `invalid_request` | Invalid query, media type or request body. |
+| 400 | `invalid_request` | Invalid query, media type, request body or ineligible issue selection. |
 | 403 | `forbidden` | Failed authority/origin checks or excluded workspace participation. |
 | 404 | `not_found` | Unknown operation. |
 | 405 | `method_not_allowed` | Unsupported method on a known operation; `Allow` lists supported methods. |
@@ -61,16 +61,18 @@ for availability probes or selected-hub fetch success. The same serialization ap
 the accepted hub selection even when another concern rejects, draining superseded
 fetches before returning. An unchanged selected URL preserves work and observations
 without forcing a refresh. Rejected registrations retain the live list. Reload cannot
-toggle hosting, edit configuration files, write current-issue selection or replace
-workspace registries, guidance selection, extensions, repositories, ports or service
-installation; those retain their startup/restart lifecycle.
+toggle hosting, edit configuration files or write current-issue selection.
+Workspace registries, guidance selection, extensions, repositories, ports, the
+chooser's developer directory and service installation are startup-only settings;
+reload does not replace them.
 
 ### Inspect current issue
 
-Every server exposes `GET /issues/current` and HEAD. Other issue selectors and
-`/current-issue` return 404. Queries return 400; other
-methods return 405 with `Allow: GET, HEAD`. Shared access checks apply. Success
-returns 200 with `Cache-Control: no-store` and `{status, issue, stale}`:
+Every server exposes `GET /issues/current` and HEAD for inspection, and PUT for
+selection. Other issue selectors and `/current-issue` return 404. Queries return
+400. Unsupported methods return 405 with `Allow: GET, HEAD, PUT`. Shared access
+checks apply. Successful inspection returns 200 with `Cache-Control: no-store`
+and `{status, issue, stale}`:
 
 - `status: "selected"`: `issue` is `{id: string | null, forgeDirectory: string}`.
   The ID is the leading basename number followed by `-` or the end of the name;
@@ -91,6 +93,39 @@ read current issue afterward for the result. Other concerns' rejection does not
 prevent valid issue context from updating. Responses omit configuration sources,
 diagnostics and unrelated state. Selection denotes intended work, not verified
 issue existence.
+
+### List and select issue directories
+
+`GET /issues/choices` and HEAD return 200 with `Cache-Control: no-store` and
+`{status, plansDirectory, entries}`. Queries return 400 and unsupported methods
+return 405 with `Allow: GET, HEAD`. Unexpected failures use the sanitized 500
+envelope.
+
+- `status: "available"` means the server enumerated its configured
+  `plans/{developer}` successfully, including a successful empty list.
+- `status: "unavailable"` means the developer scope is unconfigured, unusable
+  or exceeds the 4096 immediate-entry limit. It returns empty entries. A known
+  `plansDirectory` is the exact workspace-relative scope, otherwise it is null.
+
+Each entry is `{forgeDirectory: string}`. Entries are immediate ordinary
+directories sorted by exact path ascending. Eligibility uses the literal
+workspace-relative path grammar for [ChunkPlan comparison paths](changes.md#comparison-selection),
+with exactly one child segment below the configured scope. It excludes files,
+symlinks and symlink ancestors. Issue naming and IssueSpec presence have no role. The choice describes
+workspace-contained directory metadata. Catalogs and comparisons apply their own
+repository participation rules.
+
+`PUT /issues/current` accepts `Content-Type: application/json` (optional charset),
+no query parameters and only `{forgeDirectory: string}`. The body is limited to
+4096 bytes including whitespace. The server revalidates the exact target on each
+request. A 400 confirms rejection before state replacement. A successful write
+returns 200 with `Cache-Control: no-store` and the current-context shape for the
+selection accepted by that write. The write changes the saved current issue
+without changing other accepted configuration values.
+
+An unexpected error uses the sanitized 500 envelope. A lost response or 500
+can leave the outcome unconfirmed. Retry the same path or reload local
+configuration and read current context to recover.
 
 ### List current-issue ChunkPlans
 

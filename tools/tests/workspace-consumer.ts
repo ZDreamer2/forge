@@ -167,6 +167,7 @@ async function installedServer(
 		cwd,
 		env: {
 			...environment,
+			BC_AI_AGENT_DEV_NAME: "Browser",
 			XDG_CONFIG_HOME: xdgDirectory,
 			ZD_AI_FORGE_WORKSPACE_GUIDE: "",
 			ZD_AI_FORGE_PORT: String(port),

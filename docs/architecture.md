@@ -37,14 +37,14 @@ its design context.
 | `workspace-config` | Trusted authored workspace knowledge: registered codebases, declared repositories, display name and guide composition | None |
 | `configuration` | Accepted user hub settings and workspace current-issue selection storage, with freshness observations and independent concern reload | None |
 | `chunk-plans` | Bounded metadata catalog of immediate plans under the captured current issue; no plan parsing or comparison acquisition | workspace-repositories |
-| `current-issue` | Tracker-neutral issue context derived from a supplied selection/freshness observation, without storage or filesystem validation knowledge | None |
+| `current-issue` | Pure tracker-neutral interpretation of accepted issue observations and a separate filesystem capability for chooser eligibility | None |
 | `server-hub` | Independent hosted observations and selected-hub consumption; background refresh and reconciliation | configuration (type-only) |
 | `workspace-repositories` | Observed participating repositories: startup resolution, status, path participation | workspace-config |
 | `workspace-tree` | Canonical tree vocabulary, ownership and derived review data | workspace-config |
 | `comparison` | Owns the comparison contract and concrete sources for change discovery, tree materialization and bounded file reads | workspace-tree, workspace-repositories, workspace-config |
 | `tree-analysis` | Schedules applicable guide hooks per node over a run-local tree facade and finalizes review metadata | workspace-tree, workspace-config |
 | `guide-extensions` | Discovers and validates trusted guide modules; publishes the authoring contract listing engine-known hooks | workspace-config, tree-analysis |
-| `http-api` | Domain endpoints: consumes the app-selected comparison, analyzes its tree and maps results to the wire contract; validates reload requests | comparison, tree-analysis, workspace-tree, workspace-repositories, workspace-config, api-contract; configuration, server-hub, current-issue, chunk-plans (type-only) |
+| `http-api` | Domain endpoints: consumes the app-selected comparison, analyzes its tree and maps results to the wire contract. Validates reload and issue selection requests | comparison, tree-analysis, workspace-tree, workspace-repositories, workspace-config, api-contract; configuration, server-hub, current-issue, chunk-plans (type-only) |
 | `api-contract` | Browser-safe wire vocabulary consumed by server and UI; contract changes also require consumer verification | None |
 | `ui-assets` | Delivers installed HTML and bundled assets through protected HTTP routes | None |
 
@@ -58,14 +58,17 @@ display projections from that vocabulary.
 `app` constructs components and owns HTTP assembly and process configuration.
 An explicit startup role constructs the hosted hub; every server has a separate
 selected-hub consumer. App starts both after listening and drains both at shutdown.
-App serializes configuration reload with accepted registrations and source selection;
-the configuration owner retains storage authority. Configuration publishes current-issue
-selection and freshness as one observation after reloads and successful writes; the
-stateless current-issue interpreter derives tracker-neutral context from that
-observation. App captures that context for `current` reads; `chunk-plans` resolves explicit
-numeric IDs in the local Forge plans layout and validates filesystem participation without interpreting configuration storage. Catalog work has
-independent admission, cancellation and shutdown drainage. Hosting and consuming are independent: consumption uses only an
-explicitly selected URL, including for self.
+App coordinates local configuration reload with hub registrations and source
+selection. The configuration owner serializes reloads and issue writes, and
+publishes selection and freshness as one accepted observation. The stateless
+current-issue interpreter derives context from it. The chooser validates directory
+eligibility in the configured developer scope. App bounds that validation and drains
+admitted selection writes through completion, including on disconnect or shutdown.
+App captures the accepted issue with its freshness when a catalog read starts.
+`chunk-plans` applies repository participation to that captured scope, with
+independent admission, cancellation and shutdown drainage.
+Hosting and consuming are independent. Consumption uses only an explicitly
+selected URL, including for self.
 HTTP inspection maps each owner separately, so hosting never relays a learned list
 or grants authority over registered workspaces. The
 [hub guide](../server/src/components/server-hub/docs/UnitGuide.md) owns observation
@@ -120,6 +123,7 @@ data; analysis handlers and Git filters are trusted executable code outside that
 effects guarantee. File access stays within the selected workspace even when its
 Git root extends above it. Precise effects and limits belong to the API contract.
 
-Application composition owns the listener and active operations. One client leaving
-cancels only its own work; shutdown stops admission, cancels/reaps owned processes
-and releases resources within finite bounds.
+Application composition owns the listener and active operations. Client departure
+cancels request-owned cancellable work, while admitted selection writes still drain
+through completion. Shutdown stops admission, cancels/reaps owned processes and
+releases resources within finite bounds.

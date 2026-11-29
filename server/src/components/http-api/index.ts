@@ -2,6 +2,7 @@ export type { ChunkPlanRouteDeps } from "./internal/chunk-plan-routes.ts";
 export { createChunkPlanRoutes } from "./internal/chunk-plan-routes.ts";
 export type { ConfigurationRouteDeps } from "./internal/configuration-routes.ts";
 export { createConfigurationRoutes } from "./internal/configuration-routes.ts";
+export type { CurrentIssueRouteDeps } from "./internal/current-issue-routes.ts";
 export { createCurrentIssueRoutes } from "./internal/current-issue-routes.ts";
 export { resolveWorkspaceGuidance } from "./internal/guidance.ts";
 export type { WorkspaceRouteDeps } from "./internal/routes.ts";

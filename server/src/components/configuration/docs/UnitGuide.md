@@ -43,6 +43,8 @@ the accepted value and mark it stale; successful reloads and completed atomic wr
 clear staleness. Failed writes leave the prior observation unchanged. Previously
 returned accepted snapshots and observations remain unchanged. Reloads and writes are
 serialized within one owner so older work cannot overwrite newer accepted values.
+A successful selection write returns its own accepted observation. Callers use it
+for acknowledgement even if later queued work has already published another value.
 `app` wires reload directly to its consumers and the protected HTTP callback;
 the component has no subscriptions or listener/service lifecycle responsibility.
 
@@ -56,6 +58,13 @@ Reads resolve relative directories against the canonical workspace root. Stored
 selections may be stale; storage does not inspect IssueSpec or issue semantics.
 Writes replace the entire `current_issue` object with `{directory}`, using a
 workspace-relative POSIX directory where possible and an absolute path otherwise.
+`writeCurrentIssue` resolves the supplied directory, including aliases and stale
+paths. The chooser calls `writeExactCurrentIssue` after checking eligibility.
+The exact write checks the expected canonical target after validating the locked
+state and before replacing it, so it cannot persist a different directory. It
+requires an ordinary `.local` directory and replaces its private ignore entry
+atomically to preserve the target of an existing link. A regular ignore file
+keeps its existing permissions.
 
 The Python `workspace_state` package and server writers share this private protocol:
 
@@ -66,7 +75,12 @@ The Python `workspace_state` package and server writers share this private proto
 3. Reread and validate state after acquiring the lock, then preserve unrelated
    fields and atomically rename a same-directory temporary file over `state.json`.
 4. Clean temporary files and release the acquired lock in `finally`. Publish the
-   accepted selection only after successful replacement.
+   accepted selection when the writer completes successfully.
+
+A confirmed pre-replacement rejection preserves the previous accepted selection
+and `state.json` bytes. An unexpected failure, including lock cleanup after
+replacement, can leave `state.json` newer than the retained accepted observation.
+Explicit reload observes the persisted value.
 
 Ordinary reads/reload remain unlocked and create nothing; atomic replacement lets
 them see a complete document. Serialization protects one owner's accepted state;
@@ -74,6 +88,6 @@ the shared lock prevents cross-process lost updates. A crash may leave a lock:
 the timeout diagnostic identifies its path and requires confirming no writer
 remains before manual cleanup. There is no automatic stale-lock recovery.
 
-The [HTTP contract](../../../../docs/protocol/overview.md#reload-local-configuration) owns
-wire validation and privacy. The [README](../../../../../README.md#local-configuration-and-reload)
+The [HTTP contract](../../../../docs/protocol/overview.md) owns wire validation,
+acknowledgement and privacy. The [README](../../../../../README.md#local-configuration-and-reload)
 owns file examples, operating commands and recovery instructions.

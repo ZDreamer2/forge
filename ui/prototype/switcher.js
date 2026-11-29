@@ -38,8 +38,7 @@
 		issue.textContent = label;
 		issue.dataset.state = state;
 		issueTrigger.dataset.state = state;
-		issueTrigger.title =
-			state === "stale" ? `${label} · Could not refresh current issue. Use Refresh to retry.` : text;
+		issueTrigger.title = state === "stale" ? `${label} · Could not refresh current issue. Use Refresh to retry.` : text;
 		issueTrigger.setAttribute("aria-label", `Switch current issue: ${label}`);
 	}
 	function chooseIssue(path) {
@@ -77,23 +76,25 @@
 		issueError.textContent = "";
 		issueRetry.hidden = true;
 		const list = $("issue-choices");
-		list.replaceChildren(...choices.map((path) => {
-			const row = document.createElement("li");
-			const button = document.createElement("button");
-			button.type = "button";
-			button.textContent = path.slice(directory.length);
-			button.title = path;
-			if (path === issuePath) {
-				button.setAttribute("aria-current", "true");
-				button.disabled = true;
-				const badge = document.createElement("small");
-				badge.textContent = "Current";
-				button.append(badge);
-			}
-			button.addEventListener("click", () => chooseIssue(path));
-			row.append(button);
-			return row;
-		}));
+		list.replaceChildren(
+			...choices.map((path) => {
+				const row = document.createElement("li");
+				const button = document.createElement("button");
+				button.type = "button";
+				button.textContent = path.slice(directory.length);
+				button.title = path;
+				if (path === issuePath) {
+					button.setAttribute("aria-current", "true");
+					button.disabled = true;
+					const badge = document.createElement("small");
+					badge.textContent = "Current";
+					button.append(badge);
+				}
+				button.addEventListener("click", () => chooseIssue(path));
+				row.append(button);
+				return row;
+			}),
+		);
 		issueDialog.showModal();
 		list.querySelector("button:not(:disabled)").focus();
 	});

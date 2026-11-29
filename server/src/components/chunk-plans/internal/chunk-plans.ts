@@ -1,5 +1,6 @@
 import { lstat, opendir, realpath } from "node:fs/promises";
 import { relative, resolve, sep } from "node:path";
+import { isLiteralWorkspacePath } from "../../../lib/workspace-path/index.ts";
 import {
 	OutsideLiveRepositoryScope,
 	type RepositoryResolution,
@@ -29,15 +30,6 @@ function recognized(error: unknown): boolean {
 		(error instanceof Error &&
 			"code" in error &&
 			["ENOENT", "ENOTDIR", "EACCES", "EPERM", "ELOOP", "ESTALE", "ENAMETOOLONG"].includes(String(error.code)))
-	);
-}
-// Catalog paths must remain usable by the exact-path comparison query grammar.
-function supportedPath(path: string) {
-	return (
-		!path.includes("\\") &&
-		!path.includes("\0") &&
-		!/^[a-z]:/i.test(path) &&
-		path.split("/").every((part) => part !== "" && part !== "." && part !== ".." && part.toLowerCase() !== ".git")
 	);
 }
 function numeric(value: string) {
@@ -81,7 +73,7 @@ export function createChunkPlans({ root, repositories, entryLimit = 4096 }: Deps
 			const entries: ChunkPlanEntry[] = [];
 			try {
 				const issuePath = relative(root, issue).split(sep).join("/");
-				if (issuePath !== "" && !supportedPath(issuePath)) throw new Unlistable();
+				if (issuePath !== "" && !isLiteralWorkspacePath(issuePath)) throw new Unlistable();
 				await ordinary(issue, true, signal);
 				const directory = await opendir(issue);
 				{
@@ -94,7 +86,7 @@ export function createChunkPlans({ root, repositories, entryLimit = 4096 }: Deps
 						const chunk = resolve(issue, entry.name);
 						const plan = resolve(chunk, "ChunkPlan.md");
 						const planPath = relative(root, plan).split(sep).join("/");
-						if (!supportedPath(planPath)) continue;
+						if (!isLiteralWorkspacePath(planPath)) continue;
 						try {
 							await ordinary(chunk, true, signal);
 							await ordinary(plan, false, signal);

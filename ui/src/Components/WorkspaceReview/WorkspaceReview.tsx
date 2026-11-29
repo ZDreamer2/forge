@@ -13,7 +13,7 @@ import { analyzeSignals } from "./Internal/signalAnalysis";
 import { useChangeSetAnalysis } from "./Lib/ChangeSetData/ChangeSetData";
 import { useChunkPlans } from "./Lib/ChunkPlansData/ChunkPlansData";
 import { useCurrentIssue } from "./Lib/CurrentIssueData/CurrentIssueData";
-import { useReloadLocalConfiguration } from "./Lib/LocalConfigurationData/LocalConfigurationData";
+import { useLocalConfigurationActions } from "./Lib/LocalConfigurationData/LocalConfigurationData";
 import { useWorkspaceIdentity } from "./Lib/WorkspaceData/WorkspaceData";
 import styles from "./WorkspaceReview.module.css";
 
@@ -40,7 +40,7 @@ export function WorkspaceReview({
 	const changeSetData = useChangeSetAnalysis(comparison, !invalidSelection);
 	const chunkPlans = useChunkPlans();
 	const issueData = useCurrentIssue();
-	const configurationReload = useReloadLocalConfiguration();
+	const configuration = useLocalConfigurationActions();
 	const { workspace } = workspaceData;
 	const { analysis } = changeSetData;
 	const [refreshing, setRefreshing] = useState(false);
@@ -49,7 +49,8 @@ export function WorkspaceReview({
 		workspaceData.updating ||
 		changeSetData.updating ||
 		issueData.isFetching ||
-		configurationReload.isPending;
+		configuration.savingIssue ||
+		configuration.reloading;
 	const [filters, setFilters] = useState(initialFilters);
 	const [showFolderCounters, setShowFolderCounters] = useState(() => {
 		try {
@@ -161,9 +162,12 @@ export function WorkspaceReview({
 	const selectedEntry = selectedPath ? review.subjects.get(selectedPath)?.node : undefined;
 	const refreshComparison = () => changeSetData.refresh(selectedEntry?.kind ? selectedPath : undefined);
 	const refresh = async () => {
+		if (refreshing) return;
+		const reload = configuration.reload();
+		if (!reload) return;
 		setRefreshing(true);
 		try {
-			await Promise.allSettled([workspaceData.refresh(), refreshComparison(), configurationReload.mutateAsync()]);
+			await Promise.allSettled([workspaceData.refresh(), refreshComparison(), reload]);
 		} finally {
 			setRefreshing(false);
 		}
@@ -180,7 +184,13 @@ export function WorkspaceReview({
 						</h1>
 					}
 				/>
-				<CurrentIssue context={issueData.data} failed={issueData.isError || configurationReload.isError} />
+				<CurrentIssue
+					context={issueData.data}
+					failed={issueData.isError || issueData.reloadFailed}
+					saving={configuration.savingIssue}
+					reloading={configuration.reloading}
+					onSelect={configuration.selectIssue}
+				/>
 				<Tooltip
 					label={
 						<ul className={styles.shortcuts}>

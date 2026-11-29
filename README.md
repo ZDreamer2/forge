@@ -4,9 +4,11 @@ edit-only-context: AI_DOC_PLUGIN/Formats/BaseDoc/BaseDoc.format.md
 
 # @zdreamer/forge
 
-Read-only workspace server and React changes viewer using the shared
+Workspace server and React changes viewer using the shared
 `forge-workspace.yaml` registry. Review changes with Type/Importance filters,
 signal inspection and syntax-highlighted unified/split diffs.
+Review preserves compared files and Git state. The issue chooser saves the
+current issue in private workspace state.
 Executable: `forge`. Licensed under [MIT](LICENSE).
 
 Read the [codebase overview](docs/overview.md) for repository orientation and routes
@@ -100,8 +102,9 @@ explicit choices fail without fallback.
 
 Set `ZD_AI_FORGE_PORT` in the process environment or the checkout's `.env`.
 A nonempty process value takes precedence; ports are decimal integers from 1024
-through 65535, with no default or occupied-port fallback. Only the port is read
-from `.env`, without interpolation; unreadable or invalid-encoding files fail startup.
+through 65535, with no default or occupied-port fallback. The server reads only
+`ZD_AI_FORGE_PORT` and `BC_AI_AGENT_DEV_NAME` from the selected checkout's `.env`,
+without interpolation. Unreadable or invalid-encoding files fail startup.
 
 Once ready, the foreground process prints its version, executable/workspace paths
 and loopback address. Open that address for the viewer. Refresh observes changes;
@@ -233,12 +236,22 @@ and switcher inspection independently of change-analysis success. It does not wa
 for fresh hub probes. `GET /api/issues/current` exposes accepted context; see the
 [current-issue contract](server/docs/protocol/overview.md#inspect-current-issue).
 
-Current-issue storage stays in the selected guidance folder's `.local/state.json`,
-including with a relative or external guidance override. Compatible Python/server
-writers preserve unrelated fields under the shared `.local/state.json.lock`
-directory lock. A crashed writer can leave this lock: confirm no writer remains
-before manually removing that exact lock directory, then retry. Reload only reads
-state. The [storage guide](server/src/components/configuration/docs/UnitGuide.md)
+Set `BC_AI_AGENT_DEV_NAME` to the literal developer folder name in the selected
+checkout's `.env` or the server process environment. A nonempty process value
+takes precedence. Restart the server to apply the setting. A missing or invalid
+name makes the chooser unavailable while issue inspection and review remain usable.
+Activate the issue control to choose an immediate ordinary directory under
+`plans/{developer}`, including unnumbered directories. The open comparison, file
+and review URL stay in place when you choose an issue. A failed save keeps the
+last accepted issue and review visible. Retry the same directory, or use Workspace
+Refresh to resolve an uncertain outcome from saved state.
+
+The chooser saves `current_issue.directory` in the selected guidance folder's
+`.local/state.json`, including with a relative or external guidance override.
+Compatible Python/server writers preserve unrelated fields under the shared
+`.local/state.json.lock` directory lock. A crashed writer can leave this lock.
+Confirm no writer remains before manually removing that exact lock directory,
+then retry. Reload only reads state. The [storage guide](server/src/components/configuration/docs/UnitGuide.md)
 owns the format and writer protocol.
 
 ## Workspace configuration and migration

@@ -1,10 +1,10 @@
 import { basename } from "node:path";
 import { createChunkPlans } from "../components/chunk-plans/index.ts";
 import { createChunkPlanComparison, createWorkingComparison } from "../components/comparison/index.ts";
-import { createConfiguration } from "../components/configuration/index.ts";
-import { resolveCurrentIssue } from "../components/current-issue/index.ts";
+import { CurrentIssueTargetChangedError, createConfiguration } from "../components/configuration/index.ts";
+import { createIssueChoices, resolveCurrentIssue } from "../components/current-issue/index.ts";
 import { loadGuideExtensions } from "../components/guide-extensions/index.ts";
-import { resolveWorkspaceGuidance } from "../components/http-api/index.ts";
+import { type CurrentIssueRouteDeps, resolveWorkspaceGuidance } from "../components/http-api/index.ts";
 import { createSelectedHub, createServerHub, type SelectedHubSource } from "../components/server-hub/index.ts";
 import { AnalysisHandlerError, createTreeAnalyzer } from "../components/tree-analysis/index.ts";
 import { loadWorkspaceConfig, rootedCodebases } from "../components/workspace-config/index.ts";
@@ -70,6 +70,34 @@ export async function start(options: Options) {
 	const analysis = createAnalysis();
 	const fileRequests = createFileRequests();
 	const chunkPlans = createChunkPlans({ root: config.root, repositories });
+	const issueChoices = createIssueChoices({ root: config.root, developer: config.developer });
+	const issueChoiceRequests = createRequestRuns({ operation: "Issue choices" });
+	const issueWrites = new Set<Promise<unknown>>();
+	let acceptingIssueWrites = true;
+	const selectCurrentIssue: CurrentIssueRouteDeps["selectCurrentIssue"] = async ({ forgeDirectory }, clientSignal) => {
+		const eligible = await issueChoiceRequests.run(
+			(signal, own) => own(issueChoices.canSelect(forgeDirectory, signal)),
+			clientSignal,
+		);
+		if (!eligible) return null;
+		clientSignal.throwIfAborted();
+		if (!acceptingIssueWrites) throw new Error("Forge is shutting down");
+		// Admission hands persistence to the configuration owner even if the HTTP client disconnects.
+		const write = configuration.writeExactCurrentIssue(forgeDirectory);
+		issueWrites.add(write);
+		try {
+			return resolveCurrentIssue(config.root, await write);
+		} catch (error) {
+			if (error instanceof CurrentIssueTargetChangedError) return null;
+			throw error;
+		} finally {
+			issueWrites.delete(write);
+		}
+	};
+	async function closeIssueChoices() {
+		acceptingIssueWrites = false;
+		await Promise.all([issueChoiceRequests.close(), Promise.allSettled(issueWrites)]);
+	}
 	const catalogRequests = createRequestRuns({ operation: "ChunkPlan catalog" });
 	const changesRequests = createRequestRuns({ operation: "Workspace changes" });
 	const collection = createCollection({ collect: (signal, selection) => selectComparison(selection).discover(signal) });
@@ -113,6 +141,9 @@ export async function start(options: Options) {
 			catalogRequests,
 			listChunkPlans: (signal, context) => chunkPlans.list(context, signal),
 			inspectCurrentIssue: () => resolveCurrentIssue(config.root, configuration.observeCurrentIssue()),
+			listIssueChoices: (clientSignal) =>
+				issueChoiceRequests.run((signal, own) => own(issueChoices.list(signal)), clientSignal),
+			selectCurrentIssue,
 			inspectSelectedHub: selectedHub.inspect,
 			...(hub ? { serverHub: { inspectServerHub: hub.inspect } } : {}),
 			discoverComparison: collection.collect,
@@ -146,6 +177,7 @@ export async function start(options: Options) {
 				process.off("SIGINT", terminate);
 				process.off("SIGTERM", terminate);
 				disposal = Promise.all([
+					closeIssueChoices(),
 					analysis.close(),
 					fileRequests.close(),
 					changesRequests.close(),
@@ -169,6 +201,7 @@ export async function start(options: Options) {
 		return { address: listener.address, close, snapshot };
 	} catch (error) {
 		await Promise.allSettled([
+			closeIssueChoices(),
 			analysis.close(),
 			fileRequests.close(),
 			changesRequests.close(),

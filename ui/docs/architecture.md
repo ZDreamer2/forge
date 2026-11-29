@@ -20,11 +20,11 @@ URL is the only record of comparison and selected path. Plain `/` selects Workin
 | --- | --- |
 | WorkspaceReview | Composes panes; owns filters, cross-pane selection/copy actions, layout and display preferences with best-effort browser persistence and coordinated explicit Refresh |
 | Owned WorkspaceData | Workspace identity and repository-context reads, independent failure/retry and freshness |
-| Owned CurrentIssueData | Accepted current-issue reads, cancellation and fresh-observation refresh |
-| Owned ChunkPlansData | Current-issue catalog reads, captured issue identity, cancellation and reconciliation after every reload attempt |
+| Owned CurrentIssueData | Accepted current-issue reads, explicit chooser reads and acknowledged selection writes |
+| Owned ChunkPlansData | Current-issue catalog reads, captured issue identity, cancellation and reconciliation after reload or selection acknowledgement |
 | ComparisonPicker | Active source identity, direct default activation and accessible nested catalog selection; scope never constrains a direct link |
-| Owned LocalConfigurationData | Full local-configuration reload and reconciliation through catalog/issue/switcher public data capabilities; preserves per-concern outcomes independently of change-analysis success |
-| CurrentIssue | Active server's selected directory, absent/unavailable context and visibly stale retained context |
+| Owned LocalConfigurationData | Full local-configuration reload, per-concern reconciliation, and mutual exclusion with current-issue writes independent of comparison work |
+| CurrentIssue | Active server's selected directory, absent/unavailable/stale context and explicit issue-chooser interaction |
 | Owned ChangeSetData | Comparison analysis and selected short/complete patch reads, cancellation, freshness and coordinated Refresh |
 | ServerSwitcher | Configured destination navigation, responsive overflow and header-local hub feedback; owned ServerHubData reads the selected-hub inspection |
 | ChangesNavigator | Controlled filters, hierarchy presentation, private tree projection and expansion/reveal lifecycle |
@@ -44,16 +44,29 @@ Review navigation, focus and reconnect do not refresh these snapshots. The reloa
 and its follow-up reads run independently of change analysis; neither failure can
 prevent the other's attempt. Retained issue context is visibly stale after a failed
 reload or inspection. Initial absence and unavailability remain distinct.
-LocalConfigurationData owns the reload mutation and its required reconciliation,
-including after its initiating consumer unmounts. When a reload response arrives, it immediately retires pre-reload catalog reads and reconciles the captured catalog without waiting for the issue or hub reads. It also reconciles the catalog after transport failure. Transport failure retains useful catalog data as stale until a successful configuration reload; listing retry alone cannot establish configuration freshness. Follow-up failure remains on the catalog read. Completion retains the typed
-per-concern response after dependent reads settle; partial concern rejection is not
-transport failure, and a follow-up read failure stays on that read rather than
-reclassifying the completed reload. WorkspaceReview composes this operation with
-workspace/change reads and supplies reload failure separately to issue
-presentation. The
+LocalConfigurationData owns the reload mutation and its reconciliation after
+either an acknowledgement or a transport failure, including after unmount.
+It retires pre-reload catalog reads without waiting for issue or hub reads.
+Transport failure retains useful data as stale. A successful reload or issue
+write can establish issue/catalog configuration freshness. Hub freshness follows
+its own reload concern. A listing retry recovers catalog reads only.
+Completion retains the typed per-concern reload response after dependent reads
+settle. Follow-up failures stay with their reads. The
 [viewer specification](../prototype/UiSpec.md#initial-production-integration) owns
 its status presentation and accepted snapshot limitations. Data access stays local to
 this feature; external consumers enter through the feature's public interfaces.
+
+The issue header opens the chooser explicitly. CurrentIssueData reads a fresh
+choice list for each opening and applies an acknowledged selection even after the
+initiating view unmounts. It retires superseded issue work and uses ChunkPlansData to retire
+mismatched rows and reread the catalog. Save failure preserves the accepted header
+and offers retry; an uncertain outcome also offers workspace Refresh. Catalog
+failure after an acknowledgement stays in the catalog. LocalConfigurationData
+admits at most one reload or issue write per query client, including across view
+remounts. Admission lasts through each mutation's required reconciliation;
+the save's catalog reread can finish separately. WorkspaceReview composes the
+reload with independent comparison and workspace reads. The issue write is
+independent of the exact-path comparison, file selection and review URL.
 
 Shared pure review analysis derives canonical selection subjects and count scopes
 from server facts. It contains no rendered hierarchy or expansion. The navigator

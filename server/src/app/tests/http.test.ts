@@ -24,6 +24,10 @@ test("HTTP page and API operations have consistent routing failures", async (t) 
 		prototypeDirectory,
 		listChunkPlans: async () => ({ status: "none", issue: null, stale: false, entries: [], defaultPlanPath: null }),
 		catalogRequests: { run: (work) => work(new AbortController().signal, (pending) => pending) },
+		listIssueChoices: async () => ({ status: "unavailable", plansDirectory: null, entries: [] }),
+		selectCurrentIssue: async () => {
+			throw new Error("Unexpected current issue write");
+		},
 		inspectCurrentIssue: () => ({ status: "none", issue: null, stale: false }),
 		inspectSelectedHub: () => ({
 			source: { status: "unconfigured", url: null },
@@ -66,6 +70,7 @@ test("HTTP page and API operations have consistent routing failures", async (t) 
 		assert.equal(catalog.status, 200);
 		assert.equal(catalog.headers.get("cache-control"), "no-store");
 		assert.equal((await app.request("/api/issues/current", { method, headers })).status, 200);
+		assert.equal((await app.request("/api/issues/choices", { method, headers })).status, 200);
 	}
 	const selection = await app.request("/api/server-hub/selection", { headers });
 	assert.equal(selection.status, 200);
@@ -110,6 +115,7 @@ test("HTTP page and API operations have consistent routing failures", async (t) 
 		"/api/workspace",
 		"/api/changes",
 		"/api/issues/current/chunk-plans",
+		"/api/issues/choices",
 		"/api/changes/analysis",
 		"/api/changes/file",
 		"/api/server-hub/selection",
@@ -124,6 +130,13 @@ test("HTTP page and API operations have consistent routing failures", async (t) 
 			assert.equal(unsupported.headers.get("access-control-allow-origin"), null);
 		}
 	}
+	const foreignWrite = await app.request("/api/issues/current", {
+		method: "PUT",
+		headers: { ...headers, origin: "http://foreign:43210", "content-type": "application/json" },
+		body: JSON.stringify({ forgeDirectory: "plans/Dev/42-Issue" }),
+	});
+	assert.equal(foreignWrite.status, 403);
+	assert.deepEqual(await foreignWrite.json(), { error: { code: "forbidden", message: "Request forbidden" } });
 	const prototype = await app.request("/prototype/", { headers });
 	assert.equal(prototype.status, 200);
 	assert.equal(await prototype.text(), "prototype fixture");
@@ -166,6 +179,10 @@ test("access rejection precedes all paths and unexpected failures reveal no diag
 	const app = createHttpApp({
 		listChunkPlans: async () => ({ status: "none", issue: null, stale: false, entries: [], defaultPlanPath: null }),
 		catalogRequests: { run: (work) => work(new AbortController().signal, (pending) => pending) },
+		listIssueChoices: async () => ({ status: "unavailable", plansDirectory: null, entries: [] }),
+		selectCurrentIssue: async () => {
+			throw new Error("Unexpected current issue write");
+		},
 		inspectCurrentIssue: () => {
 			throw new Error("secret issue failure");
 		},

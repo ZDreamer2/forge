@@ -1,10 +1,27 @@
 import assert from "node:assert/strict";
-import fs, { mkdir, mkdtemp, readdir, readFile, rm, rmdir, symlink, writeFile } from "node:fs/promises";
+import fs, {
+	chmod,
+	lstat,
+	mkdir,
+	mkdtemp,
+	readdir,
+	readFile,
+	rename,
+	rm,
+	rmdir,
+	symlink,
+	writeFile,
+} from "node:fs/promises";
 import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { ConfigurationError, type ConfigurationRead, createConfiguration } from "../index.ts";
+import {
+	ConfigurationError,
+	type ConfigurationRead,
+	CurrentIssueTargetChangedError,
+	createConfiguration,
+} from "../index.ts";
 
 async function fixture(t: { after(fn: () => Promise<void>): void }) {
 	const root = await mkdtemp(join(tmpdir(), "forge-current-issue-"));
@@ -213,6 +230,55 @@ test("atomic replacement failure cleans temporary files and lock without publish
 	assert.deepEqual((await readdir(join(f.locations.guidanceDirectory, ".local"))).sort(), [".gitignore", "state.json"]);
 });
 
+test("an exact chooser write rejects a retargeted path without touching accepted state", async (t) => {
+	const f = await fixture(t);
+	const owner = await createConfiguration(f.locations);
+	await owner.writeCurrentIssue("old");
+	const before = await readFile(f.state);
+	const accepted = owner.readCurrentIssue();
+	const scope = join(f.locations.workspaceRoot, "plans/Dev");
+	await mkdir(join(scope, "actual"), { recursive: true });
+	await symlink(join(scope, "actual"), join(scope, "retargeted"), "dir");
+	await assert.rejects(owner.writeExactCurrentIssue("plans/Dev/retargeted"), CurrentIssueTargetChangedError);
+	assert.strictEqual(owner.readCurrentIssue(), accepted);
+	assert.deepEqual(await readFile(f.state), before);
+	assert.deepEqual((await readdir(join(f.locations.guidanceDirectory, ".local"))).sort(), [".gitignore", "state.json"]);
+	const selected = await owner.writeCurrentIssue("plans/Dev/retargeted");
+	assert.deepEqual(selected, { available: true, directory: join(scope, "actual"), stale: false });
+	assert.deepEqual(await contents(f.state), { current_issue: { directory: "plans/Dev/actual" } });
+});
+
+test("chooser writes preserve the target of a linked private ignore file and refuse a linked state directory", async (t) => {
+	const f = await fixture(t);
+	const local = join(f.locations.guidanceDirectory, ".local");
+	const ignore = join(local, ".gitignore");
+	const reviewed = join(f.locations.workspaceRoot, "reviewed.txt");
+	const selected = "plans/Dev/selected";
+	const other = "plans/Dev/other";
+	await mkdir(local);
+	await mkdir(join(f.locations.workspaceRoot, selected), { recursive: true });
+	await mkdir(join(f.locations.workspaceRoot, other));
+	await writeFile(reviewed, "reviewed bytes\n");
+	await symlink(reviewed, ignore);
+	const owner = await createConfiguration(f.locations);
+
+	await owner.writeExactCurrentIssue(selected);
+	assert.equal(await readFile(reviewed, "utf8"), "reviewed bytes\n");
+	assert.equal(await readFile(ignore, "utf8"), "*\n");
+	assert.deepEqual(await contents(f.state), { current_issue: { directory: selected } });
+	await chmod(ignore, 0o640);
+	await owner.writeExactCurrentIssue(other);
+	assert.equal((await lstat(ignore)).mode & 0o777, 0o640);
+	const accepted = owner.readCurrentIssue();
+
+	const parked = join(f.root, "parked");
+	await rename(local, parked);
+	await symlink(parked, local);
+	await assert.rejects(owner.writeExactCurrentIssue(selected), ConfigurationError);
+	assert.strictEqual(owner.readCurrentIssue(), accepted);
+	assert.deepEqual(await contents(f.state), { current_issue: { directory: other } });
+});
+
 test("queued reloads and writes preserve operation order and reread after contention", async (t) => {
 	const f = await fixture(t);
 	const owner = await createConfiguration(f.locations);
@@ -244,7 +310,17 @@ test("queued reloads and writes preserve operation order and reread after conten
 	const second = owner.writeCurrentIssue("second");
 	await writeFile(f.state, JSON.stringify({ fresh: { retained: true }, current_issue: { directory: "external" } }));
 	await rmdir(f.lock);
-	await Promise.all([first, reload, second]);
+	const [firstObservation, , secondObservation] = await Promise.all([first, reload, second]);
+	assert.deepEqual(firstObservation, {
+		available: true,
+		directory: join(f.locations.workspaceRoot, "first"),
+		stale: false,
+	});
+	assert.deepEqual(secondObservation, {
+		available: true,
+		directory: join(f.locations.workspaceRoot, "second"),
+		stale: false,
+	});
 	assert.equal(value(owner.readCurrentIssue()), join(f.locations.workspaceRoot, "second"));
 	assert.deepEqual(await contents(f.state), { fresh: { retained: true }, current_issue: { directory: "second" } });
 });

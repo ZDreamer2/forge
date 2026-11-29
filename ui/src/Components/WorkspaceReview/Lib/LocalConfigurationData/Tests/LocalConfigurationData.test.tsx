@@ -11,7 +11,7 @@ import { ForgeTheme } from "../../../../ForgeTheme/ForgeTheme";
 import { ServerSwitcher } from "../../../Components/ServerSwitcher/ServerSwitcher";
 import { useChunkPlans } from "../../ChunkPlansData/ChunkPlansData";
 import { useCurrentIssue } from "../../CurrentIssueData/CurrentIssueData";
-import { useReloadLocalConfiguration } from "../LocalConfigurationData";
+import { useLocalConfigurationActions } from "../LocalConfigurationData";
 
 const suite = createTestSuiteLifecycle({
 	beforeCancel: [() => cleanup()],
@@ -49,23 +49,25 @@ it("preserves partial reload outcomes and reconciles readers even after the oper
 	);
 	const reader = renderHook(() => useCurrentIssue(), { wrapper });
 	const plans = renderHook(() => useCatalogReader(), { wrapper });
-	const operation = renderHook(() => useReloadLocalConfiguration(), { wrapper });
+	const operation = renderHook(useLocalConfigurationActions, { wrapper });
 	await waitFor(() => expect(reader.result.current.data?.issue?.forgeDirectory).toBe(directory));
 	await waitFor(() => expect(plans.result.current.catalog.data?.issue?.forgeDirectory).toBe(directory));
 	await act(async () => {
-		const result = await operation.result.current.mutateAsync();
+		const result = await operation.result.current.reload();
 		expect(result).toEqual(partial);
 	});
-	await waitFor(() => expect(operation.result.current.isSuccess).toBe(true));
-	expect(operation.result.current.data?.concerns.serverHubUrl).toEqual(partial.concerns.serverHubUrl);
-	expect(reader.result.current.data?.issue?.forgeDirectory).toBe("plans/43-AcceptedDespiteHubRejection");
-	expect(plans.result.current.catalog.data?.issue?.forgeDirectory).toBe("plans/43-AcceptedDespiteHubRejection");
+	await waitFor(() => {
+		expect(reader.result.current.data?.issue?.forgeDirectory).toBe("plans/43-AcceptedDespiteHubRejection");
+		expect(plans.result.current.catalog.data?.issue?.forgeDirectory).toBe("plans/43-AcceptedDespiteHubRejection");
+	});
 
 	const pending = network.deferResponse();
 	network.use(http.post("http://localhost/api/configuration/reload", ({ request }) => pending.handle(request)));
 	let completion: Promise<ConfigurationReload> | undefined;
 	await act(async () => {
-		completion = operation.result.current.mutateAsync();
+		completion = operation.result.current.reload();
+		expect(operation.result.current.selectIssue("plans/45-Conflict")).toBeUndefined();
+		expect(operation.result.current.reload()).toBeUndefined();
 	});
 	await waitFor(() => expect(pending.request).toBeDefined());
 	operation.unmount();
@@ -75,8 +77,10 @@ it("preserves partial reload outcomes and reconciles readers even after the oper
 		pending.release(Response.json(accepted));
 		expect(await completion).toEqual(accepted);
 	});
-	await waitFor(() => expect(reader.result.current.data?.issue?.forgeDirectory).toBe(directory));
-	expect(plans.result.current.catalog.data?.issue?.forgeDirectory).toBe(directory);
+	await waitFor(() => {
+		expect(reader.result.current.data?.issue?.forgeDirectory).toBe(directory);
+		expect(plans.result.current.catalog.data?.issue?.forgeDirectory).toBe(directory);
+	});
 });
 
 function useCatalogReader() {
@@ -109,24 +113,22 @@ it("reconciles catalog after reload transport rejection and retains useful rows 
 		http.post("http://localhost/api/configuration/reload", () => new Response(null, { status: 503 })),
 	);
 	const reader = renderHook(() => useCatalogReader(), { wrapper });
-	const operation = renderHook(() => useReloadLocalConfiguration(), { wrapper });
+	const operation = renderHook(useLocalConfigurationActions, { wrapper });
 	await waitFor(() => expect(reader.result.current.catalog.isSuccess).toBe(true));
 	await act(async () => {
-		await expect(operation.result.current.mutateAsync()).rejects.toThrow("Configuration reload failed");
+		await expect(operation.result.current.reload()).rejects.toThrow("Configuration reload failed");
 	});
 	expect(catalogCalls).toBe(2);
-	await waitFor(() => expect(operation.result.current.isError).toBe(true));
-	expect(reader.result.current.catalog.data?.stale).toBe(true);
+	await waitFor(() => expect(reader.result.current.catalog.data?.stale).toBe(true));
 	expect(reader.result.current.catalog.data?.defaultPlanPath).toBe("plans/42-Retained/10-Plan/ChunkPlan.md");
 	network.use(
 		http.post("http://localhost/api/configuration/reload", () => Response.json(configurationReloadResult())),
 		http.get("http://localhost/api/issues/current/chunk-plans", () => new Response(null, { status: 503 })),
 	);
 	await act(async () => {
-		await operation.result.current.mutateAsync();
+		await expect(operation.result.current.reload()).resolves.toEqual(configurationReloadResult());
 	});
 	await waitFor(() => expect(reader.result.current.catalog.isError).toBe(true));
-	expect(operation.result.current.isSuccess).toBe(true);
 	expect(reader.result.current.catalog.data?.stale).toBe(true);
 	expect(reader.result.current.catalog.data?.entries).toEqual(catalog("plans/42-Retained").entries);
 	network.use(
@@ -187,12 +189,12 @@ it("retires a pre-reload catalog read and publishes the accepted catalog without
 			{ wrapper },
 		);
 		const reader = renderHook(() => useCatalogReader(), { wrapper });
-		const operation = renderHook(() => useReloadLocalConfiguration(), { wrapper });
+		const operation = renderHook(useLocalConfigurationActions, { wrapper });
 		await waitFor(() => expect(oldSignal).toBeDefined());
 		await waitFor(() => expect(client.isFetching({ queryKey: ["server-hub-selection"] })).toBe(0));
 		let completion: Promise<ConfigurationReload> | undefined;
 		await act(async () => {
-			completion = operation.result.current.mutateAsync();
+			completion = operation.result.current.reload();
 		});
 		await waitFor(() => expect(hubCalls).toBe(2));
 		await waitFor(() => expect(reader.result.current.catalog.data?.issue?.forgeDirectory).toBe("plans/43-Accepted"));

@@ -34,9 +34,11 @@
 
 ## Release boundary
 
-This public MIT package has a provisional configuration contract. It supplies the
-read-only workspace server and review UI, not an agent collaboration product. Review
-both source history and the packed artifact for private material before upload.
+This public MIT package provides workspace review, not an agent collaboration
+product. Compared files and Git state remain read-only; the provisional
+configuration contract includes the chooser's write to private workspace selection
+state. Review both source history and the packed artifact for private material
+before upload.
 Package contents are limited to built `dist/`, package metadata, README and
 LICENSE; no install hooks run.
 

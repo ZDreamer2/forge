@@ -1,11 +1,13 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
+import fs, { mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from "node:fs/promises";
 import { request } from "node:http";
+import { syncBuiltinESMExports } from "node:module";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { type TestContext, test } from "node:test";
+import { setTimeout as delay } from "node:timers/promises";
 import type { ChunkPlanCatalog, WorkspaceAnalysis, WorkspaceChanges } from "../../components/api-contract/index.ts";
 import { rootedCodebases } from "../../components/workspace-config/index.ts";
 import { start } from "../startup.ts";
@@ -89,6 +91,98 @@ test("current issue follows explicit reload, retains failed selections and recov
 	await rm(statePath);
 	await reloadAt(server.address);
 	assert.deepEqual(await inspect(), { status: "none", issue: null, stale: false });
+});
+
+test("current issue chooser persists the exact path, keeps unrelated state and rejects a live ineligible target", async (t) => {
+	const input = await fixture(t);
+	const first = "plans/Dev/42-Alpha";
+	const second = "plans/Dev/42-Beta";
+	const other = "plans/Other/42-Beta";
+	for (const issue of [first, second, other]) await mkdir(join(input.root, issue), { recursive: true });
+	await writeFixtureFile(join(input.root, ".env"), "BC_AI_AGENT_DEV_NAME=Dev\n");
+	const statePath = join(input.root, "docs/forge/workspace/.local/state.json");
+	await writeFixtureFile(
+		statePath,
+		`{"current_issue":{"directory":"${first}"},"private":{"value":9007199254740993}}\n`,
+	);
+	const server = await start(input.options);
+	t.after(server.close);
+	const choices = await fetch(`${server.address}/api/issues/choices`);
+	assert.equal(choices.status, 200);
+	assert.deepEqual(await choices.json(), {
+		status: "available",
+		plansDirectory: "plans/Dev",
+		entries: [first, second].map((forgeDirectory) => ({ forgeDirectory })),
+	});
+	const url = `${server.address}/api/issues/current`;
+	const save = (forgeDirectory: string) =>
+		fetch(url, {
+			method: "PUT",
+			headers: { "content-type": "application/json" },
+			body: JSON.stringify({ forgeDirectory }),
+		});
+	const saved = await save(second);
+	assert.equal(saved.status, 200);
+	const accepted = { status: "selected", issue: { id: "42", forgeDirectory: second }, stale: false };
+	assert.deepEqual(await saved.json(), accepted);
+	const before = await readFile(statePath, "utf8");
+	assert.equal(JSON.parse(before).current_issue.directory, second);
+	assert.match(before, /"value": 9007199254740993/);
+	await rm(join(input.root, first), { recursive: true });
+	await symlink(join(input.root, other), join(input.root, first), "dir");
+	for (const ineligible of [first, other]) {
+		const denied = await save(ineligible);
+		assert.equal(denied.status, 400);
+		assert.deepEqual(await denied.json(), { error: { code: "invalid_request", message: "Invalid request" } });
+	}
+	assert.equal(await readFile(statePath, "utf8"), before);
+	assert.deepEqual(await (await fetch(url)).json(), accepted);
+	await reloadAt(server.address);
+	assert.deepEqual(await (await fetch(url)).json(), accepted);
+});
+
+test("shutdown drains an admitted current issue write after its HTTP client disconnects", {
+	timeout: 5000,
+}, async (t) => {
+	const input = await fixture(t);
+	const selected = "plans/Dev/42-Issue";
+	const statePath = join(input.root, "docs/forge/workspace/.local/state.json");
+	await mkdir(join(input.root, selected), { recursive: true });
+	const server = await start({ ...input.options, env: { ...input.options.env, BC_AI_AGENT_DEV_NAME: "Dev" } });
+	const began = Promise.withResolvers<void>();
+	const release = Promise.withResolvers<void>();
+	const originalRename = fs.rename;
+	t.mock.method(fs, "rename", async (...args: Parameters<typeof fs.rename>) => {
+		if (args[1] === statePath) {
+			began.resolve();
+			await release.promise;
+		}
+		return originalRename(...args);
+	});
+	syncBuiltinESMExports();
+	t.after(async () => {
+		release.resolve();
+		await server.close();
+		t.mock.restoreAll();
+		syncBuiltinESMExports();
+	});
+	const client = request(`${server.address}/api/issues/current`, {
+		method: "PUT",
+		headers: { "content-type": "application/json" },
+	});
+	client.on("error", () => {});
+	const disconnected = Promise.withResolvers<void>();
+	client.once("close", () => disconnected.resolve());
+	client.end(JSON.stringify({ forgeDirectory: selected }));
+	await began.promise;
+	client.destroy();
+	await disconnected.promise;
+	const closing = server.close();
+	assert.equal(await Promise.race([closing.then(() => true), delay(100, false)]), false);
+	await assert.rejects(readFile(statePath), { code: "ENOENT" });
+	release.resolve();
+	await closing;
+	assert.deepEqual(JSON.parse(await readFile(statePath, "utf8")), { current_issue: { directory: selected } });
 });
 
 test("ChunkPlan catalog follows accepted reload scope and leaves exact-path comparisons independent", async (t) => {

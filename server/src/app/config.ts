@@ -8,6 +8,7 @@ export interface Config {
 	readonly guidanceDirectory: string;
 	readonly userConfigDirectory: string;
 	readonly port: number;
+	readonly developer: string | undefined;
 }
 
 interface ConfigInput {
@@ -18,7 +19,6 @@ interface ConfigInput {
 
 export async function loadConfig({ workspace, cwd, env }: ConfigInput): Promise<Readonly<Config>> {
 	const guidance = env.ZD_AI_FORGE_WORKSPACE_GUIDE || "docs/forge/workspace";
-	const processPort = env.ZD_AI_FORGE_PORT;
 	const selected = resolve(cwd, workspace);
 	if (!(await stat(selected)).isDirectory()) {
 		throw new Error("Workspace must be a directory");
@@ -28,31 +28,40 @@ export async function loadConfig({ workspace, cwd, env }: ConfigInput): Promise<
 	if (!(await stat(configPath)).isFile()) {
 		throw new Error("Workspace configuration must be a forge-workspace.yaml file in the selected guidance folder");
 	}
-	const dotenvPort = await readDotenvPort(join(root, ".env"));
-	const value = processPort || dotenvPort || "";
+	const dotenv = await readWorkspaceDotenv(join(root, ".env"));
+	const value = env.ZD_AI_FORGE_PORT || dotenv.ZD_AI_FORGE_PORT || "";
 	if (!/^[0-9]{1,5}$/.test(value) || Number(value) < 1024 || Number(value) > 65535) {
 		throw new Error("ZD_AI_FORGE_PORT must be an ASCII decimal TCP port from 1024 through 65535");
 	}
 	const xdg = env.XDG_CONFIG_HOME;
 	const userConfigDirectory = join(xdg && isAbsolute(xdg) ? xdg : join(env.HOME || homedir(), ".config"), "zd-forge");
+	const developer = env.BC_AI_AGENT_DEV_NAME || dotenv.BC_AI_AGENT_DEV_NAME;
 	return Object.freeze({
 		root,
 		configPath,
 		guidanceDirectory: dirname(configPath),
 		userConfigDirectory,
 		port: Number(value),
+		developer: developerFolder(developer),
 	});
 }
 
-async function readDotenvPort(path: string): Promise<string | undefined> {
+function developerFolder(value: string | undefined): string | undefined {
+	// Keep the literal folder setting aligned with Forge's server setup assessment.
+	if (!value || value !== value.trim() || value === "." || value === "..") return undefined;
+	if (["/", "\\", "\0", "\r", "\n"].some((character) => value.includes(character))) return undefined;
+	return value;
+}
+
+async function readWorkspaceDotenv(path: string) {
+	const settings: Partial<Record<"ZD_AI_FORGE_PORT" | "BC_AI_AGENT_DEV_NAME", string>> = {};
 	let text: string;
 	try {
 		text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(await readFile(path));
 	} catch (error) {
-		if (error instanceof Error && "code" in error && error.code === "ENOENT") return undefined;
+		if (error instanceof Error && "code" in error && error.code === "ENOENT") return settings;
 		throw new Error("Cannot read the workspace .env file as UTF-8");
 	}
-	let port: string | undefined;
 	// Match the workspace's narrow dotenv syntax: no interpolation, escapes,
 	// inline comments or multiline values; the last assignment wins.
 	// biome-ignore lint/suspicious/noControlCharactersInRegex: Python splitlines recognizes these separators.
@@ -61,12 +70,14 @@ async function readDotenvPort(path: string): Promise<string | undefined> {
 		if (!line || line.startsWith("#")) continue;
 		if (line.startsWith("export ")) line = line.slice(7).trimStart();
 		const separator = line.indexOf("=");
-		if (separator < 0 || line.slice(0, separator).trim() !== "ZD_AI_FORGE_PORT") continue;
+		if (separator < 0) continue;
+		const name = line.slice(0, separator).trim();
+		if (name !== "ZD_AI_FORGE_PORT" && name !== "BC_AI_AGENT_DEV_NAME") continue;
 		let value = line.slice(separator + 1).trim();
 		if (value.length >= 2 && (value[0] === '"' || value[0] === "'") && value.at(-1) === value[0]) {
 			value = value.slice(1, -1);
 		}
-		port = value;
+		settings[name] = value;
 	}
-	return port;
+	return settings;
 }

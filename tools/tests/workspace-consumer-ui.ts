@@ -1,8 +1,17 @@
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import {
+	existsSync,
+	mkdirSync,
+	mkdtempSync,
+	readFileSync,
+	renameSync,
+	rmdirSync,
+	rmSync,
+	writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { type Browser, chromium, type Locator, type Page } from "playwright";
+import { type Browser, chromium, type Locator, type Page, type Request } from "playwright";
 import type {
 	AnalysisWireNode,
 	ServerHubSelection,
@@ -14,7 +23,7 @@ type Deps = {
 	address: string;
 	workspace: string;
 	workspaceName: string;
-	sourceState: (workspace: string) => unknown;
+	sourceState: (workspace: string) => { files: Record<string, string>; repositories: unknown };
 	run(command: string, args: string[], cwd: string): string;
 };
 
@@ -138,17 +147,103 @@ async function workingGeometry(page: Page) {
 	]);
 }
 
+async function verifyIssueChoiceDuringReview(
+	page: Page,
+	paths: { issue: string; nextIssue: string; foreignIssue: string; nextPlan: string; screenshots: string },
+) {
+	const { issue, nextIssue, foreignIssue, nextPlan, screenshots } = paths;
+	const trigger = (path: string) => page.getByRole("button", { name: `Switch current issue: ${path}`, exact: true });
+	const dialog = page.getByRole("dialog", { name: "Switch current issue", exact: true });
+	const currentTrigger = trigger(issue);
+	const nextTrigger = trigger(nextIssue);
+	const currentChoice = dialog.getByRole("button", { name: issue, exact: true });
+	const nextChoice = dialog.getByRole("button", { name: nextIssue, exact: true });
+	const viewer = page.getByRole("region", { name: "Selection details", exact: true });
+	const visiblePatch = viewer.locator("diffs-container [data-line]").filter({ hasText: "Preview café" }).first();
+	const picker = page.getByRole("button", { name: "Change comparison", exact: true });
+	const exactReviewUrl = page.url();
+	const reviewRequests: string[] = [];
+	let choiceReads = 0;
+	const recordRequest = (request: Request) => {
+		const path = new URL(request.url()).pathname;
+		if (path === "/api/issues/choices") choiceReads++;
+		if (path === "/api/changes/analysis" || path === "/api/changes/file") reviewRequests.push(request.url());
+	};
+	page.on("request", recordRequest);
+	try {
+		await currentTrigger.hover();
+		await currentTrigger.focus();
+		// Observe absence after the hover delay used by the comparison picker.
+		await page.waitForTimeout(400);
+		assert.equal(await dialog.count(), 0, "Hover and focus leave the issue chooser closed");
+		assert.equal(choiceReads, 0);
+		await currentTrigger.click();
+		await currentChoice.waitFor();
+		assert.equal(await currentChoice.getAttribute("aria-current"), "true");
+		await nextChoice.waitFor();
+		assert.equal(await dialog.getByText("plans/Browser/", { exact: true }).isVisible(), true);
+		assert.equal(await dialog.getByText(foreignIssue, { exact: true }).count(), 0);
+		await page.keyboard.press("Escape");
+		await dialog.waitFor({ state: "hidden" });
+		await currentTrigger.and(page.locator(":focus")).waitFor();
+		assert.equal(page.url(), exactReviewUrl);
+
+		await page.keyboard.press("Enter");
+		await nextChoice.waitFor();
+		assert.equal(choiceReads, 2, "Each activation reads the current choices");
+		await nextChoice.click();
+		await dialog.waitFor({ state: "hidden" });
+		await nextTrigger.and(page.locator(":focus")).waitFor();
+		await picker.focus();
+		await page.keyboard.press("Enter");
+		const chunk = page.getByRole("menuitem", { name: "ChunkPlan", exact: true });
+		await chunk.focus();
+		await page.keyboard.press("ArrowRight");
+		await page.getByRole("menuitem", { name: `Chunk 11: New scope · ${nextPlan}`, exact: true }).waitFor();
+		const oldPlans = page.getByRole("menuitem").filter({ hasText: `${issue}/` });
+		assert.equal(await oldPlans.count(), 0);
+		await page.keyboard.press("Escape");
+		assert.equal(page.url(), exactReviewUrl, "Choosing an issue preserves the exact comparison and file URL");
+		await visiblePatch.waitFor();
+		assert.deepEqual(reviewRequests, [], "Choosing an issue sends no analysis or file-patch request");
+	} finally {
+		page.off("request", recordRequest);
+	}
+
+	await page.reload();
+	await nextTrigger.waitFor();
+	await visiblePatch.waitFor();
+	assert.equal(page.url(), exactReviewUrl, "Page reload preserves the comparison and file after the issue write");
+	await page.setViewportSize({ width: 600, height: 800 });
+	const path = nextTrigger.getByText(nextIssue, { exact: true });
+	assert.equal(await path.getAttribute("title"), nextIssue);
+	assert.ok(await path.evaluate((element) => element.scrollWidth > element.clientWidth));
+	await page.screenshot({ path: join(screenshots, "current-issue-chooser-narrow.png") });
+}
+
 async function verifyInstalledChunkPlans(
 	browser: Browser,
 	{ address, workspace, sourceState }: Deps,
 	screenshots: string,
 ) {
 	const issue = "plans/Browser/777-picker # % ? café";
+	const nextIssue = `plans/Browser/777-${"second-issue-".repeat(14)}café`;
+	const foreignIssue = "plans/Other/777-Unavailable";
+	const nextPlan = `${nextIssue}/11-New scope/ChunkPlan.md`;
 	const planA = `${issue}/09-Preview/ChunkPlan.md`;
 	const planB = `${issue}/10-Next/ChunkPlan.md`;
 	const older = `${issue}/02-Older/ChunkPlan.md`;
-	const statePath = join(workspace, "docs/forge/workspace/.local/state.json");
+	const stateRelativePath = "docs/forge/workspace/.local/state.json";
+	const statePath = join(workspace, stateRelativePath);
+	const ignorePath = join(dirname(statePath), ".gitignore");
 	const originalState = existsSync(statePath) ? readFileSync(statePath) : undefined;
+	const originalIgnore = existsSync(ignorePath) ? readFileSync(ignorePath) : undefined;
+	const fixtureParents = [
+		dirname(statePath),
+		join(workspace, "plans/Browser"),
+		join(workspace, "plans/Other"),
+		join(workspace, "plans"),
+	].filter((path) => !existsSync(path));
 	const updatePath = "app/plan-preview-update.md";
 	const createPath = "app/plan-preview-create.md";
 	const deletePath = "app/plan-preview-delete.md";
@@ -194,12 +289,16 @@ async function verifyInstalledChunkPlans(
 	};
 	try {
 		write(planA, planText);
+		write(nextPlan, planText);
+		write(`${foreignIssue}/01-Private/ChunkPlan.md`, planText);
 		write(older, planText);
 		for (let index = 0; index < 20; index++) write(`${issue}/00-Archive-${index}/ChunkPlan.md`, planText);
 		write(updatePath, baseline);
 		write(deletePath, "Delete baseline\n");
 		mkdirSync(dirname(statePath), { recursive: true });
-		writeFileSync(statePath, JSON.stringify({ current_issue: { directory: issue } }));
+		const priorState = { current_issue: { directory: issue }, fixture: { preserve: true } };
+		writeFileSync(statePath, JSON.stringify(priorState));
+		writeFileSync(ignorePath, "*\n");
 		await page.request.post(`${address}/api/configuration/reload`, { data: {} });
 		const before = sourceState(workspace);
 		const catalog = await page.request.get(`${address}/api/issues/current/chunk-plans`);
@@ -353,21 +452,38 @@ async function verifyInstalledChunkPlans(
 		await chosen(older, createPath);
 		await viewer.locator("diffs-container [data-line]").filter({ hasText: "Preview café" }).first().waitFor();
 		assert.deepEqual(sourceState(workspace), withNext, "Refresh/history/menu reads preserve source and Git contents");
+		await verifyIssueChoiceDuringReview(page, { issue, nextIssue, foreignIssue, nextPlan, screenshots });
+		assert.deepEqual(JSON.parse(readFileSync(statePath, "utf8")), {
+			...priorState,
+			current_issue: { directory: nextIssue },
+		});
+		const afterChoice = sourceState(workspace);
+		delete withNext.files[stateRelativePath];
+		delete afterChoice.files[stateRelativePath];
+		assert.deepEqual(afterChoice, withNext, "The issue selection write preserves compared files and Git contents");
 		assert.deepEqual(errors, []);
 		console.log(
 			"Installed Chromium ChunkPlans: numeric default, catalog refresh without reselection, exact encoded paths, synthetic CREATE/UPDATE/DELETE, selectable refusal, represented hook byte sizes, portal/keyboard/narrow submenu, history/reload and read-only source/Git snapshots passed",
 		);
+		console.log(
+			"Installed Chromium issue chooser: developer scope, exact path, pointer/keyboard activation, focus return, persisted selection, new catalog, retained review and source/Git snapshots passed",
+		);
 	} finally {
 		await page.close();
 		for (const path of [updatePath, deletePath]) rmSync(join(workspace, path), { force: true });
-		rmSync(join(workspace, issue), { recursive: true, force: true });
+		for (const path of [issue, nextIssue, foreignIssue])
+			rmSync(join(workspace, path), { recursive: true, force: true });
 		if (originalState) writeFileSync(statePath, originalState);
 		else rmSync(statePath, { force: true });
-		await fetch(`${address}/api/configuration/reload`, {
+		if (originalIgnore) writeFileSync(ignorePath, originalIgnore);
+		else rmSync(ignorePath, { force: true });
+		for (const path of fixtureParents) if (existsSync(path)) rmdirSync(path);
+		const restored = await fetch(`${address}/api/configuration/reload`, {
 			method: "POST",
 			headers: { "Content-Type": "application/json" },
 			body: "{}",
 		});
+		assert.equal(restored.status, 200);
 	}
 }
 

@@ -1,12 +1,15 @@
 import type { ConfigurationReload } from "@forge/api-contract";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useIsMutating, useMutation, useQueryClient } from "@tanstack/react-query";
 import { refreshServerHubSelection } from "../../Components/ServerSwitcher/ServerSwitcherApi";
+import { configurationMutations } from "../../Internal/configurationMutationKeys";
 import { refreshChunkPlans } from "../ChunkPlansData/ChunkPlansData";
-import { refreshCurrentIssue } from "../CurrentIssueData/CurrentIssueData";
+import { refreshCurrentIssue, useSelectCurrentIssue } from "../CurrentIssueData/CurrentIssueData";
 
-export function useReloadLocalConfiguration() {
+export function useLocalConfigurationActions() {
 	const client = useQueryClient();
-	return useMutation({
+	const selection = useSelectCurrentIssue();
+	const reload = useMutation({
+		mutationKey: configurationMutations.reload.mutationKey,
 		networkMode: "always",
 		retry: false,
 		mutationFn: async (): Promise<ConfigurationReload> => {
@@ -23,12 +26,23 @@ export function useReloadLocalConfiguration() {
 		onSuccess: async () => {
 			await Promise.allSettled([
 				refreshChunkPlans(client, false),
-				refreshCurrentIssue(client),
+				refreshCurrentIssue(client, false),
 				refreshServerHubSelection(client),
 			]);
 		},
 		onError: async () => {
-			await refreshChunkPlans(client, true);
+			await Promise.allSettled([refreshChunkPlans(client, true), refreshCurrentIssue(client, true)]);
 		},
 	});
+	const savingIssue = useIsMutating(configurationMutations.selectIssue) > 0;
+	const reloading = useIsMutating(configurationMutations.reload) > 0;
+	// Read admission from the cache, not a render snapshot. Each mutation is
+	// pending there through acknowledgment handling, even after unmount.
+	const busy = () => client.isMutating(configurationMutations.all) > 0;
+	return {
+		savingIssue,
+		reloading,
+		selectIssue: (forgeDirectory: string) => (busy() ? undefined : selection.mutateAsync({ forgeDirectory })),
+		reload: () => (busy() ? undefined : reload.mutateAsync()),
+	};
 }

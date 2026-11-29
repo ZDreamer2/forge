@@ -1,5 +1,5 @@
 import { join } from "node:path";
-import { loadCurrentIssue, writeCurrentIssue } from "./current-issue.ts";
+import { type CurrentIssueWriteMode, loadCurrentIssue, writeCurrentIssue } from "./current-issue.ts";
 import {
 	type ConcernReloadResult,
 	type ConfigurationLocations,
@@ -106,19 +106,25 @@ export async function createConfiguration(deps: ConfigurationLocations) {
 		});
 	}
 	await reload();
+	function observeCurrentIssue(): CurrentIssueSelection {
+		const { accepted, stale } = currentIssue.observe();
+		return accepted.available
+			? Object.freeze({ available: true, directory: accepted.value, stale })
+			: Object.freeze({ available: false, stale: true });
+	}
+	function commitCurrentIssue(directory: string, mode: CurrentIssueWriteMode): Promise<CurrentIssueSelection> {
+		return serial(async () => {
+			currentIssue.accept(await writeCurrentIssue(statePath, deps.workspaceRoot, directory, mode));
+			return observeCurrentIssue();
+		});
+	}
 	return {
 		readServerHubUrl: serverHubUrl.read,
 		readServers: servers.read,
 		readCurrentIssue: currentIssue.read,
-		observeCurrentIssue(): CurrentIssueSelection {
-			const { accepted, stale } = currentIssue.observe();
-			return accepted.available
-				? Object.freeze({ available: true, directory: accepted.value, stale })
-				: Object.freeze({ available: false, stale: true });
-		},
+		observeCurrentIssue,
 		reload,
-		writeCurrentIssue(directory: string): Promise<void> {
-			return serial(async () => currentIssue.accept(await writeCurrentIssue(statePath, deps.workspaceRoot, directory)));
-		},
+		writeCurrentIssue: (directory: string) => commitCurrentIssue(directory, "resolve-directory"),
+		writeExactCurrentIssue: (directory: string) => commitCurrentIssue(directory, "exact-selection"),
 	};
 }

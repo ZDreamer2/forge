@@ -1,4 +1,5 @@
 export { createConfiguration } from "./internal/configuration.ts";
+export { CurrentIssueTargetChangedError } from "./internal/current-issue.ts";
 export {
 	type ConcernReloadResult,
 	ConfigurationError,

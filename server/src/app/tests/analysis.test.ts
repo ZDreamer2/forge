@@ -139,6 +139,10 @@ test("a failed size candidate aborts and drains the other probe before releasing
 		guidance: { workspace: [], codebases: {} },
 		listChunkPlans: async () => ({ status: "none", issue: null, stale: false, entries: [], defaultPlanPath: null }),
 		catalogRequests: { run: (work) => work(new AbortController().signal, (pending) => pending) },
+		listIssueChoices: async () => ({ status: "unavailable", plansDirectory: null, entries: [] }),
+		selectCurrentIssue: async () => {
+			throw new Error("Unexpected current issue write");
+		},
 		inspectCurrentIssue: () => ({ status: "none", issue: null, stale: false }),
 	});
 	let requestSettled = false;
@@ -224,6 +228,10 @@ test("shutdown keeps a cancelled analysis registered until its source probe is r
 		guidance: { workspace: [], codebases: {} },
 		listChunkPlans: async () => ({ status: "none", issue: null, stale: false, entries: [], defaultPlanPath: null }),
 		catalogRequests: { run: (work) => work(new AbortController().signal, (pending) => pending) },
+		listIssueChoices: async () => ({ status: "unavailable", plansDirectory: null, entries: [] }),
+		selectCurrentIssue: async () => {
+			throw new Error("Unexpected current issue write");
+		},
 		inspectCurrentIssue: () => ({ status: "none", issue: null, stale: false }),
 	});
 	const request = app.request("/api/changes/analysis", { headers: { host: "127.0.0.1:43210" } });

@@ -19,6 +19,14 @@ export type CurrentIssueContext =
 	| { status: "none"; issue: null; stale: boolean }
 	| { status: "unavailable"; issue: null; stale: true };
 
+export type IssueChoices = {
+	status: "available" | "unavailable";
+	plansDirectory: string | null;
+	entries: { forgeDirectory: string }[];
+};
+
+export type CurrentIssueSelectionInput = { forgeDirectory: string };
+
 export type WorkspaceIdentity = {
 	workspace: { root: string; name: string };
 	repositories: ({ path: string; status: "available"; gitRoot: string } | { path: string; status: "missing" })[];

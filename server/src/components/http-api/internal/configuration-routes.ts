@@ -1,6 +1,7 @@
 import { Hono } from "hono";
 import type { ConfigurationConcernReload, ConfigurationReload } from "../../api-contract/index.ts";
 import type { ConfigurationReloadResult } from "../../configuration/index.ts";
+import { readJsonBody } from "./json-body.ts";
 import { apiError } from "./wire.ts";
 
 export type ConfigurationRouteDeps = {
@@ -10,13 +11,10 @@ export type ConfigurationRouteDeps = {
 export function createConfigurationRoutes({ reloadConfiguration }: ConfigurationRouteDeps) {
 	const routes = new Hono();
 	routes.post("/configuration/reload", async (context) => {
-		if (
-			new URL(context.req.url).searchParams.size !== 0 ||
-			context.req.header("content-type")?.split(";", 1)[0]?.trim().toLowerCase() !== "application/json" ||
-			!(await emptyObjectBody(context.req.raw))
-		) {
+		if (new URL(context.req.url).searchParams.size !== 0) return context.json(apiError("invalid_request"), 400);
+		const value: unknown = await readJsonBody(context.req.raw, 1024, JSON.parse);
+		if (typeof value !== "object" || value === null || Array.isArray(value) || Object.keys(value).length !== 0)
 			return context.json(apiError("invalid_request"), 400);
-		}
 		const result = await reloadConfiguration();
 		const concern = (value: ConfigurationReloadResult["concerns"]["serverHubUrl"]): ConfigurationConcernReload => {
 			const source = { scope: value.source.scope, path: value.source.path, provenance: value.source.provenance };
@@ -44,35 +42,4 @@ export function createConfigurationRoutes({ reloadConfiguration }: Configuration
 		return context.json(apiError("method_not_allowed"), 405);
 	});
 	return routes;
-}
-
-async function emptyObjectBody(request: Request): Promise<boolean> {
-	const reader = request.body?.getReader();
-	if (!reader) return false;
-	try {
-		const chunks: Uint8Array[] = [];
-		let size = 0;
-		while (true) {
-			const { value, done } = await reader.read();
-			if (done) break;
-			size += value.byteLength;
-			if (size > 1024) {
-				void reader.cancel().catch(() => {});
-				return false;
-			}
-			chunks.push(value);
-		}
-		const bytes = new Uint8Array(size);
-		let offset = 0;
-		for (const chunk of chunks) {
-			bytes.set(chunk, offset);
-			offset += chunk.byteLength;
-		}
-		const value: unknown = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
-		return typeof value === "object" && value !== null && !Array.isArray(value) && Object.keys(value).length === 0;
-	} catch {
-		return false;
-	} finally {
-		reader.releaseLock();
-	}
 }

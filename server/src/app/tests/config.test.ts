@@ -26,8 +26,27 @@ test("resolves selected workspace from invocation CWD, canonicalizes it and free
 		guidanceDirectory: join(await realpath(input.root), "docs/forge/workspace"),
 		userConfigDirectory: join(homedir(), ".config/zd-forge"),
 		port: 12345,
+		developer: undefined,
 	});
 	assert.equal(Object.isFrozen(config), true);
+});
+
+test("developer identity uses the selected workspace dotenv and honors nonempty process precedence", async (t) => {
+	const input = await fixture(t);
+	await writeFile(join(input.directory, ".env"), "BC_AI_AGENT_DEV_NAME=wrong-workspace");
+	assert.equal((await loadConfig(input)).developer, undefined);
+	await writeFile(join(input.root, ".env"), "BC_AI_AGENT_DEV_NAME=old\nexport BC_AI_AGENT_DEV_NAME='Dev Name'\n");
+	assert.equal((await loadConfig(input)).developer, "Dev Name");
+	assert.equal((await loadConfig({ ...input, env: { ...input.env, BC_AI_AGENT_DEV_NAME: "" } })).developer, "Dev Name");
+	assert.equal(
+		(await loadConfig({ ...input, env: { ...input.env, BC_AI_AGENT_DEV_NAME: "Process" } })).developer,
+		"Process",
+	);
+	for (const developer of [".", "..", "with/slash", "with\\backslash", "inner\0null", "in\rner", "in\nner", "pad "]) {
+		const config = await loadConfig({ ...input, env: { ...input.env, BC_AI_AGENT_DEV_NAME: developer } });
+		assert.equal(config.developer, undefined, developer);
+		assert.equal(config.port, 43210);
+	}
 });
 
 test("selects default, relative and external absolute guidance using only process configuration", async (t) => {
