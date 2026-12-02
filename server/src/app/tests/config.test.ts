@@ -27,8 +27,65 @@ test("resolves selected workspace from invocation CWD, canonicalizes it and free
 		userConfigDirectory: join(homedir(), ".config/zd-forge"),
 		port: 12345,
 		developer: undefined,
+		gitLabMr: undefined,
 	});
 	assert.equal(Object.isFrozen(config), true);
+});
+
+test("GitLab settings use workspace dotenv and process values take precedence individually", async (t) => {
+	const input = await fixture(t);
+	assert.equal((await loadConfig(input)).gitLabMr, undefined);
+	await writeFile(join(input.directory, ".env"), "ZD_AI_FORGE_GITLAB_ORIGIN=https://other.example\nGITLAB_TOKEN=other");
+	await writeFile(
+		join(input.root, ".env"),
+		"ZD_AI_FORGE_GITLAB_ORIGIN='https://GitLab.example:8443/'\nGITLAB_TOKEN=file-token",
+	);
+	const config = await loadConfig(input);
+	assert.deepEqual(config.gitLabMr, { origin: "https://gitlab.example:8443", token: "file-token" });
+	assert.equal(Object.isFrozen(config.gitLabMr), true);
+	assert.deepEqual((await loadConfig({ ...input, env: { ...input.env, GITLAB_TOKEN: "process-token" } })).gitLabMr, {
+		origin: "https://gitlab.example:8443",
+		token: "process-token",
+	});
+	assert.deepEqual(
+		(await loadConfig({ ...input, env: { ...input.env, ZD_AI_FORGE_GITLAB_ORIGIN: "https://another.example" } }))
+			.gitLabMr,
+		{ origin: "https://another.example", token: "file-token" },
+	);
+});
+
+test("missing or invalid GitLab settings leave normal workspace startup configuration usable", async (t) => {
+	const input = await fixture(t);
+	for (const origin of [
+		"be.invalid",
+		"http://gitlab.example",
+		"https://gitlab.example/path",
+		"https://gitlab.example/path/..",
+		"https://gitlab.example?query",
+		"https://gitlab.example/#",
+		"https://user:secret@gitlab.example",
+		"https://@gitlab.example",
+		"https://gitlab.example\\",
+		"https://gitlab.example:0",
+		"https://gitlab.example:99999",
+		"https://gitlab.example\n",
+	]) {
+		const config = await loadConfig({
+			...input,
+			env: { ...input.env, ZD_AI_FORGE_GITLAB_ORIGIN: origin, GITLAB_TOKEN: "token" },
+		});
+		assert.equal(config.gitLabMr, undefined, origin);
+		assert.equal(config.port, 43210);
+		assert.equal(config.root, input.root);
+	}
+	for (const token of [undefined, "", "token\nsecret", "trailing-space "]) {
+		const config = await loadConfig({
+			...input,
+			env: { ...input.env, ZD_AI_FORGE_GITLAB_ORIGIN: "https://gitlab.example", GITLAB_TOKEN: token },
+		});
+		assert.equal(config.gitLabMr, undefined);
+		assert.equal(config.port, 43210);
+	}
 });
 
 test("developer identity uses the selected workspace dotenv and honors nonempty process precedence", async (t) => {

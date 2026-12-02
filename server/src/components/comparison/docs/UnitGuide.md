@@ -16,13 +16,24 @@ A live discovery can resolve baselines without freezing working bytes. A pinned
 version identifies fixed comparison inputs within the selected source; reads must
 use those inputs or fail, not fall forward to a newer version. Selection and
 version transport are outside the interface. The app's typed comparison selector
-resolves a selection to a configured source. Working changes and exact-path
-ChunkPlan are wired in production; GitLab MR acquisition remains unavailable.
+resolves a selection to a configured source. Production routing currently serves
+working changes and exact-path ChunkPlan. GitLab MR acquisition is available
+as a standalone server capability.
 `ComparisonSelection` and its structural key belong here; HTTP owns URL grammar.
 A ChunkPlan selection names a workspace-relative `ChunkPlan.md`, not an issue or
 chunk number. The selector checks syntax; the source checks participation and
 filesystem containment before opening it. HTTP routes consume the discovered
 comparison without depending on its concrete source.
+
+GitLab MR acquisition binds one available declared repository to the project
+identified by its effective Git fetch origin on the configured GitLab host.
+The private fetch uses the service account's transport configuration and
+credentials. The first saved diff version supplies the exact base and head
+commit IDs. The repository binding travels with the version identity so later reads can reacquire
+the same objects after the MR moves. Discovery can retain version and comparison
+facts. One callback owns the private Git scope for tree, blob and diff reads.
+The scope closes on completion or cancellation and releases storage after
+in-flight Git reads settle.
 
 ## Discovery and materialization
 

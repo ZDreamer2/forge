@@ -3,5 +3,7 @@ export { createFilePatch, FILE_PATCH_LIMIT, FILE_RAW_LIMIT } from "./internal/fi
 export { addedPairStatistics, compareIndexEntries, deletedPairStatistics } from "./internal/pair-statistics.ts";
 export type { GitProcess, GitResult } from "./internal/process.ts";
 export { createGitProcess, GitOutputLimitError, gitFailure, preflightRepository } from "./internal/process.ts";
+export type { RevisionScope } from "./internal/revision-store.ts";
+export { createRevisionStore, RevisionStoreError } from "./internal/revision-store.ts";
 export type { IndexEntry } from "./internal/scratch-index.ts";
 export { withScratchIndex } from "./internal/scratch-index.ts";

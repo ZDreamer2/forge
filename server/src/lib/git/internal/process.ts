@@ -17,6 +17,8 @@ export type GitProcess = (
 		objectAlternates?: string;
 		input?: Buffer;
 		scratchIndex?: string;
+		revisionScope?: boolean;
+		maxFileBytes?: number;
 	},
 ) => Promise<GitResult>;
 
@@ -43,26 +45,54 @@ export function createGitProcess(environment: Readonly<NodeJS.ProcessEnv>): GitP
 				reject(new Error("Git input exceeded the collection limit"));
 				return;
 			}
+			const maxFileBytes = options.maxFileBytes;
+			if (
+				maxFileBytes !== undefined &&
+				(!options.revisionScope || !Number.isSafeInteger(maxFileBytes) || maxFileBytes < 512 || maxFileBytes % 512)
+			) {
+				reject(new Error("Invalid Git file-write limit"));
+				return;
+			}
+			const gitArgs = [
+				"--no-optional-locks",
+				"-c",
+				"core.fsmonitor=false",
+				"-c",
+				"core.hooksPath=/dev/null",
+				"-c",
+				"gc.auto=0",
+				"-c",
+				"maintenance.auto=false",
+				"-c",
+				"diff.autoRefreshIndex=false",
+				...args,
+			];
 			const child = spawn(
-				"git",
-				[
-					"--no-optional-locks",
-					"-c",
-					"core.fsmonitor=false",
-					"-c",
-					"core.hooksPath=/dev/null",
-					"-c",
-					"gc.auto=0",
-					"-c",
-					"maintenance.auto=false",
-					"-c",
-					"diff.autoRefreshIndex=false",
-					...args,
-				],
+				maxFileBytes === undefined ? "git" : "/bin/sh",
+				maxFileBytes === undefined
+					? gitArgs
+					: [
+							"-c",
+							'ulimit -f "$1" || exit 1; shift; exec git "$@"',
+							"forge-git",
+							String(maxFileBytes / 512),
+							...gitArgs,
+						],
 				{
 					cwd,
 					env: {
 						...env,
+						...(options.revisionScope
+							? {
+									GITLAB_TOKEN: undefined,
+									GIT_NO_REPLACE_OBJECTS: "1",
+									GIT_ATTR_NOSYSTEM: "1",
+									GIT_SSH: environment.GIT_SSH,
+									GIT_SSH_COMMAND: environment.GIT_SSH_COMMAND,
+									GIT_SSH_VARIANT: environment.GIT_SSH_VARIANT,
+									SSH_ASKPASS_REQUIRE: "never",
+								}
+							: {}),
 						...(options.scratchIndex ? { GIT_INDEX_FILE: options.scratchIndex } : {}),
 						...(options.objectDirectory ? { GIT_OBJECT_DIRECTORY: options.objectDirectory } : {}),
 						...(options.objectAlternates ? { GIT_ALTERNATE_OBJECT_DIRECTORIES: options.objectAlternates } : {}),

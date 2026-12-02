@@ -1,5 +1,6 @@
 import { lstat, realpath } from "node:fs/promises";
 import { relative, resolve, sep } from "node:path";
+import type { GitProcess } from "../../../lib/git/index.ts";
 import { createScope, inside, repositoryExclusions } from "./boundaries.ts";
 import type { RepositoryResolution } from "./types.ts";
 
@@ -14,30 +15,11 @@ export async function requireLiveRepositoryScope(
 	{ allowParticipantRoot = false } = {},
 ): Promise<string> {
 	signal.throwIfAborted();
-	if (!inside(root, target)) throw new OutsideLiveRepositoryScope("Path does not participate");
-	const repository = [...repositories]
-		.sort((a, b) => b.path.length - a.path.length || Number(a.path === ".") - Number(b.path === "."))
-		.find((candidate) => inside(resolve(root, candidate.path), target));
-	if (repository?.status !== "available") throw new OutsideLiveRepositoryScope("Path does not participate");
-	const participant = resolve(root, repository.path);
+	const { participant, repository } = await liveParticipant(root, repositories, target);
 	if (target === participant && !allowParticipantRoot)
 		throw new OutsideLiveRepositoryScope("Path does not participate");
-	if (
-		(await realpath(root)) !== root ||
-		(await realpath(participant)) !== participant ||
-		(await realpath(repository.gitRoot)) !== repository.gitRoot
-	)
-		throw new OutsideLiveRepositoryScope("Workspace location changed");
-	const marker = await lstat(resolve(repository.gitRoot, ".git"));
-	if (marker.isSymbolicLink()) throw new OutsideLiveRepositoryScope("Repository metadata location changed");
-	if (participant !== repository.gitRoot) {
-		try {
-			await lstat(resolve(participant, ".git"));
-			throw new OutsideLiveRepositoryScope("Participating repository location changed");
-		} catch (error) {
-			if (!(error instanceof Error && "code" in error && error.code === "ENOENT")) throw error;
-		}
-	}
+	if (participant !== repository.gitRoot && (await participantMarker(participant)))
+		throw new OutsideLiveRepositoryScope("Participating repository location changed");
 	if (
 		target !== participant &&
 		!(await createScope(
@@ -50,4 +32,52 @@ export async function requireLiveRepositoryScope(
 		throw new OutsideLiveRepositoryScope("Path does not participate");
 	signal.throwIfAborted();
 	return repository.path;
+}
+
+/** Bind repository-root operations to the startup declaration and Git's live repository identity. */
+export async function requireLiveRepositoryRoot(
+	root: string,
+	repositories: readonly RepositoryResolution[],
+	path: string,
+	git: GitProcess,
+	signal: AbortSignal,
+): Promise<string> {
+	signal.throwIfAborted();
+	const { participant, repository } = await liveParticipant(root, repositories, resolve(root, path));
+	if (repository.path !== path) throw new OutsideLiveRepositoryScope("Repository is not declared");
+	// A directory inside the outer checkout can contain inert .git scratch metadata.
+	// Git's top-level probe distinguishes it from a replacement checkout.
+	if (participant !== repository.gitRoot && (await participantMarker(participant))?.isSymbolicLink())
+		throw new OutsideLiveRepositoryScope("Repository metadata location changed");
+	const live = await git(participant, ["rev-parse", "--show-toplevel"], { signal, maxStdoutBytes: 4096 });
+	if (live.code !== 0 || !live.stdout.equals(Buffer.from(`${repository.gitRoot}\n`)))
+		throw new OutsideLiveRepositoryScope("Participating repository location changed");
+	signal.throwIfAborted();
+	return repository.gitRoot;
+}
+
+async function liveParticipant(root: string, repositories: readonly RepositoryResolution[], target: string) {
+	if (!inside(root, target)) throw new OutsideLiveRepositoryScope("Path does not participate");
+	const repository = [...repositories]
+		.sort((a, b) => b.path.length - a.path.length || Number(a.path === ".") - Number(b.path === "."))
+		.find((candidate) => inside(resolve(root, candidate.path), target));
+	if (repository?.status !== "available") throw new OutsideLiveRepositoryScope("Path does not participate");
+	const participant = resolve(root, repository.path);
+	if (
+		(await realpath(root)) !== root ||
+		(await realpath(participant)) !== participant ||
+		(await realpath(repository.gitRoot)) !== repository.gitRoot
+	)
+		throw new OutsideLiveRepositoryScope("Workspace location changed");
+	const marker = await lstat(resolve(repository.gitRoot, ".git"));
+	if (marker.isSymbolicLink()) throw new OutsideLiveRepositoryScope("Repository metadata location changed");
+	return { repository, participant };
+}
+
+async function participantMarker(participant: string) {
+	try {
+		return await lstat(resolve(participant, ".git"));
+	} catch (error) {
+		if (!(error instanceof Error && "code" in error && error.code === "ENOENT")) throw error;
+	}
 }

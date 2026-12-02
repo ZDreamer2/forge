@@ -9,6 +9,7 @@ export interface Config {
 	readonly userConfigDirectory: string;
 	readonly port: number;
 	readonly developer: string | undefined;
+	readonly gitLabMr: Readonly<{ origin: string; token: string }> | undefined;
 }
 
 interface ConfigInput {
@@ -43,7 +44,19 @@ export async function loadConfig({ workspace, cwd, env }: ConfigInput): Promise<
 		userConfigDirectory,
 		port: Number(value),
 		developer: developerFolder(developer),
+		gitLabMr: gitLabMrSettings(
+			env.ZD_AI_FORGE_GITLAB_ORIGIN ?? dotenv.ZD_AI_FORGE_GITLAB_ORIGIN,
+			env.GITLAB_TOKEN ?? dotenv.GITLAB_TOKEN,
+		),
 	});
+}
+
+function gitLabMrSettings(origin: string | undefined, token: string | undefined): Config["gitLabMr"] {
+	if (!origin || !token || !/^[!-~]+$/.test(token)) return undefined;
+	// Validate the original spelling before URL normalizes path segments or separators.
+	if (!/^https:\/\/(?:[a-z0-9.-]+|\[[0-9a-f:]+\])(?::[0-9]+)?\/?$/i.test(origin)) return undefined;
+	const url = URL.parse(origin);
+	return url && url.port !== "0" ? Object.freeze({ origin: url.origin, token }) : undefined;
 }
 
 function developerFolder(value: string | undefined): string | undefined {
@@ -54,7 +67,9 @@ function developerFolder(value: string | undefined): string | undefined {
 }
 
 async function readWorkspaceDotenv(path: string) {
-	const settings: Partial<Record<"ZD_AI_FORGE_PORT" | "BC_AI_AGENT_DEV_NAME", string>> = {};
+	const settings: Partial<
+		Record<"ZD_AI_FORGE_PORT" | "BC_AI_AGENT_DEV_NAME" | "ZD_AI_FORGE_GITLAB_ORIGIN" | "GITLAB_TOKEN", string>
+	> = {};
 	let text: string;
 	try {
 		text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(await readFile(path));
@@ -72,7 +87,13 @@ async function readWorkspaceDotenv(path: string) {
 		const separator = line.indexOf("=");
 		if (separator < 0) continue;
 		const name = line.slice(0, separator).trim();
-		if (name !== "ZD_AI_FORGE_PORT" && name !== "BC_AI_AGENT_DEV_NAME") continue;
+		if (
+			name !== "ZD_AI_FORGE_PORT" &&
+			name !== "BC_AI_AGENT_DEV_NAME" &&
+			name !== "ZD_AI_FORGE_GITLAB_ORIGIN" &&
+			name !== "GITLAB_TOKEN"
+		)
+			continue;
 		let value = line.slice(separator + 1).trim();
 		if (value.length >= 2 && (value[0] === '"' || value[0] === "'") && value.at(-1) === value[0]) {
 			value = value.slice(1, -1);
