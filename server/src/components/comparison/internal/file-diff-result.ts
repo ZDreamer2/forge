@@ -6,6 +6,15 @@ export interface ChunkPlanIdentity {
 	readonly planPath: string;
 	readonly synthetic: true;
 }
+export interface GitLabMrIdentity {
+	readonly kind: "gitlab-mr";
+	readonly repository: string;
+	readonly iid: number;
+	readonly versionId: number;
+	readonly base: string;
+	readonly head: string;
+}
+export type SelectedComparisonIdentity = ChunkPlanIdentity | GitLabMrIdentity;
 export type ComparisonDiagnostic = ({ readonly path: string } | { readonly entry: number }) & {
 	readonly action: "CREATE" | "UPDATE" | "DELETE";
 	readonly code: string;
@@ -33,7 +42,7 @@ export interface FileDiffMetadata {
 	statistics: LineStatistics;
 }
 
-export type FileDiffResult =
+export type FileDiffResult = { readonly comparison?: GitLabMrIdentity } & (
 	| { kind: "not_changed" }
 	| {
 			kind: "unavailable";
@@ -46,4 +55,5 @@ export type FileDiffResult =
 				| { kind: "text"; patch: string }
 				| { kind: "metadata_only" }
 				| { kind: "unsupported"; reason: "binary" | "encoding" | "too_large"; limitBytes?: number }
-			));
+			))
+);

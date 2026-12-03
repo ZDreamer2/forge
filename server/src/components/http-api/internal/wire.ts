@@ -2,6 +2,7 @@ import type {
 	AnalysisSide,
 	ApiErrorCode,
 	ApiFailure,
+	GitLabMrIdentity,
 	WorkspaceAnalysis,
 	WorkspaceChanges,
 	WorkspaceGuidance,
@@ -19,9 +20,14 @@ export function apiError(code: ApiErrorCode, handler?: string): ApiFailure {
 		forbidden: "Request forbidden",
 		not_found: "Not found",
 		method_not_allowed: "Method not allowed",
+		comparison_unavailable: "The selected comparison is unavailable",
 		internal_error: "Internal server error",
 	};
 	return { error: { code, message: messages[code], ...(handler === undefined ? {} : { handler }) } };
+}
+
+export function gitLabMrIdentity({ kind, repository, iid, versionId, base, head }: GitLabMrIdentity): GitLabMrIdentity {
+	return { kind, repository, iid, versionId, base, head };
 }
 
 export function workspaceIdentity(
@@ -133,13 +139,19 @@ export function workspaceAnalysis(
 			];
 		}),
 	);
+	const comparison = source?.comparison;
 	return {
 		root: result.root,
 		nodes,
 		codebases: Object.fromEntries(codebases),
 		handlers,
 		guidance,
-		...(source?.comparison ? { comparison: { ...source.comparison } } : {}),
+		...(comparison && {
+			comparison:
+				comparison.kind === "gitlab-mr"
+					? gitLabMrIdentity(comparison)
+					: { kind: comparison.kind, planPath: comparison.planPath, synthetic: comparison.synthetic },
+		}),
 		...(source?.diagnostics ? { diagnostics: source.diagnostics.map((diagnostic) => ({ ...diagnostic })) } : {}),
 	};
 }

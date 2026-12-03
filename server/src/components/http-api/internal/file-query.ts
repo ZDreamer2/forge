@@ -9,8 +9,9 @@ export function parseFileQuery(url: string) {
 	const canonical = (value: string | null): value is string =>
 		value !== null &&
 		value.length > 0 &&
-		!/[\0\\]/.test(value) &&
-		!/^[a-z]:/i.test(value) &&
+		!value.includes("\0") &&
+		// MR paths are keys in a pinned inventory. Local sources retain their filesystem path restrictions.
+		(selection.kind === "gitlab-mr" || (!value.includes("\\") && !/^[a-z]:/i.test(value))) &&
 		value.split("/").every((part) => part !== "" && part !== "." && part !== ".." && part.toLowerCase() !== ".git");
 	if (!canonical(path)) return undefined;
 	const context = query.get("context");

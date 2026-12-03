@@ -1,15 +1,21 @@
 import type { TreeNode, WorkspaceTree } from "../../workspace-tree/index.ts";
-import type { ChunkPlanIdentity, ComparisonDiagnostic, FileDiffResult, FilePatchContext } from "./file-diff-result.ts";
-
-export type ComparisonIdentity = { readonly kind: "live" } | { readonly kind: "pinned"; readonly version: string };
+import type {
+	ComparisonDiagnostic,
+	FileDiffResult,
+	FilePatchContext,
+	SelectedComparisonIdentity,
+} from "./file-diff-result.ts";
 
 export interface ComparisonSource {
-	discover(signal: AbortSignal): Promise<DiscoveredComparison>;
+	discover(
+		signal: AbortSignal,
+		previous?: DiscoveredComparison,
+		invalidatePrevious?: () => void,
+	): Promise<DiscoveredComparison>;
 }
 
 export interface DiscoveredComparison {
-	readonly identity: ComparisonIdentity;
-	readonly comparison?: ChunkPlanIdentity;
+	retire?(): Promise<void>;
 	materialize(options: {
 		readonly signal: AbortSignal;
 		readonly characterDeltas?: boolean;
@@ -23,7 +29,7 @@ export interface DiscoveredComparison {
 
 export interface MaterializedComparison {
 	readonly tree: WorkspaceTree;
-	readonly comparison?: ChunkPlanIdentity;
+	readonly comparison?: SelectedComparisonIdentity;
 	readonly diagnostics?: readonly ComparisonDiagnostic[];
 	currentByteSize(node: TreeNode, signal: AbortSignal): Promise<number>;
 }

@@ -1,13 +1,7 @@
-import {
-	type createRevisionStore,
-	type GitProcess,
-	type RevisionScope,
-	RevisionStoreError,
-} from "../../../../../../lib/git/index.ts";
+import { type createRevisionStore, type GitProcess, RevisionStoreError } from "../../../../../../lib/git/index.ts";
 import type { RepositoryResolution } from "../../../../../workspace-repositories/index.ts";
-import { bindProject } from "./project.ts";
-
-export class GitLabMrError extends Error {}
+import { GitLabMrError } from "../../../source-errors.ts";
+import { bindProject, resolveProjectLink, unavailableRepository } from "./project.ts";
 
 export interface PinnedGitLabMr {
 	readonly repositoryPath: string;
@@ -65,21 +59,79 @@ export function createGitLabMrAcquisition({
 		try {
 			const project = await bindProject(server, workspaceRoot, repositories, path, git, signal);
 			if (project) return project;
-		} catch {
+		} catch (error) {
 			signal.throwIfAborted();
+			if (!unavailableRepository(error)) throw new GitLabMrError("The declared GitLab origin could not be checked");
 		}
-		throw new GitLabMrError("The declared repository does not have an approved GitLab origin");
+		throw new GitLabMrError("The declared repository does not have an approved GitLab origin", true);
+	}
+
+	function bindingsMatch(left: ProjectBinding, right: ProjectBinding) {
+		return (
+			left.repositoryPath === right.repositoryPath &&
+			left.gitRoot === right.gitRoot &&
+			left.projectPath === right.projectPath &&
+			left.remote.url === right.remote.url
+		);
+	}
+
+	function sameBinding(left: PinnedGitLabMr, right: PinnedGitLabMr) {
+		const previous = projects.get(left);
+		const current = projects.get(right);
+		return previous !== undefined && current !== undefined && bindingsMatch(previous, current);
+	}
+
+	async function revisionInput(pinned: PinnedGitLabMr, signal: AbortSignal, { useLocalObjects = true } = {}) {
+		signal.throwIfAborted();
+		const binding = projects.get(pinned);
+		if (!binding) throw new GitLabMrError("Unknown pinned GitLab merge request version");
+		const live = await approvedProject(binding.repositoryPath, signal);
+		if (!bindingsMatch(binding, live)) {
+			throw new GitLabMrError("The declared GitLab origin changed after version discovery", true);
+		}
+		return {
+			checkout: useLocalObjects ? live.gitRoot : undefined,
+			remote: binding.remote,
+			base: pinned.base,
+			head: pinned.head,
+			signal,
+		};
+	}
+
+	async function translateStoreFailure<T>(run: () => Promise<T>): Promise<T> {
+		try {
+			return await run();
+		} catch (error) {
+			if (error instanceof RevisionStoreError) throw new GitLabMrError(error.message);
+			throw error;
+		}
 	}
 
 	return {
+		resolveLink: (url: string, signal: AbortSignal) =>
+			resolveProjectLink(server, workspaceRoot, repositories, git, url, signal),
+		canReuse: (left: PinnedGitLabMr, right: PinnedGitLabMr) =>
+			left.iid === right.iid &&
+			left.versionId === right.versionId &&
+			left.base === right.base &&
+			left.head === right.head &&
+			sameBinding(left, right),
+		async openRevisions(pinned: PinnedGitLabMr, signal: AbortSignal, options?: { useLocalObjects: boolean }) {
+			const input = await revisionInput(pinned, signal, options);
+			return translateStoreFailure(() => revisionStore.openRevisions(input));
+		},
 		async resolveLatest(
 			repositoryPath: string,
 			iid: number,
 			signal: AbortSignal = new AbortController().signal,
+			previous?: PinnedGitLabMr,
+			invalidatePrevious?: () => void,
 		): Promise<PinnedGitLabMr> {
 			signal.throwIfAborted();
 			if (!positiveInteger(iid)) throw new GitLabMrError("Invalid GitLab merge request IID");
 			const project = await approvedProject(repositoryPath, signal);
+			const priorBinding = previous && projects.get(previous);
+			if (priorBinding && !bindingsMatch(priorBinding, project)) invalidatePrevious?.();
 			const url = new URL(
 				`/api/v4/projects/${encodeURIComponent(project.projectPath)}/merge_requests/${iid}/versions`,
 				server,
@@ -90,33 +142,8 @@ export function createGitLabMrAcquisition({
 			projects.set(pinned, project);
 			return pinned;
 		},
-		async withRevisions<T>(
-			pinned: PinnedGitLabMr,
-			use: (scope: RevisionScope) => Promise<T>,
-			signal: AbortSignal = new AbortController().signal,
-		): Promise<T> {
-			signal.throwIfAborted();
-			const binding = projects.get(pinned);
-			if (!binding) throw new GitLabMrError("Unknown pinned GitLab merge request version");
-			const live = await approvedProject(binding.repositoryPath, signal);
-			if (binding.gitRoot !== live.gitRoot || binding.remote.url !== live.remote.url) {
-				throw new GitLabMrError("The declared GitLab origin changed after version discovery");
-			}
-			try {
-				return await revisionStore.withRevisions(
-					{
-						checkout: live.gitRoot,
-						remote: binding.remote,
-						base: pinned.base,
-						head: pinned.head,
-						signal,
-					},
-					use,
-				);
-			} catch (error) {
-				if (error instanceof RevisionStoreError) throw new GitLabMrError(error.message);
-				throw error;
-			}
+		async revalidate(pinned: PinnedGitLabMr, signal: AbortSignal) {
+			await revisionInput(pinned, signal);
 		},
 	};
 }

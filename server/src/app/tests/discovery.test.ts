@@ -5,7 +5,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type TestContext, test } from "node:test";
 import type { WorkspaceAnalysis, WorkspaceFileDiff } from "../../components/api-contract/index.ts";
-import { createWorkingComparison } from "../../components/comparison/index.ts";
+import { createWorkingComparison, type DiscoveredComparison } from "../../components/comparison/index.ts";
+import { apiError } from "../../components/http-api/index.ts";
 import { createTreeAnalyzer } from "../../components/tree-analysis/index.ts";
 import type { RepositoryResolution } from "../../components/workspace-repositories/index.ts";
 import { createGitProcess, type GitProcess } from "../../lib/git/index.ts";
@@ -29,7 +30,12 @@ function isAdditionStatistics(args: readonly string[], path: string) {
 	return args.includes("--no-index") && args.includes("--numstat") && args.at(-1)?.endsWith(`/${path}`);
 }
 
-async function fixture(t: TestContext, decorate: (git: GitProcess) => GitProcess, timeoutMs?: number) {
+async function fixture(
+	t: TestContext,
+	decorate: (git: GitProcess) => GitProcess,
+	timeoutMs?: number,
+	discoverMr?: (signal: AbortSignal) => Promise<DiscoveredComparison>,
+) {
 	const root = await mkdtemp(join(tmpdir(), "forge-discovery-http-"));
 	const git = (...args: string[]) => execFileSync("git", ["-C", root, ...args], { env });
 	git("init", "-q", "--initial-branch=main");
@@ -41,7 +47,10 @@ async function fixture(t: TestContext, decorate: (git: GitProcess) => GitProcess
 	await writeFile(join(root, "unrelated.txt"), "unrelated\nsecond\n");
 	const repositories: readonly RepositoryResolution[] = [{ path: ".", status: "available", gitRoot: root }];
 	const source = createWorkingComparison({ root, repositories, codebases: [], git: decorate(createGitProcess(env)) });
-	const collection = createCollection({ collect: source.discover });
+	const collection = createCollection({
+		collect: (signal, selection) =>
+			selection.kind === "gitlab-mr" && discoverMr ? discoverMr(signal) : source.discover(signal),
+	});
 	const analysis = createAnalysis({ timeoutMs });
 	const fileRequests = createFileRequests({ timeoutMs });
 	const changesRequests = createRequestRuns({ operation: "Workspace changes", timeoutMs });
@@ -90,6 +99,49 @@ async function fixture(t: TestContext, decorate: (git: GitProcess) => GitProcess
 			app.request(`/api/changes${path}`, { headers: { host: "127.0.0.1:43210" }, signal }),
 	};
 }
+
+test("MR request deadlines return a recoverable error without cancelling shared discovery", async (t) => {
+	const query = "comparison=gitlab-mr&repo=.&mr=42";
+	const analysisPath = `/analysis?${query}`;
+	const filePath = `/file?${query}&path=selected.txt`;
+	const discovered = Promise.withResolvers<DiscoveredComparison>();
+	let discoverySignal: AbortSignal | undefined;
+	let discoveries = 0;
+	const service = await fixture(
+		t,
+		(git) => git,
+		100,
+		(signal) => {
+			discoveries++;
+			discoverySignal = signal;
+			return discovered.promise;
+		},
+	);
+	const comparison = {
+		kind: "gitlab-mr" as const,
+		repository: ".",
+		iid: 42,
+		versionId: 7,
+		base: "a".repeat(40),
+		head: "b".repeat(40),
+	};
+	try {
+		const responses = await Promise.all([service.request(analysisPath), service.request(filePath)]);
+		for (const response of responses) {
+			assert.equal(response.status, 503);
+			assert.deepEqual(await response.json(), apiError("comparison_unavailable"));
+		}
+		assert.equal(discoverySignal?.aborted, false);
+		assert.equal(discoveries, 1);
+	} finally {
+		discovered.resolve({
+			materialize: async () => assert.fail("Timed-out analysis resumed"),
+			fileDiff: async () => ({ kind: "not_changed", comparison }),
+		});
+	}
+	assert.equal((await service.request(filePath)).status, 200);
+	assert.equal(discoveries, 1);
+});
 
 test("overlapping files and analysis share only live discovery and cancelling one file leaves peers independent", async (t) => {
 	const discoveryStarted = Promise.withResolvers<void>();

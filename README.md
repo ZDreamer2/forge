@@ -102,9 +102,18 @@ explicit choices fail without fallback.
 
 Set `ZD_AI_FORGE_PORT` in the process environment or the checkout's `.env`.
 A nonempty process value takes precedence; ports are decimal integers from 1024
-through 65535, with no default or occupied-port fallback. The server reads only
-`ZD_AI_FORGE_PORT` and `BC_AI_AGENT_DEV_NAME` from the selected checkout's `.env`,
-without interpolation. Unreadable or invalid-encoding files fail startup.
+through 65535, with no default or occupied-port fallback. The checkout's `.env`
+allowlist is `ZD_AI_FORGE_PORT`, `BC_AI_AGENT_DEV_NAME`,
+`ZD_AI_FORGE_GITLAB_ORIGIN` and `GITLAB_TOKEN`. Values are literal, without
+interpolation. Unreadable or invalid-encoding files fail startup.
+
+To enable GitLab MR review, set `ZD_AI_FORGE_GITLAB_ORIGIN` to the trusted HTTPS
+origin and `GITLAB_TOKEN` to a token that can read saved diff versions. Any process
+value for either setting takes precedence over `.env`. Apply changes by restarting
+the server. The token authenticates GitLab metadata requests. Missing Git objects
+use the declared repository's fetch origin and the service account's normal
+noninteractive Git credentials. Use the same analysis and file endpoints to check
+the pinned comparison. [GitLab MR API](server/docs/protocol/changes.md#gitlab-merge-requests)
 
 Once ready, the foreground process prints its version, executable/workspace paths
 and loopback address. Open that address for the viewer. Refresh observes changes;

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import fs, { mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from "node:fs/promises";
+import fs, { mkdir, mkdtemp, readdir, readFile, realpath, rm, symlink, writeFile } from "node:fs/promises";
 import { request } from "node:http";
 import { syncBuiltinESMExports } from "node:module";
 import { createServer } from "node:net";
@@ -216,7 +216,8 @@ test("ChunkPlan catalog follows accepted reload scope and leaves exact-path comp
 		`${server.address}/api/changes/analysis?comparison=chunk-plan&planPath=${encodeURIComponent(planA)}`,
 	);
 	assert.equal(analysis.status, 200);
-	assert.equal(((await analysis.json()) as WorkspaceAnalysis).comparison?.planPath, planA);
+	const { comparison } = (await analysis.json()) as WorkspaceAnalysis;
+	assert.equal(comparison?.kind === "chunk-plan" && comparison.planPath, planA);
 	await rm(statePath);
 	await reloadAt(server.address);
 	assert.equal((await list()).status, "none");
@@ -1256,20 +1257,8 @@ test("exact ChunkPlan requests use synthetic content, isolate refused entries an
 		"-qm",
 		"baseline",
 	]);
-	const snapshot = async () => {
-		const { readdir } = await import("node:fs/promises");
-		const files: Record<string, string> = {};
-		async function visit(directory: string, prefix = "") {
-			for (const entry of await readdir(directory, { withFileTypes: true })) {
-				const path = `${prefix}${entry.name}`;
-				if (entry.isDirectory()) await visit(join(directory, entry.name), `${path}/`);
-				else if (entry.isFile()) files[path] = (await readFile(join(directory, entry.name))).toString("base64");
-			}
-		}
-		await visit(input.directory);
-		return files;
-	};
-	const before = await snapshot();
+
+	const before = await fileSnapshot(input.directory);
 	const server = await start(input.options);
 	t.after(server.close);
 	const selection = new URLSearchParams({ comparison: "chunk-plan", planPath });
@@ -1313,6 +1302,162 @@ test("exact ChunkPlan requests use synthetic content, isolate refused entries an
 	const other = new URLSearchParams({ comparison: "chunk-plan", planPath: "plans/absent/ChunkPlan.md" });
 	assert.equal((await fetch(`${server.address}/api/changes/analysis?${other}`)).status, 500);
 	assert.equal((await fetch(`${server.address}/api/changes/analysis?comparison=gitlab-mr`)).status, 400);
+	const disabled = await fetch(`${server.address}/api/changes/analysis?comparison=gitlab-mr&repo=.&mr=42`);
+	assert.equal(disabled.status, 503);
+	assert.equal(((await disabled.json()) as { error: { code: string } }).error.code, "comparison_unavailable");
 	await server.close();
-	assert.deepEqual(await snapshot(), before);
+	assert.deepEqual(await fileSnapshot(input.directory), before);
+});
+
+async function fileSnapshot(directory: string) {
+	const files: Record<string, string> = {};
+	async function visit(directory: string, prefix = "") {
+		for (const entry of await readdir(directory, { withFileTypes: true })) {
+			const path = `${prefix}${entry.name}`;
+			if (entry.isDirectory()) await visit(join(directory, entry.name), `${path}/`);
+			else if (entry.isFile()) files[path] = (await readFile(join(directory, entry.name))).toString("base64");
+		}
+	}
+	await visit(directory);
+	return files;
+}
+
+test("assembled GitLab MR analysis and files share one private fetch and observe pinned bytes", async (t) => {
+	const input = await fixture(t);
+	const resources = await mkdtemp(join(tmpdir(), "forge-startup-mr-"));
+	t.after(() => rm(resources, { recursive: true, force: true }));
+	const remote = join(resources, "remote");
+	const scratch = join(resources, "scratch");
+	const bin = join(resources, "bin");
+	const log = join(resources, "fetch.log");
+	const origin = "https://gitlab.example.test";
+	const project = "namespace/nested/project";
+	const remoteUrl = `${origin}/${project}.git`;
+	const token = "test-metadata-token";
+	const otherPath = "a:two\\part.txt";
+	await Promise.all([scratch, bin].map((path) => mkdir(path)));
+	await writeFile(join(input.root, "one.md"), "base\n");
+	await writeFile(join(input.root, otherPath), "base\n");
+	await writeFixtureFile(
+		join(input.root, "docs/forge/workspace/forge-extension/forge-extension.ts"),
+		"export default { api: 1, async annotateNode({node, source}) { if (node.current?.kind === 'file') node.notice('bytes:' + await source.currentByteSize(node)); } };\n",
+	);
+	const planPath = "plans/01-Issue/01-Plan/ChunkPlan.md";
+	await writeFixtureFile(join(input.root, planPath), "# Plan\n\n## Files\n\n- CREATE `new.txt`\n  - New content\n");
+	const git = (directory: string, ...args: string[]) =>
+		execFileSync("git", ["-C", directory, ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
+	const commit = (directory: string) => {
+		git(directory, "add", ".");
+		git(directory, "-c", "user.name=Fixture", "-c", "user.email=fixture@example.test", "commit", "-qm", "snapshot");
+		return git(directory, "rev-parse", "HEAD");
+	};
+	const base = commit(input.directory);
+	git(resources, "clone", "--no-local", input.directory, remote);
+	const historical = "the pinned historical change 🧪\n";
+	await writeFile(join(remote, "workspace/one.md"), historical);
+	await writeFile(join(remote, "workspace", otherPath), "new second file\n");
+	const head = commit(remote);
+	git(input.directory, "remote", "add", "origin", remoteUrl);
+	await writeFile(join(input.root, "one.md"), "local\n");
+	assert.throws(() => git(input.directory, "cat-file", "-e", head));
+	const before = await fileSnapshot(input.directory);
+
+	const nativeGit = execFileSync("/bin/sh", ["-c", "command -v git"], { encoding: "utf8" }).trim();
+	const globalConfig = join(resources, "gitconfig");
+	await writeFile(globalConfig, "");
+	await writeFile(
+		join(bin, "git"),
+		`#!${process.execPath}
+const { spawnSync } = require("node:child_process");
+const { appendFileSync } = require("node:fs");
+const args = process.argv.slice(2);
+if (process.env.GITLAB_TOKEN) process.exit(2);
+if (args.includes("fetch")) {
+  if (!args.includes(${JSON.stringify(remoteUrl)})) process.exit(2);
+  appendFileSync(${JSON.stringify(log)}, process.cwd() + "\\n");
+  args.splice(args.indexOf("fetch"), 0, "-c", "protocol.file.allow=always");
+  args[args.indexOf(${JSON.stringify(remoteUrl)})] = ${JSON.stringify(remote)};
+}
+const result = spawnSync(${JSON.stringify(nativeGit)}, args, { stdio: "inherit" });
+process.exit(result.status ?? 1);
+`,
+		{ mode: 0o700 },
+	);
+	const nativeMkdtemp = fs.mkdtemp;
+	t.mock.method(fs, "mkdtemp", (prefix: string) =>
+		nativeMkdtemp(prefix === join(tmpdir(), "forge-revisions-") ? join(scratch, "forge-revisions-") : prefix),
+	);
+	syncBuiltinESMExports();
+	t.after(() => {
+		t.mock.restoreAll();
+		syncBuiltinESMExports();
+	});
+	const nativeFetch = globalThis.fetch;
+	const metadata = t.mock.method(globalThis, "fetch", (url: string | URL | Request, options?: RequestInit) => {
+		if (!String(url).startsWith(origin)) return nativeFetch(url, options);
+		assert.equal(
+			String(url),
+			`${origin}/api/v4/projects/${encodeURIComponent(project)}/merge_requests/42/versions?per_page=1`,
+		);
+		assert.equal(new Headers(options?.headers).get("PRIVATE-TOKEN"), token);
+		return Promise.resolve(Response.json([{ id: 76, base_commit_sha: base, head_commit_sha: head }]));
+	});
+	const server = await start({
+		...input.options,
+		env: {
+			...input.options.env,
+			ZD_AI_FORGE_GITLAB_ORIGIN: origin,
+			GITLAB_TOKEN: token,
+			GIT_CONFIG_GLOBAL: globalConfig,
+			GIT_CONFIG_NOSYSTEM: "1",
+			PATH: `${bin}:${process.env.PATH ?? "/usr/bin:/bin"}`,
+		},
+	});
+	t.after(server.close);
+	const selection = { kind: "gitlab-mr", repository: ".", iid: 42 };
+	const expected = { ...selection, versionId: 76, base, head };
+	const link = new URLSearchParams({ url: `${origin}/${project}/-/merge_requests/42` });
+	const resolved = await nativeFetch(`${server.address}/api/changes/gitlab-mr/resolve?${link}`);
+	assert.equal(resolved.status, 200);
+	assert.deepEqual(await resolved.json(), selection);
+	assert.equal(metadata.mock.callCount(), 0);
+	assert.deepEqual(await readdir(scratch), []);
+	const query = new URLSearchParams({ comparison: "gitlab-mr", repo: ".", mr: "42" });
+	const analysis = await nativeFetch(`${server.address}/api/changes/analysis?${query}`);
+	assert.equal(analysis.status, 200);
+	const body = (await analysis.json()) as WorkspaceAnalysis;
+	assert.deepEqual(body.comparison, expected);
+	assert.equal(body.nodes["one.md"]?.signals[0]?.message, `bytes:${Buffer.byteLength(historical)}`);
+	assert.equal(body.nodes[otherPath]?.path, otherPath);
+	const stores = await readdir(scratch);
+	assert.equal(stores.length, 1);
+	for (const [path, content] of [
+		["one.md", historical.trimEnd()],
+		[otherPath, "new second file"],
+	] as const) {
+		const fileQuery = new URLSearchParams(query);
+		fileQuery.set("path", path);
+		const response = await nativeFetch(`${server.address}/api/changes/file?${fileQuery}`);
+		assert.equal(response.status, 200);
+		const patch = (await response.json()) as import("../../components/api-contract/index.ts").WorkspaceFileDiff;
+		assert.deepEqual(patch.comparison, expected);
+		assert.equal(patch.kind, "text");
+		assert.ok(patch.patch.includes(`+${content}`));
+		assert.deepEqual(await readdir(scratch), stores);
+	}
+	assert.equal(metadata.mock.callCount(), 1);
+	const refresh = await nativeFetch(`${server.address}/api/changes/analysis?${query}`);
+	assert.equal(refresh.status, 200);
+	assert.deepEqual(((await refresh.json()) as WorkspaceAnalysis).comparison, expected);
+	assert.deepEqual(await readdir(scratch), stores);
+	assert.equal((await readFile(log, "utf8")).trim(), join(scratch, stores[0] ?? ""));
+	assert.equal(metadata.mock.callCount(), 2);
+
+	assert.equal((await nativeFetch(`${server.address}/api/changes`)).status, 200);
+	const preview = new URLSearchParams({ comparison: "chunk-plan", planPath });
+	assert.equal((await nativeFetch(`${server.address}/api/changes/analysis?${preview}`)).status, 200);
+	await server.close();
+	assert.deepEqual(await readdir(scratch), []);
+	assert.throws(() => git(input.directory, "cat-file", "-e", head));
+	assert.deepEqual(await fileSnapshot(input.directory), before);
 });

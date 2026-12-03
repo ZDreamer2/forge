@@ -13,6 +13,12 @@ const auxiliaryLimit = MiB;
 export class RevisionStoreError extends Error {}
 
 type RevisionSide = "base" | "head";
+type DiffOutput = {
+	format: "patch" | "numstat";
+	context?: number;
+	maxStdoutBytes?: number;
+	text?: boolean;
+};
 
 export interface RevisionScope {
 	readonly base: string;
@@ -21,12 +27,23 @@ export interface RevisionScope {
 	readBlob(side: RevisionSide, path: string, maxStdoutBytes?: number): Promise<Buffer>;
 	listTree(side: RevisionSide, maxStdoutBytes?: number): Promise<Buffer>;
 	blobSizes(oids: readonly string[]): Promise<readonly number[]>;
-	diff(options: {
-		format: "patch" | "numstat" | "raw";
-		paths?: readonly string[];
-		context?: number;
-		maxStdoutBytes?: number;
-	}): Promise<Buffer>;
+	diff(
+		options: Omit<DiffOutput, "format"> & {
+			format: DiffOutput["format"] | "raw";
+			paths?: readonly string[];
+			renames?: boolean;
+		},
+	): Promise<Buffer>;
+	diffBlobs(options: DiffOutput & { base?: string; head?: string }): Promise<Buffer>;
+}
+
+export interface RevisionLease {
+	readonly base: string;
+	readonly head: string;
+	readonly scratchBytes: number;
+	readonly reusable: boolean;
+	withScope<T>(signal: AbortSignal, use: (scope: RevisionScope) => Promise<T>): Promise<T>;
+	retire(): Promise<void>;
 }
 
 interface RevisionInput {
@@ -42,11 +59,14 @@ interface Deps {
 	scratchRoot?: string;
 	maxFileBytes?: number;
 	maxScratchBytes?: number;
+	maxTotalScratchBytes?: number;
 	capacity?: number;
 	timeoutMs?: number;
+	removeDirectory?: (path: string) => Promise<void>;
 }
 
 const fullOid = /^[0-9a-f]{40}$/;
+const emptyBlob = "e69de29bb2d1d6434b8b29ae775ad8c2e48c5391";
 const privateConfig = [
 	"-c",
 	"core.attributesFile=/dev/null",
@@ -63,6 +83,8 @@ export function createRevisionStore({
 	maxScratchBytes = scratchLimit,
 	capacity = 2,
 	timeoutMs = 25_000,
+	removeDirectory = (path) => rm(path, { recursive: true, force: true }),
+	maxTotalScratchBytes,
 }: Deps) {
 	if (
 		!Number.isSafeInteger(capacity) ||
@@ -79,87 +101,154 @@ export function createRevisionStore({
 		throw new TypeError("Invalid revision store limits");
 	}
 
-	// Each slot can hold a guarded pack, its index, a shallow boundary file, and bare repository metadata.
+	// Each acquisition can hold a guarded pack, its index, a shallow boundary file, and bare metadata.
 	const peakBytes = 3 * maxFileBytes + auxiliaryLimit;
-	if (!Number.isSafeInteger(capacity * peakBytes)) throw new TypeError("Invalid revision store capacity");
-	let activeScopes = 0;
+	const aggregateLimit = maxTotalScratchBytes ?? capacity * peakBytes + 4 * maxScratchBytes;
+	if (!Number.isSafeInteger(peakBytes) || !Number.isSafeInteger(aggregateLimit) || aggregateLimit < 1) {
+		throw new TypeError("Invalid revision store capacity");
+	}
+	let activeAcquisitions = 0;
+	let chargedBytes = 0;
+
+	async function openRevisions({
+		checkout,
+		base,
+		head,
+		remote,
+		signal: callerSignal,
+	}: RevisionInput): Promise<RevisionLease> {
+		callerSignal?.throwIfAborted();
+		if (!fullOid.test(base) || !fullOid.test(head)) throw new RevisionStoreError("Invalid pinned Git revisions");
+		if (activeAcquisitions >= capacity) {
+			throw new RevisionStoreError("Pinned Git acquisition capacity is exhausted");
+		}
+		if (chargedBytes > aggregateLimit - peakBytes) {
+			throw new RevisionStoreError("Pinned Git storage capacity is exhausted");
+		}
+		activeAcquisitions += 1;
+		let charge = peakBytes;
+		chargedBytes += charge;
+		let directory: string | undefined;
+		const controller = new AbortController();
+		const signal = callerSignal ? AbortSignal.any([callerSignal, controller.signal]) : controller.signal;
+		const timer = setTimeout(
+			() => controller.abort(new RevisionStoreError("Pinned Git acquisition timed out")),
+			timeoutMs,
+		);
+		async function dispose() {
+			try {
+				if (directory) await removeDirectory(directory);
+			} catch {
+				throw new RevisionStoreError("Pinned Git scratch cleanup failed");
+			}
+			chargedBytes -= charge;
+		}
+
+		try {
+			const scratch = await mkdtemp(join(scratchRoot, "forge-revisions-"));
+			directory = scratch;
+			const run = bindRun(git, scratch, signal);
+			const initialized = await run(["init", "--bare", "--template=", "--object-format=sha1", "."]);
+			if (initialized.code !== 0) throw new RevisionStoreError(unavailable);
+			await preflightRepository((_, args, options) => run(args, options), scratch, signal, join(scratch, "objects"));
+			// Git needs a real empty object to compare a clipped side using its blob diff engine.
+			const empty = await run(["hash-object", "-w", "--stdin"], { input: Buffer.alloc(0), maxStdoutBytes: 64 });
+			if (empty.code !== 0 || empty.stdout.toString("ascii") !== `${emptyBlob}\n`) {
+				throw new RevisionStoreError(unavailable);
+			}
+			const alternate = checkout ? await reusableObjects(git, checkout, signal) : undefined;
+			if (alternate) {
+				const info = join(scratch, "objects", "info");
+				await mkdir(info, { recursive: true });
+				await writeFile(join(info, "alternates"), `${alternate.path}\n`, { flag: "wx" });
+			}
+			const revisions = [...new Set([base, head])];
+			const candidates = alternate?.tip ? [...new Set([...revisions, alternate.tip])] : revisions;
+			const absent = await missingRevisions(run, candidates);
+			const missing = revisions.filter((oid) => absent.includes(oid));
+			let scratchBytes = await storedBytes(scratch);
+			if (scratchBytes > auxiliaryLimit || scratchBytes > maxScratchBytes) {
+				throw new RevisionStoreError("Pinned Git acquisition exceeded its storage budget");
+			}
+			if (missing.length) {
+				const tips = candidates.filter((oid) => !absent.includes(oid));
+				await fetchRevisions(run, remote, missing, tips, maxFileBytes);
+				if ((await missingRevisions(run, revisions)).length) throw new RevisionStoreError(unavailable);
+				scratchBytes = await storedBytes(scratch);
+			}
+			if (scratchBytes > maxScratchBytes || scratchBytes > peakBytes) {
+				throw new RevisionStoreError("Pinned Git acquisition exceeded its storage budget");
+			}
+			signal.throwIfAborted();
+			chargedBytes -= charge - scratchBytes;
+			charge = scratchBytes;
+			return createLease(git, scratch, { base, head, scratchBytes }, dispose);
+		} catch (error) {
+			await dispose();
+			signal.throwIfAborted();
+			if (error instanceof RevisionStoreError) throw error;
+			throw new RevisionStoreError(unavailable);
+		} finally {
+			clearTimeout(timer);
+			activeAcquisitions -= 1;
+		}
+	}
+
+	return { openRevisions };
+}
+
+type PinnedStorage = Pick<RevisionScope, "base" | "head" | "scratchBytes">;
+
+function createLease(
+	git: GitProcess,
+	directory: string,
+	pinned: PinnedStorage,
+	dispose: () => Promise<void>,
+): RevisionLease {
+	const borrowers = new Set<Promise<unknown>>();
+	let retirement: Promise<void> | undefined;
+	let invalid = false;
+
+	async function borrow<T>(callerSignal: AbortSignal, use: (scope: RevisionScope) => Promise<T>): Promise<T> {
+		const controller = new AbortController();
+		const signal = AbortSignal.any([callerSignal, controller.signal]);
+		const pending = new Set<Promise<Buffer>>();
+		const scope = revisionScope(bindRun(git, directory, signal), signal, pending, pinned, () => {
+			invalid = true;
+			return new RevisionStoreError(readFailure);
+		});
+		try {
+			return await runCallback(scope, use, signal);
+		} finally {
+			controller.abort(new RevisionStoreError("The pinned Git scope has closed"));
+			await Promise.allSettled([...pending]);
+		}
+	}
 
 	return {
-		async withRevisions<T>(input: RevisionInput, use: (scope: RevisionScope) => Promise<T>): Promise<T> {
-			const { checkout, base, head, remote } = input;
-			const callerSignal = input.signal;
-			callerSignal?.throwIfAborted();
-			if (!fullOid.test(base) || !fullOid.test(head)) throw new RevisionStoreError("Invalid pinned Git revisions");
-			if (activeScopes >= capacity) {
-				throw new RevisionStoreError("Pinned Git acquisition capacity is exhausted");
-			}
-			activeScopes += 1;
-
-			const controller = new AbortController();
-			const signal = callerSignal ? AbortSignal.any([callerSignal, controller.signal]) : controller.signal;
-			const timer = setTimeout(
-				() => controller.abort(new RevisionStoreError("Pinned Git acquisition timed out")),
-				timeoutMs,
+		...pinned,
+		get reusable() {
+			return !invalid && !retirement;
+		},
+		withScope(signal, use) {
+			if (retirement) return Promise.reject(new RevisionStoreError("The pinned Git revisions have been retired"));
+			const operation = borrow(signal, use);
+			borrowers.add(operation);
+			operation.then(
+				() => borrowers.delete(operation),
+				() => borrowers.delete(operation),
 			);
-			let directory: string | undefined;
-			const pending = new Set<Promise<Buffer>>();
-			try {
-				let scope: RevisionScope;
-				try {
-					const scratch = await mkdtemp(join(scratchRoot, "forge-revisions-"));
-					directory = scratch;
-					const run = (args: readonly string[], options?: Parameters<GitProcess>[2]) =>
-						git(scratch, [...privateConfig, ...args], { ...options, signal, revisionScope: true });
-					const initialized = await run(["init", "--bare", "--template=", "--object-format=sha1", "."]);
-					if (initialized.code !== 0) throw new RevisionStoreError(unavailable);
-					await preflightRepository(
-						(_, args, options) => run(args, options),
-						scratch,
-						signal,
-						join(scratch, "objects"),
-					);
-
-					const alternate = checkout ? await reusableObjects(git, checkout, signal) : undefined;
-					if (alternate) {
-						const info = join(scratch, "objects", "info");
-						await mkdir(info, { recursive: true });
-						await writeFile(join(info, "alternates"), `${alternate.path}\n`, { flag: "wx" });
-					}
-					const revisions = [...new Set([base, head])];
-					const candidates = alternate?.tip ? [...new Set([...revisions, alternate.tip])] : revisions;
-					const absent = await missingRevisions(run, candidates);
-					const missing = revisions.filter((oid) => absent.includes(oid));
-					let scratchBytes = await storedBytes(scratch);
-					if (scratchBytes > auxiliaryLimit || scratchBytes > maxScratchBytes) {
-						throw new RevisionStoreError("Pinned Git acquisition exceeded its storage budget");
-					}
-					if (missing.length) {
-						const tips = candidates.filter((oid) => !absent.includes(oid));
-						await fetchRevisions(run, remote, missing, tips, maxFileBytes);
-						if ((await missingRevisions(run, revisions)).length) throw new RevisionStoreError(unavailable);
-						scratchBytes = await storedBytes(scratch);
-					}
-
-					if (scratchBytes > maxScratchBytes || scratchBytes > peakBytes) {
-						throw new RevisionStoreError("Pinned Git acquisition exceeded its storage budget");
-					}
-					scope = revisionScope(run, signal, pending, base, head, scratchBytes);
-				} catch (error) {
-					signal.throwIfAborted();
-					if (error instanceof RevisionStoreError) throw error;
-					throw new RevisionStoreError(unavailable);
-				}
-				return await runCallback(scope, use, signal);
-			} finally {
-				clearTimeout(timer);
-				controller.abort(new RevisionStoreError("The pinned Git scope has closed"));
-				await Promise.allSettled([...pending]);
-				// Keep the slot occupied if the owned storage could not be released.
-				if (directory) await removeScratch(directory);
-				activeScopes -= 1;
-			}
+			return operation;
+		},
+		retire() {
+			retirement ??= Promise.allSettled([...borrowers]).then(dispose);
+			return retirement;
 		},
 	};
+}
+
+function bindRun(git: GitProcess, directory: string, signal: AbortSignal): Run {
+	return (args, options) => git(directory, [...privateConfig, ...args], { ...options, signal, revisionScope: true });
 }
 
 async function runCallback<T>(scope: RevisionScope, use: (scope: RevisionScope) => Promise<T>, signal: AbortSignal) {
@@ -189,11 +278,9 @@ function revisionScope(
 	run: Run,
 	signal: AbortSignal,
 	pending: Set<Promise<Buffer>>,
-	base: string,
-	head: string,
-	scratchBytes: number,
+	pinned: PinnedStorage,
+	objectFailure: () => RevisionStoreError,
 ): RevisionScope {
-	const revisions = { base, head };
 	function read(args: readonly string[], options?: Parameters<Run>[1]) {
 		const operation = (async () => {
 			signal.throwIfAborted();
@@ -205,7 +292,7 @@ function revisionScope(
 				signal.throwIfAborted();
 				if (error instanceof GitOutputLimitError) throw error;
 			}
-			throw new RevisionStoreError(readFailure);
+			throw objectFailure();
 		})();
 		pending.add(operation);
 		operation.then(
@@ -215,57 +302,75 @@ function revisionScope(
 		return operation;
 	}
 
+	function diff(
+		{ format, context, maxStdoutBytes, text }: Omit<DiffOutput, "format"> & { format: DiffOutput["format"] | "raw" },
+		revisions: readonly string[],
+		paths: readonly string[],
+		renames: boolean,
+	) {
+		const flags = format === "patch" ? ["--patch"] : [`--${format}`, "-z"];
+		return read(
+			[
+				"-c",
+				"diff.suppressBlankEmpty=false",
+				"--literal-pathspecs",
+				"diff",
+				"--no-ext-diff",
+				"--no-textconv",
+				"--no-color",
+				"--no-relative",
+				"--no-abbrev",
+				"--ignore-submodules=none",
+				"--submodule=short",
+				"--ignore-cr-at-eol",
+				"--diff-algorithm=myers",
+				"--indent-heuristic",
+				"--inter-hunk-context=0",
+				"--output-indicator-new=+",
+				"--output-indicator-old=-",
+				"--output-indicator-context= ",
+				"--src-prefix=a/",
+				"--dst-prefix=b/",
+				"-O/dev/null",
+				...(renames ? ["--find-renames=50%", "-l1000"] : ["--no-renames"]),
+				...(text ? ["--text"] : []),
+				...flags,
+				...(context === undefined ? [] : [`--unified=${context}`]),
+				...revisions,
+				"--",
+				...paths,
+			],
+			{ maxStdoutBytes },
+		);
+	}
+
 	return {
-		base,
-		head,
-		scratchBytes,
-		readBlob: (side, path, maxStdoutBytes) =>
-			read(["cat-file", "blob", `${revisions[side]}:${path}`], { maxStdoutBytes }),
-		listTree: (side, maxStdoutBytes) =>
-			read(["ls-tree", "-r", "-z", "--full-tree", revisions[side]], { maxStdoutBytes }),
+		...pinned,
+		readBlob: (side, path, maxStdoutBytes) => read(["cat-file", "blob", `${pinned[side]}:${path}`], { maxStdoutBytes }),
+		listTree: (side, maxStdoutBytes) => read(["ls-tree", "-r", "-z", "--full-tree", pinned[side]], { maxStdoutBytes }),
 		async blobSizes(oids) {
 			signal.throwIfAborted();
 			if (!oids.length) return [];
 			if (!oids.every((oid) => fullOid.test(oid))) throw new RevisionStoreError("Invalid pinned Git blob IDs");
 			const result = await read(["cat-file", "--batch-check=%(objecttype) %(objectsize)"], {
 				input: Buffer.from(`${oids.join("\n")}\n`),
+				maxStdoutBytes: 4 * MiB,
 			});
 			const lines = result.toString("utf8").split("\n");
-			if (lines.pop() !== "" || lines.length !== oids.length) throw new RevisionStoreError(readFailure);
+			if (lines.pop() !== "" || lines.length !== oids.length) throw objectFailure();
 			return lines.map((line) => {
 				const match = /^blob ([0-9]+)$/.exec(line);
 				const size = Number(match?.[1]);
-				if (!Number.isSafeInteger(size)) throw new RevisionStoreError(readFailure);
+				if (!Number.isSafeInteger(size)) throw objectFailure();
 				return size;
 			});
 		},
-		diff({ format, paths = [], context, maxStdoutBytes }) {
-			const flags = format === "patch" ? ["--patch"] : [`--${format}`, "-z"];
-			return read(
-				[
-					"--literal-pathspecs",
-					"diff",
-					"--no-ext-diff",
-					"--no-textconv",
-					...flags,
-					...(context === undefined ? [] : [`--unified=${context}`]),
-					base,
-					head,
-					"--",
-					...paths,
-				],
-				{ maxStdoutBytes },
-			);
+		diff: ({ paths = [], renames = true, ...options }) => diff(options, [pinned.base, pinned.head], paths, renames),
+		async diffBlobs({ base = emptyBlob, head = emptyBlob, ...options }) {
+			if (!fullOid.test(base) || !fullOid.test(head)) throw new RevisionStoreError("Invalid pinned Git blob IDs");
+			return diff(options, [base, head], [], false);
 		},
 	};
-}
-
-async function removeScratch(directory: string): Promise<void> {
-	try {
-		await rm(directory, { recursive: true, force: true });
-	} catch {
-		throw new RevisionStoreError("Pinned Git scratch cleanup failed");
-	}
 }
 
 async function reusableObjects(git: GitProcess, checkout: string, signal: AbortSignal) {

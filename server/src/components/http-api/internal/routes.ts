@@ -1,9 +1,10 @@
 import { Hono } from "hono";
-import type { WorkspaceGuidance } from "../../api-contract/index.ts";
+import type { GitLabMrSelection, WorkspaceGuidance } from "../../api-contract/index.ts";
 import {
 	type ComparisonSelection,
 	ComparisonUnavailableError,
 	type DiscoveredComparison,
+	GitLabMrError,
 	InvalidComparisonSelectionError,
 	SourceForbiddenError,
 } from "../../comparison/index.ts";
@@ -17,21 +18,18 @@ import { apiError, workspaceAnalysis, workspaceChanges, workspaceIdentity } from
 
 export type WorkspaceRouteDeps = {
 	guidance: WorkspaceGuidance;
-	fileRequests: {
-		run: <T>(
-			work: (signal: AbortSignal, own: <R>(pending: Promise<R>) => Promise<R>) => Promise<T>,
-			signal?: AbortSignal,
-		) => Promise<T>;
-	};
+	fileRequests: WorkspaceRouteDeps["analysis"];
 	root: string;
 	name: string;
 	repositories: readonly RepositoryResolution[];
 	discoverComparison: (selection: ComparisonSelection, refresh?: boolean) => Promise<DiscoveredComparison>;
+	resolveGitLabMr?: (url: string, signal: AbortSignal) => Promise<Extract<ComparisonSelection, { kind: "gitlab-mr" }>>;
 	changesRequests: WorkspaceRouteDeps["analysis"];
 	analysis: {
 		run: <T>(
 			work: (signal: AbortSignal, own: <R>(pending: Promise<R>) => Promise<R>) => Promise<T>,
 			signal?: AbortSignal,
+			timeoutReason?: Error,
 		) => Promise<T>;
 	};
 	analyze: (
@@ -40,12 +38,17 @@ export type WorkspaceRouteDeps = {
 	) => Promise<AnalysisResult>;
 };
 
+function comparisonTimeout(selection: ComparisonSelection): GitLabMrError | undefined {
+	if (selection.kind === "gitlab-mr") return new GitLabMrError("GitLab merge request request timed out");
+}
+
 export function createWorkspaceRoutes({
 	guidance,
 	root,
 	name,
 	repositories,
 	discoverComparison,
+	resolveGitLabMr,
 	changesRequests,
 	analysis,
 	analyze,
@@ -55,6 +58,7 @@ export function createWorkspaceRoutes({
 	const routes = new Hono();
 	routes.onError((error, context) => {
 		if (error instanceof SourceForbiddenError) return context.json(apiError("forbidden"), 403);
+		if (error instanceof GitLabMrError) return context.json(apiError("comparison_unavailable"), 503);
 		if (error instanceof InvalidComparisonSelectionError || error instanceof ComparisonUnavailableError)
 			return context.json(apiError("invalid_request"), 400);
 		throw error;
@@ -71,36 +75,53 @@ export function createWorkspaceRoutes({
 	routes.get("/changes/analysis", async (context) => {
 		const selection = parseComparisonQuery(context.req.url);
 		if (!selection) return context.json(apiError("invalid_request"), 400);
-		const result = await analysis.run(async (signal, own) => {
-			const discovery = await discoverComparison(selection, true);
-			signal.throwIfAborted();
-			const { tree, currentByteSize, diagnostics, comparison } = await own(
-				discovery.materialize({ signal, characterDeltas: true }),
-			);
-			const analyzed = await analyze(tree, {
-				signal,
-				currentByteSize: (node, readSignal) => {
-					readSignal.throwIfAborted();
-					const entry = tree.nodes.get(node.path);
-					if (!entry) return Promise.reject(new Error("Unknown analysis node"));
-					return own(currentByteSize(entry, readSignal));
-				},
-			});
-			return { analyzed, diagnostics, comparison };
-		}, context.req.raw.signal);
+		const result = await analysis.run(
+			async (signal, own) => {
+				const discovery = await discoverComparison(selection, true);
+				signal.throwIfAborted();
+				const { tree, currentByteSize, diagnostics, comparison } = await own(
+					discovery.materialize({ signal, characterDeltas: true }),
+				);
+				const analyzed = await analyze(tree, {
+					signal,
+					currentByteSize: (node, readSignal) => {
+						readSignal.throwIfAborted();
+						const entry = tree.nodes.get(node.path);
+						if (!entry) return Promise.reject(new Error("Unknown analysis node"));
+						return own(currentByteSize(entry, readSignal));
+					},
+				});
+				return { analyzed, diagnostics, comparison };
+			},
+			context.req.raw.signal,
+			comparisonTimeout(selection),
+		);
 		return context.json(workspaceAnalysis(root, result.analyzed, guidance, result));
 	});
 	routes.get("/changes/file", async (context) => {
 		const query = parseFileQuery(context.req.url);
 		if (!query) return context.json(apiError("invalid_request"), 400);
-		const result = await fileRequests.run(async (signal, own) => {
-			const discovery = await discoverComparison(query.selection, false);
-			signal.throwIfAborted();
-			return own(discovery.fileDiff({ path: query.path, context: query.context, signal }));
-		}, context.req.raw.signal);
+		const result = await fileRequests.run(
+			async (signal, own) => {
+				const discovery = await discoverComparison(query.selection, false);
+				signal.throwIfAborted();
+				return own(discovery.fileDiff({ path: query.path, context: query.context, signal }));
+			},
+			context.req.raw.signal,
+			comparisonTimeout(query.selection),
+		);
 		return context.json(workspaceFileDiff(root, result));
 	});
-	for (const path of ["/workspace", "/changes", "/changes/analysis", "/changes/file"]) {
+	routes.get("/changes/gitlab-mr/resolve", async (context) => {
+		context.header("Cache-Control", "no-store");
+		const query = new URL(context.req.url).searchParams;
+		const url = query.get("url");
+		if (query.size !== 1 || !url) return context.json(apiError("invalid_request"), 400);
+		if (!resolveGitLabMr) return context.json(apiError("comparison_unavailable"), 503);
+		const { kind, repository, iid } = await resolveGitLabMr(url, context.req.raw.signal);
+		return context.json({ kind, repository, iid } satisfies GitLabMrSelection);
+	});
+	for (const path of ["/workspace", "/changes", "/changes/analysis", "/changes/file", "/changes/gitlab-mr/resolve"]) {
 		routes.all(path, (context) => {
 			context.header("Allow", "GET, HEAD");
 			return context.json(apiError("method_not_allowed"), 405);

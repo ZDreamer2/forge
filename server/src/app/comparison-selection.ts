@@ -2,6 +2,7 @@ import {
 	type ComparisonSelection,
 	type ComparisonSource,
 	ComparisonUnavailableError,
+	GitLabMrError,
 	InvalidComparisonSelectionError,
 	isChunkPlanPath,
 } from "../components/comparison/index.ts";
@@ -25,12 +26,11 @@ export function createComparisonSelector({ repositories, workingChanges, createG
 			case "working-changes":
 				return workingChanges;
 			case "gitlab-mr": {
-				if (!createGitLabMr) throw new ComparisonUnavailableError("GitLab MR comparison is not available");
 				if (!Number.isSafeInteger(selection.iid) || selection.iid <= 0)
 					throw new InvalidComparisonSelectionError("Invalid GitLab MR IID");
+				if (!createGitLabMr) throw new GitLabMrError("GitLab MR comparison is not available");
 				const repository = repositories.find(({ path }) => path === selection.repository);
-				if (repository?.status !== "available")
-					throw new ComparisonUnavailableError("Selected repository is not available");
+				if (repository?.status !== "available") throw new GitLabMrError("Selected repository is not available");
 				return createGitLabMr({ repository, iid: selection.iid });
 			}
 			case "chunk-plan": {

@@ -8,13 +8,14 @@ export function createRequestRuns({ operation: label, timeoutMs = 30_000 }: Opti
 		run<T>(
 			work: (signal: AbortSignal, own: <R>(pending: Promise<R>) => Promise<R>) => Promise<T>,
 			clientSignal?: AbortSignal,
+			timeoutReason?: Error,
 		): Promise<T> {
 			if (!accepting) return Promise.reject(new Error("Forge is shutting down"));
 			const controller = new AbortController();
 			const abortClient = () => controller.abort(clientSignal?.reason);
 			if (clientSignal?.aborted) abortClient();
 			else clientSignal?.addEventListener("abort", abortClient, { once: true });
-			const timer = setTimeout(() => controller.abort(new Error(`${label} timed out`)), timeoutMs);
+			const timer = setTimeout(() => controller.abort(timeoutReason ?? new Error(`${label} timed out`)), timeoutMs);
 			const signal = controller.signal;
 			let abort: () => void;
 			const cancelled = new Promise<never>((_, reject) => {

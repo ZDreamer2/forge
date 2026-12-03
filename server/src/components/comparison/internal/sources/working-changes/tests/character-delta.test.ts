@@ -11,8 +11,8 @@ import {
 	type GitProcess,
 } from "../../../../../../lib/git/index.ts";
 import { resolveRepositories } from "../../../../../workspace-repositories/index.ts";
+import { countCharacterDelta } from "../../../character-delta.ts";
 import { createWorkingChanges } from "../index.ts";
-import { countCharacterDelta } from "../internal/character-delta.ts";
 
 const env = {
 	PATH: "/usr/bin:/bin",

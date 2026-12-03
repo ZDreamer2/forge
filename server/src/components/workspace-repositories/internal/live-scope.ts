@@ -50,9 +50,10 @@ export async function requireLiveRepositoryRoot(
 	if (participant !== repository.gitRoot && (await participantMarker(participant))?.isSymbolicLink())
 		throw new OutsideLiveRepositoryScope("Repository metadata location changed");
 	const live = await git(participant, ["rev-parse", "--show-toplevel"], { signal, maxStdoutBytes: 4096 });
-	if (live.code !== 0 || !live.stdout.equals(Buffer.from(`${repository.gitRoot}\n`)))
-		throw new OutsideLiveRepositoryScope("Participating repository location changed");
 	signal.throwIfAborted();
+	if (live.code !== 0) throw new Error("The live Git root could not be checked");
+	if (!live.stdout.equals(Buffer.from(`${repository.gitRoot}\n`)))
+		throw new OutsideLiveRepositoryScope("Participating repository location changed");
 	return repository.gitRoot;
 }
 

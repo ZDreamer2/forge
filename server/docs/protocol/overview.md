@@ -25,6 +25,7 @@ Failures use `{ "error": { "code": "...", "message": "..." } }`:
 | 404 | `not_found` | Unknown operation. |
 | 405 | `method_not_allowed` | Unsupported method on a known operation; `Allow` lists supported methods. |
 | 500 | `internal_error` | Operation failure. |
+| 503 | `comparison_unavailable` | The GitLab MR link or selected comparison could not be resolved or opened. |
 | 503 | `internal_error` | Hosted hub registrations initially unavailable. |
 
 Routing/middleware share this envelope. Messages omit stacks, environment values
@@ -62,9 +63,9 @@ the accepted hub selection even when another concern rejects, draining supersede
 fetches before returning. An unchanged selected URL preserves work and observations
 without forcing a refresh. Rejected registrations retain the live list. Reload cannot
 toggle hosting, edit configuration files or write current-issue selection.
-Workspace registries, guidance selection, extensions, repositories, ports, the
-chooser's developer directory and service installation are startup-only settings;
-reload does not replace them.
+Workspace registries, guidance selection, extensions, repositories, ports, GitLab
+origin and credential, the chooser's developer directory and service installation
+are startup-only settings.
 
 ### Inspect current issue
 
@@ -282,8 +283,8 @@ All change operations use the shared [comparison, ownership and observation cont
 
 #### List workspace changes
 
-`GET /changes` returns `{codebases, changes: [...]}` under those shared rules. Each
-change has:
+`GET /changes` returns `{codebases, changes: [...]}` for working changes. Each change
+has:
 
 | Field | Meaning |
 | --- | --- |
@@ -305,7 +306,7 @@ query and returns `{root: ".", nodes, codebases, handlers, guidance}`:
 a path-indexed review tree with side identities, line statistics and totals, Markdown
 character deltas, and handler annotations. Refused synthetic entries appear as
 diagnostics beside valid nodes; genuine analysis failures return no partial result.
-`/changes` does not run analysis work.
+GitLab MR analysis includes the saved diff version and exact base and head commit IDs.
 
 The [analysis contract](analysis.md) defines the node fields, guidance and failures.
 
@@ -316,14 +317,21 @@ from retained or newly acquired discovery and returns reconciled sides, statisti
 and a kind-specific patch result. Default `context=3` returns three unchanged lines
 around hunks; `all` supplies complete represented context for expansion. An
 unchanged/disappeared working selection has kind `not_changed`; refused synthetic
-entries return `unavailable`. Operation failures return no partial success.
+entries return `unavailable`. GitLab MR results include the pin used for the read,
+including on `not_changed`. Operation failures return no partial success.
 
 Analysis and file reads share [comparison selection](changes.md#comparison-selection).
-Malformed selections return 400; forbidden access returns 403; unavailable selected
-plans return sanitized 500 responses, with no fallback.
+Malformed selections return 400, forbidden access returns 403, unavailable selected
+plans return 500 and recoverable GitLab MR refusals return 503.
 
 The [file-diff contract](changes.md#read-file-diff) owns query validation, response
 fields, payload semantics and limits.
+
+#### Resolve a GitLab merge request link
+
+`GET /changes/gitlab-mr/resolve?url=<link>` and HEAD map a pasted GitLab URL to
+one declared repository and MR IID. Follow the [GitLab MR contract](changes.md#gitlab-merge-requests)
+for link syntax, recoverable failures, exact pinned review and storage effects.
 
 ## Future capabilities
 
@@ -332,5 +340,4 @@ agent interaction and workspace actions remain future contracts. Directory listi
 is intended to return immediate tracked/non-ignored children (workspace root
 default), including required ancestor directories across participants and excluding
 Git internals; links are identified without traversal. Display
-hiding/expansion/copying are client concerns. Storage side effects for future
-merge-request sources remain unresolved.
+hiding/expansion/copying are client concerns.

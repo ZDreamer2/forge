@@ -36,16 +36,69 @@ authority for broader dirt capture, checking or staging scopes.
 
 ## Comparison selection
 
-Analysis and file reads accept `comparison=chunk-plan&planPath=<exact workspace-relative ChunkPlan.md>`.
-Omitted comparison or `comparison=working-changes` selects working changes. File
-reads additionally require `path` and allow `context=3|all`. Reject empty, unknown,
-duplicate or irrelevant parameters, noncanonical plan paths and unavailable MR
-selection as 400 `invalid_request`. Decode values once. `/changes` remains working-only.
-The URL carries selection; there is no server-side active-selection mutation.
+Analysis and file reads take a selection from the query:
+
+| Selection | Parameters |
+| --- | --- |
+| Working changes | Omit comparison parameters or use `comparison=working-changes`. |
+| ChunkPlan | `comparison=chunk-plan&planPath=<exact workspace-relative ChunkPlan.md>`. |
+| GitLab merge request | `comparison=gitlab-mr&repo=<declared repository path>&mr=<IID>`. Use `.` for the workspace participant. The IID is a positive safe decimal integer written without a sign or leading zeroes. |
+
+File reads additionally require `path` and allow `context=3|all`. Decode query
+values once. Reject empty, unknown, duplicate or irrelevant parameters and
+noncanonical paths as 400 `invalid_request`. `/changes` always selects working
+changes. Each request carries its own selection.
 
 Forbidden plan containment/participation returns 403 `forbidden`. A selected plan
 that cannot be opened returns sanitized 500 `internal_error`; malformed or ambiguous
-plan syntax returns 400. Selection failures never fall back to working changes.
+plan syntax returns 400.
+
+## GitLab merge requests
+
+`GET /changes/gitlab-mr/resolve?url=<link>` and HEAD resolve one canonical
+`https://<configured authority>/<namespace>/<project>/-/merge_requests/<IID>`
+URL. Match its project path against the effective fetch origins of available
+declared repositories using bounded local Git probes. One match returns 200
+with `{kind: "gitlab-mr", repository, iid}` and `Cache-Control: no-store`.
+The result names a selection. GitLab metadata and Git objects are acquired when
+that selection is opened.
+
+Each discovery reads GitLab's latest saved diff version and pins its recorded
+base and head commit IDs. GitLab metadata uses the server's configured HTTPS
+origin and metadata credential. Acquisition can reuse local Git objects and
+uses the declared repository's fetch transport and its noninteractive credentials
+for missing objects. Acquired objects live in private temporary storage. The
+workspace and its Git index, refs and object store are read-only.
+
+Analysis and every successful file variant, including `not_changed`, carry
+`comparison: {kind: "gitlab-mr", repository, iid, versionId, base, head}`.
+`versionId` identifies GitLab's saved diff version. `base` and `head` are the
+exact full commit IDs. Represented patches use `baseline: {kind: "commit", oid}`
+with `oid` equal to `comparison.base`. Membership, line counts and hunks come
+from the pinned pair. Git ignores CR at end of line in counts and patches, with
+independent edits and mode changes preserved. Historical reads use the pinned
+objects with external diff drivers, textconv and checkout attributes disabled.
+Send the exact path reported by analysis. A backslash or leading drive-like
+prefix in an MR path is a literal part of the Git filename.
+
+Analysis refreshes that selection and can reuse a retained discovery when its
+binding and pin are unchanged and its objects are still usable. File reads can
+continue using the prior pin during Refresh or after a transient refresh failure.
+An established binding change or invalidation retires the prior discovery.
+When a required object is missing from a retained store, a subsequent Refresh
+can reacquire the same pin from its approved remote within the acquisition bounds.
+Refresh publication and eviction can cause separate reads to report different
+pins. Each response identifies the pin used for its entire operation. File
+requests carry the selection, with no version parameter.
+
+The server bounds lookup time, Git output, private storage, retained selections
+and concurrent acquisition. Replacement, eviction and shutdown release private
+storage after admitted reads settle. Invalid link spelling or origin returns
+400. Disabled support, no unique approved declaration, unavailable metadata or
+required Git objects, exhausted acquisition capacity and MR request timeouts return sanitized 503
+`comparison_unavailable` for the requested selection. A subsequent request can
+retry. Selected-file content and patch-size refusals use the file result variants
+below.
 
 ## Synthetic ChunkPlan preview
 
@@ -105,15 +158,17 @@ owners in that order. All response object keys, including `__proto__`, are ordin
 
 ## Observation, effects and lifecycle
 
-Results are live observations without atomic cross-repository/request snapshots.
 Change listing and analysis start fresh discovery or join discovery already in
 flight for the same selection. The server retains a bounded set of successful
-discoveries keyed by comparison selection. Refresh invalidates only its selection;
-file reads discover on a miss or after eviction. Active discoveries are bounded
-too; admission can fail when no settled slot is available. There is no expiry
-timer, analysis cache, patch cache or cross-request snapshot.
-Failures are not retained. Disconnecting one client does not cancel shared
-discovery. Discovery has finite command/output/total bounds.
+discoveries keyed by comparison selection. Refresh affects only its selection.
+File reads discover on a miss or after eviction. Admission can fail when no slot
+is available. A client disconnect leaves shared discovery running. Discovery has
+finite command, output and total time bounds.
+
+Working changes and ChunkPlan reacquire current content as live observations.
+GitLab MR reads use the retained pair and its private objects under the
+[MR lifecycle rules](#gitlab-merge-requests). Analysis and patches are computed
+per request across all sources.
 
 Change listing, analysis and file requests each have an independent 30-second budget
 including discovery wait. Each owns its statistics acquisition and subsequent source
@@ -139,8 +194,10 @@ For working changes, membership, pairing, and any statistics already acquired du
 older than the live patch bytes. Read changes or analysis again to refresh those
 facts; a newly changed file need not be visible beforehand. Statistics and patch
 acquisition use only the selected finalized pair and resolved comparison context;
-unrelated statistics-only work and its failures are excluded. Selected repository,
-statistics/read/patch failures return `internal_error` without partial success.
+unrelated statistics-only work and its failures are excluded. See the
+[MR failure rules](#gitlab-merge-requests) for recoverable historical reads.
+Unexpected statistics, read or patch failures return `internal_error` without
+partial success.
 
 Default `context=3` returns three unchanged lines around hunks; `all` returns complete
 represented context around changed payloads for expansion. Working patches retain
@@ -154,7 +211,7 @@ described above. Represented comparisons carry `path`, `repo`, `changeKind`, ren
 (`{kind: "commit", oid}`, `{kind: "unborn"}` or `{kind: "synthetic", planPath}`).
 Statistics/definitions use shared shapes. Each side is
 `{path, kind, mode?, present, codebase?}` with `directory`/`file`/`symlink` kind.
-Working sides always carry their effective Git mode; synthetic sides omit it.
+Working and MR sides carry Git modes. Synthetic sides omit them.
 Absence differs from an empty file.
 
 | `kind` | Additional result |

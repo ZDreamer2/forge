@@ -31,7 +31,6 @@ test("identity snapshots repository declarations without collecting or exposing 
 			extensions: [],
 		}).analyze,
 		discoverComparison: async () => ({
-			identity: { kind: "live" },
 			materialize: async () => {
 				throw new Error("Identity must not collect");
 			},
@@ -82,7 +81,6 @@ test("flat projection uses present-side concrete roots, safe keys and response-l
 			assert.deepEqual(selection, { kind: "working-changes" });
 			assert.equal(refresh, true);
 			return {
-				identity: { kind: "live" },
 				materialize: async () => {
 					collections++;
 					return { tree: tree, currentByteSize: async () => 0 };
@@ -167,7 +165,6 @@ test("analysis emits finalized adjacency, owners, annotations and totals with sa
 		name: "selected",
 		repositories: [],
 		discoverComparison: async () => ({
-			identity: { kind: "live" },
 			materialize: async ({ characterDeltas }) => {
 				supplementalRequests.push(characterDeltas);
 				return {
@@ -233,7 +230,6 @@ test("file queries decode once, validate context and preserve literal names", as
 			extensions: [],
 		}).analyze,
 		discoverComparison: async () => ({
-			identity: { kind: "live" },
 			materialize: async () => ({
 				tree: createWorkspaceTree({ root: "/selected", repositories: [], codebases: [] }),
 				currentByteSize: async () => 0,
@@ -544,7 +540,6 @@ test("selected file reads skip analysis while concurrent selections keep their o
 		if (selection.kind !== "chunk-plan") throw new Error("Expected a plan");
 		const name = selection.planPath.split("/")[1];
 		return {
-			identity: { kind: "live" },
 			materialize: async ({ characterDeltas }) => {
 				materializations++;
 				assert.equal(characterDeltas, true);
@@ -590,8 +585,8 @@ test("selected file reads skip analysis while concurrent selections keep their o
 	const results = await Promise.all([a, b].map(async (pending) => (await (await pending).json()) as WorkspaceAnalysis));
 	assert.deepEqual(Object.keys(results[0]?.nodes ?? {}).sort(), [".", "a.md"]);
 	assert.deepEqual(Object.keys(results[1]?.nodes ?? {}).sort(), [".", "b.md"]);
-	assert.equal(results[0]?.comparison?.planPath, "plans/a/ChunkPlan.md");
-	assert.equal(results[1]?.comparison?.planPath, "plans/b/ChunkPlan.md");
+	assert.deepEqual(results[0]?.comparison, { kind: "chunk-plan", planPath: "plans/a/ChunkPlan.md", synthetic: true });
+	assert.deepEqual(results[1]?.comparison, { kind: "chunk-plan", planPath: "plans/b/ChunkPlan.md", synthetic: true });
 	assert.equal((await routes.request(`/changes/file?${chunkPlanQuery("b", "b.md")}`)).status, 200);
 	assert.equal(materializations, 2);
 	assert.equal(analyses, 2);
@@ -613,7 +608,6 @@ test("analysis and file routes project source refusal diagnostics", async () => 
 	const comparison = { kind: "chunk-plan", planPath: "plans/mixed/ChunkPlan.md", synthetic: true } as const;
 	const tree = createWorkspaceTree({ root: "/selected", repositories: [], codebases: [] });
 	const deps = comparisonRouteDeps(async () => ({
-		identity: { kind: "live" },
 		materialize: async () => ({ tree, diagnostics: [diagnostic], comparison, currentByteSize: async () => 7 }),
 		fileDiff: async ({ path }) =>
 			path === "missing.md"

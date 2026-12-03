@@ -20,6 +20,8 @@ export type {
 	FileBaseline,
 	FileSide,
 	FileUnsupportedReason,
+	GitLabMrIdentity,
+	GitLabMrSelection,
 	GuidanceEntry,
 	IssueChoices,
 	ServerHubAvailability,

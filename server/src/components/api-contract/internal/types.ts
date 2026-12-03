@@ -32,7 +32,13 @@ export type WorkspaceIdentity = {
 	repositories: ({ path: string; status: "available"; gitRoot: string } | { path: string; status: "missing" })[];
 };
 
-export type ApiErrorCode = "invalid_request" | "forbidden" | "not_found" | "method_not_allowed" | "internal_error";
+export type ApiErrorCode =
+	| "invalid_request"
+	| "forbidden"
+	| "not_found"
+	| "method_not_allowed"
+	| "comparison_unavailable"
+	| "internal_error";
 
 export type ApiFailure = {
 	error: { code: ApiErrorCode; message: string; handler?: string };
@@ -99,7 +105,7 @@ export type WorkspaceGuidance = {
 	codebases: Record<string, GuidanceEntry[]>;
 };
 export type WorkspaceAnalysis = {
-	comparison?: ChunkPlanIdentity;
+	comparison?: ChunkPlanIdentity | GitLabMrIdentity;
 	diagnostics?: ComparisonDiagnostic[];
 	guidance: WorkspaceGuidance;
 	root: ".";
@@ -109,6 +115,8 @@ export type WorkspaceAnalysis = {
 };
 
 export type ChunkPlanIdentity = { kind: "chunk-plan"; planPath: string; synthetic: true };
+export type GitLabMrSelection = { kind: "gitlab-mr"; repository: string; iid: number };
+export type GitLabMrIdentity = GitLabMrSelection & { versionId: number; base: string; head: string };
 export type ComparisonDiagnostic = ({ path: string } | { entry: number }) & {
 	action: "CREATE" | "UPDATE" | "DELETE";
 	code: string;
@@ -128,6 +136,7 @@ export type FileSide = {
 };
 export type WorkspaceFileDiff = {
 	codebases: WorkspaceChanges["codebases"];
+	comparison?: GitLabMrIdentity;
 } & (
 	| { kind: "not_changed" }
 	| {

@@ -7,6 +7,7 @@ import { withScratchIndex } from "./scratch-index.ts";
 
 export const FILE_RAW_LIMIT = 8 * 1024 * 1024;
 export const FILE_PATCH_LIMIT = 4 * 1024 * 1024;
+export const FILE_PATCH_CAPTURE_LIMIT = FILE_PATCH_LIMIT + 65536;
 
 export type FileComparison = IndexContext | { readonly kind: "whole-addition" };
 
@@ -29,7 +30,10 @@ function quote(path: string): string {
 }
 
 /** Remap the one Git frame's metadata; its hunk bytes and alignment remain untouched. */
-function header(input: FilePatchInput, patch: Buffer): Buffer {
+export function remapFilePatch(
+	input: Pick<FilePatchInput, "oldPath" | "newPath" | "oldMode" | "newMode" | "headerOldPath" | "headerNewPath">,
+	patch: Buffer,
+): Buffer {
 	const boundary = patch.indexOf("\n@@ ");
 	const hunk = boundary < 0 ? -1 : boundary + 1;
 	const metadata = patch.subarray(0, hunk < 0 ? patch.length : hunk).toString("latin1");
@@ -90,7 +94,7 @@ export async function createFilePatch(
 			root,
 			["-c", "diff.mnemonicPrefix=false", "-c", "diff.noprefix=false", "-c", "diff.suppressBlankEmpty=false", ...args],
 			// Published headers may be shorter than Git's absolute no-index paths.
-			{ signal, maxStdoutBytes: FILE_PATCH_LIMIT + 65536 },
+			{ signal, maxStdoutBytes: FILE_PATCH_CAPTURE_LIMIT },
 		);
 		if (result.code !== 0 && !(allowDifference && result.code === 1)) throw gitFailure("file patch", result);
 		return result.stdout;
@@ -135,5 +139,5 @@ export async function createFilePatch(
 			throw new Error("Current side changed kind");
 		if (after.size > FILE_RAW_LIMIT) throw new GitOutputLimitError("Raw file exceeds limit");
 	}
-	return header(input, patch);
+	return remapFilePatch(input, patch);
 }

@@ -20,6 +20,9 @@ test("HTTP page and API operations have consistent routing failures", async (t) 
 	await mkdir(prototypeDirectory);
 	await writeFile(join(prototypeDirectory, "index.html"), "prototype fixture");
 	let collections = 0;
+	const mrLink = "https://gitlab.example/group/project/-/merge_requests/42";
+	const mrResolve = `/api/changes/gitlab-mr/resolve?${new URLSearchParams({ url: mrLink })}`;
+	let resolutions = 0;
 	const app = createHttpApp({
 		prototypeDirectory,
 		listChunkPlans: async () => ({ status: "none", issue: null, stale: false, entries: [], defaultPlanPath: null }),
@@ -52,7 +55,6 @@ test("HTTP page and API operations have consistent routing failures", async (t) 
 			extensions: [],
 		}).analyze,
 		discoverComparison: async () => ({
-			identity: { kind: "live" },
 			materialize: async () => {
 				collections++;
 				return {
@@ -62,6 +64,11 @@ test("HTTP page and API operations have consistent routing failures", async (t) 
 			},
 			fileDiff: async () => ({ kind: "not_changed" }),
 		}),
+		resolveGitLabMr: async (url) => {
+			resolutions++;
+			assert.equal(url, mrLink);
+			return { kind: "gitlab-mr", repository: ".", iid: 42 };
+		},
 		changesRequests: { run: (work) => work(new AbortController().signal, (pending) => pending) },
 	});
 	const headers = { host: "127.0.0.1:43210" };
@@ -118,6 +125,7 @@ test("HTTP page and API operations have consistent routing failures", async (t) 
 		"/api/issues/choices",
 		"/api/changes/analysis",
 		"/api/changes/file",
+		"/api/changes/gitlab-mr/resolve",
 		"/api/server-hub/selection",
 	]) {
 		for (const method of ["POST", "PUT", "PATCH", "DELETE", "OPTIONS"]) {
@@ -130,6 +138,19 @@ test("HTTP page and API operations have consistent routing failures", async (t) 
 			assert.equal(unsupported.headers.get("access-control-allow-origin"), null);
 		}
 	}
+	for (const badHeaders of [{ host: "foreign:43210" }, { ...headers, origin: "http://foreign:43210" }]) {
+		const rejected = await app.request(mrResolve, { headers: badHeaders });
+		assert.equal(rejected.status, 403);
+		assert.deepEqual(await rejected.json(), { error: { code: "forbidden", message: "Request forbidden" } });
+	}
+	assert.equal(resolutions, 0);
+	const mrSelection = await app.request(mrResolve, { headers });
+	assert.equal(mrSelection.status, 200);
+	assert.deepEqual(await mrSelection.json(), { kind: "gitlab-mr", repository: ".", iid: 42 });
+	const mrHead = await app.request(mrResolve, { method: "HEAD", headers });
+	assert.equal(mrHead.status, 200);
+	assert.equal(await mrHead.text(), "");
+	assert.equal(resolutions, 2);
 	const foreignWrite = await app.request("/api/issues/current", {
 		method: "PUT",
 		headers: { ...headers, origin: "http://foreign:43210", "content-type": "application/json" },
@@ -219,7 +240,6 @@ test("access rejection precedes all paths and unexpected failures reveal no diag
 			extensions: [],
 		}).analyze,
 		discoverComparison: async () => ({
-			identity: { kind: "live" },
 			materialize: async () => {
 				collections++;
 				throw new Error("secret subprocess and environment values");

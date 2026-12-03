@@ -32,7 +32,7 @@ export function createGitProcess(environment: Readonly<NodeJS.ProcessEnv>): GitP
 		"GIT_ATTR_NOSYSTEM",
 	]);
 	for (const [name, value] of Object.entries(environment)) {
-		if (!name.startsWith("GIT_") || configIsolation.has(name)) env[name] = value;
+		if (name !== "GITLAB_TOKEN" && (!name.startsWith("GIT_") || configIsolation.has(name))) env[name] = value;
 	}
 	Object.assign(env, { GIT_OPTIONAL_LOCKS: "0", GIT_NO_LAZY_FETCH: "1", GIT_TERMINAL_PROMPT: "0", LC_ALL: "C" });
 	return (cwd, args, options = {}) =>
@@ -84,7 +84,6 @@ export function createGitProcess(environment: Readonly<NodeJS.ProcessEnv>): GitP
 						...env,
 						...(options.revisionScope
 							? {
-									GITLAB_TOKEN: undefined,
 									GIT_NO_REPLACE_OBJECTS: "1",
 									GIT_ATTR_NOSYSTEM: "1",
 									GIT_SSH: environment.GIT_SSH,
@@ -150,9 +149,10 @@ export function createGitProcess(environment: Readonly<NodeJS.ProcessEnv>): GitP
 			if (options.signal?.aborted) abort();
 			const consume = (chunks: Buffer[], chunk: Buffer) => {
 				size += chunk.length;
-				if (size > Math.min(options.maxOutputBytes ?? 16 * 1024 * 1024, 16 * 1024 * 1024))
-					stop(new Error("Git output exceeded the collection limit"));
-				else if (!failure) chunks.push(chunk);
+				if (size > Math.min(options.maxOutputBytes ?? 16 * 1024 * 1024, 16 * 1024 * 1024)) {
+					const OutputError = options.revisionScope ? GitOutputLimitError : Error;
+					stop(new OutputError("Git output exceeded the collection limit"));
+				} else if (!failure) chunks.push(chunk);
 			};
 			child.stdout.on("data", (chunk: Buffer) => {
 				stdoutSize += chunk.length;

@@ -51,7 +51,8 @@ test("all actions preserve synthetic bytes, lines, Unicode and same-materializat
 		result.diagnostics?.map((d) => ["path" in d ? d.path : d.entry, d.action, d.code]),
 		[["missing.md", "DELETE", "unreadable"]],
 	);
-	assert.equal(result.comparison?.planPath, f.planPath);
+	assert.equal(result.comparison?.kind, "chunk-plan");
+	assert.equal(result.comparison.planPath, f.planPath);
 	const notes = "  - Literal 😀 `code` [notes](https://example.com)\n";
 	for (const path of ["new.md", "update.md"]) {
 		const node = result.tree.nodes.get(path);

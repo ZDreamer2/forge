@@ -46,7 +46,6 @@ export function createWorkingComparison(deps: Deps): ComparisonSource {
 		async discover(signal) {
 			const discovery = await changes.discover(signal);
 			return {
-				identity: { kind: "live" },
 				async materialize({ signal, characterDeltas }) {
 					const tree = await changes.materialize(discovery, signal, { characterDeltas });
 					return { tree, currentByteSize: (node, signal) => changes.currentByteSize(tree, node, signal) };

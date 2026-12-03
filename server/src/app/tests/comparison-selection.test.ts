@@ -27,7 +27,6 @@ test("comparison selection resolves typed inputs before opening a source", async
 			return {
 				async discover() {
 					return {
-						identity: { kind: "pinned", version: "test-diff-version" },
 						async materialize() {
 							throw new Error("A file read must not materialize the tree");
 						},
@@ -49,7 +48,6 @@ test("comparison selection resolves typed inputs before opening a source", async
 	assert.equal(calls, 0);
 	const signal = new AbortController().signal;
 	const discovered = await select(mr).discover(signal);
-	assert.deepEqual(discovered.identity, { kind: "pinned", version: "test-diff-version" });
 	assert.deepEqual(await discovered.fileDiff({ path: "app/example.ts", context: 3, signal }), { kind: "not_changed" });
 	assert.equal(calls, 1);
 });

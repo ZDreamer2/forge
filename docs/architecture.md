@@ -111,12 +111,14 @@ owns storage and compatible Python/server writes.
 Refresh observes the selected comparison within that startup context. Overlapping
 requests for the same comparison share in-flight source discovery. The app retains
 a bounded set of successful discoveries by typed selection for file reads; analysis
-refreshes only its own selection. Each discovery owns membership, not baseline
-file bytes or analysis/patch caches. The source owns
-finalized membership, sides and comparison context; each request owns statistics
-materialization and derived state. Results are live observations without atomic
-cross-repository snapshots. Discovery scope does not authorize broader dirt
-capture, checking or staging.
+refreshes only its own selection. The source owns finalized membership, sides
+and comparison context. Working and ChunkPlan reads acquire live bytes. GitLab
+MR discovery also owns private Git storage for the pinned base and head.
+The app's collection publishes and retires discoveries, including candidates
+that finish after cancellation. The Git revision store admits request borrows,
+drains their native reads on retirement and accounts for storage through cleanup.
+Each request owns its statistics, analysis and patch. Discovery scope does not
+authorize broader dirt capture, checking or staging.
 
 Inspection preserves source and Git index/ref/object contents. Authored YAML is
 data; analysis handlers and Git filters are trusted executable code outside that

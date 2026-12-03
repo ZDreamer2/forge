@@ -1,6 +1,13 @@
 import { basename } from "node:path";
 import { createChunkPlans } from "../components/chunk-plans/index.ts";
-import { createChunkPlanComparison, createWorkingComparison } from "../components/comparison/index.ts";
+import {
+	createChunkPlanComparison,
+	createGitLabMrAcquisition,
+	createGitLabMrComparisonFactory,
+	createWorkingComparison,
+	type DiscoveredComparison,
+	GitLabMrError,
+} from "../components/comparison/index.ts";
 import { CurrentIssueTargetChangedError, createConfiguration } from "../components/configuration/index.ts";
 import { createIssueChoices, resolveCurrentIssue } from "../components/current-issue/index.ts";
 import { loadGuideExtensions } from "../components/guide-extensions/index.ts";
@@ -9,7 +16,7 @@ import { createSelectedHub, createServerHub, type SelectedHubSource } from "../c
 import { AnalysisHandlerError, createTreeAnalyzer } from "../components/tree-analysis/index.ts";
 import { loadWorkspaceConfig, rootedCodebases } from "../components/workspace-config/index.ts";
 import { resolveRepositories } from "../components/workspace-repositories/index.ts";
-import { createGitProcess } from "../lib/git/index.ts";
+import { createGitProcess, createRevisionStore } from "../lib/git/index.ts";
 import { createAnalysis } from "./analysis.ts";
 import { createCollection } from "./collection.ts";
 import { createComparisonSelector } from "./comparison-selection.ts";
@@ -50,8 +57,22 @@ export async function start(options: Options) {
 	const git = createGitProcess(options.env);
 	const repositories = await resolveRepositories(config.root, workspaceConfig.repositories, git);
 	const snapshot = Object.freeze({ root: config.root, name, workspaceConfig, repositories, guidance });
+	const acquisition =
+		config.gitLabMr &&
+		createGitLabMrAcquisition({
+			...config.gitLabMr,
+			workspaceRoot: config.root,
+			repositories,
+			git,
+			revisionStore: createRevisionStore({ git }),
+		});
+	const gitLabComparison =
+		acquisition &&
+		createGitLabMrComparisonFactory({ acquisition, workspaceRoot: config.root, repositories, codebases });
 	const selectComparison = createComparisonSelector({
 		repositories,
+		createGitLabMr:
+			gitLabComparison && (({ repository, iid }) => gitLabComparison({ repositoryPath: repository.path, iid })),
 		createChunkPlan: ({ planPath }) =>
 			createChunkPlanComparison({ root: config.root, repositories, codebases, planPath }),
 		workingChanges: createWorkingComparison({ root: config.root, repositories, codebases, git }),
@@ -100,7 +121,12 @@ export async function start(options: Options) {
 	}
 	const catalogRequests = createRequestRuns({ operation: "ChunkPlan catalog" });
 	const changesRequests = createRequestRuns({ operation: "Workspace changes" });
-	const collection = createCollection({ collect: (signal, selection) => selectComparison(selection).discover(signal) });
+	const gitLabLinkRequests = createRequestRuns({ operation: "GitLab merge request link resolution" });
+	const collection = createCollection<DiscoveredComparison>({
+		collect: (signal, selection, previous, invalidatePrevious) =>
+			selectComparison(selection).discover(signal, previous, invalidatePrevious),
+		retire: (discovery) => discovery.retire?.(),
+	});
 	const registrations = configuration.readServers();
 	const hub = options.serverHub
 		? createServerHub({
@@ -147,6 +173,14 @@ export async function start(options: Options) {
 			inspectSelectedHub: selectedHub.inspect,
 			...(hub ? { serverHub: { inspectServerHub: hub.inspect } } : {}),
 			discoverComparison: collection.collect,
+			resolveGitLabMr:
+				acquisition &&
+				((url, clientSignal) =>
+					gitLabLinkRequests.run(
+						(signal, own) => own(acquisition.resolveLink(url, signal)),
+						clientSignal,
+						new GitLabMrError("GitLab merge request link resolution timed out"),
+					)),
 			changesRequests,
 			analysis,
 			fileRequests,
@@ -181,6 +215,7 @@ export async function start(options: Options) {
 					analysis.close(),
 					fileRequests.close(),
 					changesRequests.close(),
+					gitLabLinkRequests.close(),
 					catalogRequests.close(),
 					collection.close(),
 					listener?.close(),
@@ -205,6 +240,7 @@ export async function start(options: Options) {
 			analysis.close(),
 			fileRequests.close(),
 			changesRequests.close(),
+			gitLabLinkRequests.close(),
 			catalogRequests.close(),
 			collection.close(),
 			listener?.close(),

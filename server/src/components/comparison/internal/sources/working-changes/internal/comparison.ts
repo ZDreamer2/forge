@@ -1,5 +1,6 @@
 import { type GitProcess, gitFailure } from "../../../../../../lib/git/index.ts";
-import { line, parseComparison, records } from "./comparison-records.ts";
+import { readGitRecords } from "../../../git-records.ts";
+import { line, parseComparison } from "./comparison-records.ts";
 import { correctPairs, wholeAddition } from "./pair-statistics.ts";
 import type { ComparedChange, DiscoveredChange, ResolvedBaseline } from "./types.ts";
 
@@ -16,7 +17,7 @@ export async function compare(
 		return result.stdout;
 	};
 	const untracked = new Set<string>();
-	for (const record of records(
+	for (const record of readGitRecords(
 		await run(["ls-files", "--unmerged", "--others", "--exclude-standard", "-t", "-z", ...scope]),
 	)) {
 		if (record.startsWith("? ")) {

@@ -121,7 +121,6 @@ test("a failed size candidate aborts and drains the other probe before releasing
 		port: 43210,
 		analysis: owner,
 		discoverComparison: async () => ({
-			identity: { kind: "live" },
 			materialize: async () => ({
 				tree: tree,
 				currentByteSize: async (node, signal) => {
@@ -212,7 +211,6 @@ test("shutdown keeps a cancelled analysis registered until its source probe is r
 		port: 43210,
 		analysis: owner,
 		discoverComparison: async () => ({
-			identity: { kind: "live" },
 			materialize: async () => ({
 				tree: tree,
 				currentByteSize: async (_node, signal) => {

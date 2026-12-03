@@ -8,11 +8,12 @@ import {
 	gitFailure,
 	type IndexEntry,
 } from "../../../../../../lib/git/index.ts";
-import { parseComparison, records } from "./comparison-records.ts";
+import { readGitRecords } from "../../../git-records.ts";
+import { parseComparison } from "./comparison-records.ts";
 import type { CollectedChange, ComparedChange, DiscoveredChange, ReconciledChange } from "./types.ts";
 
 function statistics(bytes: Buffer): ComparedChange["statistics"] {
-	const fields = records(bytes);
+	const fields = readGitRecords(bytes);
 	if (!fields.length) return { added: 0, removed: 0, binary: false };
 	const match = /^(\d+|-)\t(\d+|-)\t/.exec(fields[0] ?? "");
 	if (!match || (match[1] === "-") !== (match[2] === "-")) throw new Error("Invalid pair numstat");
@@ -94,7 +95,7 @@ export async function correctPairs(
 			{ signal },
 		);
 		if (result.code !== 0) throw gitFailure("HEAD reconciliation", result);
-		for (const record of records(result.stdout)) {
+		for (const record of readGitRecords(result.stdout)) {
 			const match = /^([0-7]{6}) blob ([0-9a-f]+)\t([\s\S]+)$/.exec(record);
 			if (!match) throw new Error("Invalid HEAD reconciliation entry");
 			const path = match[3] as string;

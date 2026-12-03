@@ -1,23 +1,14 @@
+import { decodeGitText, readGitRecords } from "../../../git-records.ts";
 import type { ComparedChange } from "./types.ts";
-
-export function decode(bytes: Buffer): string {
-	return new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes);
-}
 
 export function line(bytes: Buffer): string {
 	if (bytes.at(-1) !== 10) throw new Error("Git returned a truncated line");
-	return decode(bytes.subarray(0, -1));
+	return decodeGitText(bytes.subarray(0, -1));
 }
 
 export function validPath(path: string): void {
 	if (!path || path.startsWith("/") || path.split("/").some((part) => !part || part === "." || part === ".."))
 		throw new Error("Git returned an invalid path");
-}
-
-export function records(bytes: Buffer): string[] {
-	if (!bytes.length) return [];
-	if (bytes.at(-1) !== 0) throw new Error("Git returned truncated NUL records");
-	return decode(bytes.subarray(0, -1)).split("\0");
 }
 
 function renameContentChanged(oldId: string | undefined, newId: string | undefined): boolean {
@@ -28,7 +19,7 @@ function renameContentChanged(oldId: string | undefined, newId: string | undefin
 
 /** Raw records precede numstat records; -z gives renames separate path records in both sections. */
 export function parseComparison(bytes: Buffer): ComparedChange[] {
-	const fields = records(bytes);
+	const fields = readGitRecords(bytes);
 	const raw: {
 		change: ComparedChange;
 		statOnlyCandidate: boolean;

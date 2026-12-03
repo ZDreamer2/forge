@@ -64,8 +64,6 @@ export function createChunkPlanComparison(deps: Deps): ComparisonSource {
 			const entries = parsePlan(document.text, deps.planPath);
 			signal.throwIfAborted();
 			return {
-				identity: { kind: "live" },
-				comparison,
 				async materialize({ signal, characterDeltas }) {
 					const tree = createWorkspaceTree(treeContext);
 					const sizes = new Map<TreeNode, number>();

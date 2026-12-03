@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdir, mkdtemp, readdir, rename, rm, symlink, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, rename, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type TestContext, test } from "node:test";
@@ -9,9 +9,10 @@ import {
 	createGitProcess,
 	createRevisionStore,
 	type GitProcess,
-	type RevisionScope,
+	type RevisionLease,
 } from "../../../../../../lib/git/index.ts";
 import { resolveRepositories } from "../../../../../workspace-repositories/index.ts";
+import { InvalidComparisonSelectionError } from "../../../source-errors.ts";
 import { createGitLabMrAcquisition, GitLabMrError } from "../index.ts";
 
 const origin = "https://gitlab.example.test";
@@ -96,6 +97,16 @@ async function fixture(t: TestContext) {
 	};
 }
 
+async function readHead(opening: Promise<RevisionLease>) {
+	const lease = await opening;
+	try {
+		const bytes = await lease.withScope(new AbortController().signal, (scope) => scope.readBlob("head", "review.txt"));
+		return bytes.toString();
+	} finally {
+		await lease.retire();
+	}
+}
+
 test("accepts declared HTTPS and SSH project origins and sends credentials only in the metadata header", async (t) => {
 	const f = await fixture(t);
 	const source = f.source();
@@ -127,6 +138,77 @@ test("accepts declared HTTPS and SSH project origins and sends credentials only 
 	}
 });
 
+test("resolves one canonical link from effective fetch origins without metadata or transport", async (t) => {
+	const f = await fixture(t);
+	const link = `${origin}/${projectPath}/-/merge_requests/${iid}`;
+	let probes = 0;
+	const git: GitProcess = (directory, args, options) => {
+		assert.ok(!args.includes("fetch"));
+		assert.ok(!args.includes("ls-remote"));
+		probes++;
+		return f.git(directory, args, options);
+	};
+	const source = f.source({ git });
+	const signal = new AbortController().signal;
+	for (const url of [
+		origin,
+		link.replace("https:", "http:"),
+		link.replace("https://", "https://gitlab.example.test@"),
+		link.replace("gitlab.example.test", "gitlab.example.test.attacker.test"),
+		link.replace("gitlab.example.test", "gitlab.example.test:443"),
+		link.replace("team/nested", "team%2Fnested"),
+		link.replace("team/nested", "team/../nested"),
+		link.replace("nested/app", "nested\\app"),
+		`${link}?tab=changes`,
+		`${link}#diff`,
+		`${link}/`,
+		`${link}\n`,
+		`${origin}/${projectPath}/-/merge_requests/0${iid}`,
+		`${origin}/${projectPath}/-/merge_requests/9007199254740992`,
+	]) {
+		await assert.rejects(source.resolveLink(url, signal), InvalidComparisonSelectionError, url);
+	}
+	assert.equal(probes, 0);
+
+	await f.run(f.checkout, "remote", "set-url", "origin", `forge-mr:${projectPath}.git`);
+	await f.run(f.checkout, "config", `url.${origin}/.insteadOf`, "forge-mr:");
+	assert.deepEqual(await source.resolveLink(link, signal), { kind: "gitlab-mr", repository: repositoryPath, iid });
+	await assert.rejects(source.resolveLink(`${origin}/team/unmatched/-/merge_requests/${iid}`, signal), GitLabMrError);
+
+	await f.run(f.checkout, "remote", "set-url", "--add", "origin", `${origin}/team/unrelated.git`);
+	await assert.rejects(source.resolveLink(link, signal), GitLabMrError);
+	await f.run(f.checkout, "config", "--replace-all", "remote.origin.url", approvedUrl);
+
+	const workspaceRoot = join(f.root, "workspace");
+	const other = join(workspaceRoot, "other");
+	await f.run(workspaceRoot, "clone", "--no-local", f.remote, other);
+	await f.run(other, "remote", "set-url", "origin", `git@gitlab.example.test:${projectPath}.git`);
+	const repositories = await resolveRepositories(workspaceRoot, [{ path: repositoryPath }, { path: "other" }], f.git);
+	await assert.rejects(f.source({ git, repositories }).resolveLink(link, signal), GitLabMrError);
+	await writeFile(join(other, ".git", "config"), "[invalid\n");
+	await assert.rejects(f.source({ git, repositories }).resolveLink(link, signal), {
+		message: "The declared GitLab origins could not be checked",
+	});
+	assert.equal(f.requests.length, 0);
+});
+
+test("refuses a failed Git root probe without invalidating the prior project", async (t) => {
+	const f = await fixture(t);
+	const source = f.source();
+	const pin = await source.resolveLatest(repositoryPath, iid);
+	const configPath = join(f.checkout, ".git", "config");
+	const config = await readFile(configPath);
+	await writeFile(configPath, "[invalid\n");
+	await assert.rejects(source.revalidate(pin, new AbortController().signal), (error) => {
+		assert.ok(error instanceof GitLabMrError);
+		assert.equal(error.invalidatesPrevious, false);
+		return true;
+	});
+	assert.equal(f.requests.length, 1);
+	await writeFile(configPath, config);
+	await source.revalidate(pin, new AbortController().signal);
+});
+
 test("binds a workspace inside its declared Git root and rejects a newly initialized checkout", async (t) => {
 	const f = await fixture(t);
 	const workspaceRoot = join(f.checkout, "workspace");
@@ -135,7 +217,11 @@ test("binds a workspace inside its declared Git root and rejects a newly initial
 	const source = f.source({ workspaceRoot, repositories });
 	assert.equal((await source.resolveLatest(".", iid)).projectPath, projectPath);
 	await f.run(workspaceRoot, "init", "-q");
-	await assert.rejects(source.resolveLatest(".", iid), GitLabMrError);
+	await assert.rejects(source.resolveLatest(".", iid), (error) => {
+		assert.ok(error instanceof GitLabMrError);
+		assert.equal(error.invalidatesPrevious, true);
+		return true;
+	});
 	assert.equal(f.requests.length, 1);
 });
 
@@ -159,10 +245,7 @@ test("uses the service's noninteractive SSH identity for the approved Git destin
 	});
 	const source = f.source({ git });
 	const pin = await source.resolveLatest(repositoryPath, iid);
-	assert.equal(
-		await source.withRevisions(pin, async (scope) => (await scope.readBlob("head", "review.txt")).toString()),
-		"version A\n",
-	);
+	assert.equal(await readHead(source.openRevisions(pin, new AbortController().signal)), "version A\n");
 	assert.equal(f.requests.length, 1);
 });
 
@@ -226,22 +309,16 @@ test("validates checkout rewriting and checks the effective destination again in
 	};
 	const guarded = f.source({ git });
 	const guardedPin = await guarded.resolveLatest(repositoryPath, iid);
-	await assert.rejects(
-		guarded.withRevisions(guardedPin, async () => assert.fail("unexpected object scope")),
-		GitLabMrError,
-	);
+	await assert.rejects(guarded.openRevisions(guardedPin, new AbortController().signal), GitLabMrError);
 	assert.deepEqual(privateDestinations, [`${wrong}${projectPath}.git`]);
 	assert.deepEqual(await readdir(f.scratchRoot), []);
 
 	await assert.rejects(
-		source.withRevisions({ ...pinned, head: "f".repeat(40) }, async () => assert.fail("accepted a forged pin")),
+		source.openRevisions({ ...pinned, head: "f".repeat(40) }, new AbortController().signal),
 		GitLabMrError,
 	);
 	await f.run(f.checkout, "remote", "set-url", "origin", `${origin}/team/different-app.git`);
-	await assert.rejects(
-		source.withRevisions(pinned, async () => assert.fail("rebound a pinned project")),
-		GitLabMrError,
-	);
+	await assert.rejects(source.openRevisions(pinned, new AbortController().signal), GitLabMrError);
 	assert.equal(f.requests.length, 2);
 });
 
@@ -378,17 +455,16 @@ test("fetches exact saved objects on replay after the MR ref moves, then resolve
 	const headB = await f.commit("version B\n");
 	await f.run(f.remote, "update-ref", mrRef, headB);
 	f.setResponse(() => Response.json([{ ...f.version, id: 22, head_commit_sha: headB }, f.version]));
-	const readHead = async (scope: RevisionScope) => (await scope.readBlob("head", "review.txt")).toString();
-	assert.equal(await source.withRevisions(pinned, readHead), "version A\n");
+	assert.equal(await readHead(source.openRevisions(pinned, new AbortController().signal)), "version A\n");
 	assert.equal(f.requests.length, 1);
 	const refreshed = await source.resolveLatest(repositoryPath, iid);
 	assert.equal(refreshed.versionId, 22);
 	assert.equal(refreshed.head, headB);
-	assert.equal(await source.withRevisions(refreshed, readHead), "version B\n");
+	assert.equal(await readHead(source.openRevisions(refreshed, new AbortController().signal)), "version B\n");
 	assert.equal(f.requests.length, 2);
 
 	refuseTransfer = true;
-	await assert.rejects(source.withRevisions(pinned, readHead), (error: unknown) => {
+	await assert.rejects(readHead(source.openRevisions(pinned, new AbortController().signal)), (error: unknown) => {
 		assert.ok(error instanceof GitLabMrError);
 		const detail = inspect(error);
 		assert.ok(!detail.includes(token));
