@@ -12,6 +12,7 @@ export type {
 	FinalAnalysisNode,
 	LineStatistics,
 	NodeKind,
+	SignalEmphasis,
 	SignalLocation,
 } from "../workspace-tree/index.ts";
 export type { TreeAnnotationContext, TreeAnnotationHook, TreeSourceFacts } from "./internal/annotation-hook.ts";

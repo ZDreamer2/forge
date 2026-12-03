@@ -148,9 +148,9 @@ test("analysis emits finalized adjacency, owners, annotations and totals with sa
 					}
 					if (node.path.endsWith("tests")) node.deemphasize("tests");
 					if (node.path.endsWith("a.md")) {
-						if ((await source.currentByteSize(node)) > 20480) node.warn("large");
+						if ((await source.currentByteSize(node)) > 20480) node.warn("large file", undefined, { start: 0, end: 5 });
 						node.restoreNormalEmphasis();
-						node.notice("located", { side: "current", line: 2, column: 1 });
+						node.notice("located", { side: "current", line: 2, column: 1 }, { start: 3, end: 12 });
 					}
 				},
 			},
@@ -193,7 +193,20 @@ test("analysis emits finalized adjacency, owners, annotations and totals with sa
 	assert.deepEqual(result.nodes["."]?.signalCounts, { notice: 1, warning: 1 });
 	assert.equal(result.nodes["__proto__/tests"]?.effectiveEmphasis.value, "deemphasized");
 	assert.equal(result.nodes["__proto__/tests/a.md"]?.emphasis?.handler, "workspace#annotateNode");
-	assert.equal(result.nodes["__proto__/tests/a.md"]?.signals[1]?.location?.line, 2);
+	assert.deepEqual(result.nodes["__proto__/tests/a.md"]?.signals, [
+		{
+			severity: "warning",
+			message: "large file",
+			handler: "workspace#annotateNode",
+			messageEmphasis: { start: 0, end: 5 },
+		},
+		{
+			severity: "notice",
+			message: "located",
+			handler: "workspace#annotateNode",
+			location: { side: "current", line: 2, column: 1 },
+		},
+	]);
 	assert.equal(Object.getOwnPropertyDescriptor(result.codebases, "__proto__")?.value.root, "__proto__");
 	assert.deepEqual(result.handlers["workspace#annotateNode"], { id: "workspace#annotateNode" });
 	assert.deepEqual(result.nodes["__proto__/tests/a.md"]?.classification, {

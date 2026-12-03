@@ -14,6 +14,7 @@ export type {
 	ExplicitEmphasis,
 	LineStatistics,
 	NodeKind,
+	SignalEmphasis,
 	SignalLocation,
 	TreeAnnotationContext,
 	TreeAnnotationHook,

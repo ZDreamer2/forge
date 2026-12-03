@@ -114,8 +114,12 @@ handler ID/origin path; default normal invents none.
 
 ## Signals and handlers
 
-Signals are `{severity: "notice" | "warning", message, handler, location?}`;
+Signals are `{severity: "notice" | "warning", message, handler, location?, messageEmphasis?}`.
 `location` is `{side: "base" | "current", line, column?}` with one-based coordinates.
+`message` is the complete plain-text message. Optional `messageEmphasis` is one
+`{start, end}` range in that string, using zero-based UTF-16 offsets with an
+exclusive end. A client can emphasize that range or display the whole message
+as plain text.
 Emphasis suppresses neither signals nor ancestor counts. `codebases` uses shared
 [owner definitions](changes.md#ownership-definitions); side
 `codebase`/`codebaseRoot` references are owner root keys.

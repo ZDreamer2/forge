@@ -19,6 +19,7 @@ export type {
 	LineStatistics,
 	LineTotals,
 	NodeKind,
+	SignalEmphasis,
 	SignalLocation,
 	TreeContext,
 	TreeEntry,

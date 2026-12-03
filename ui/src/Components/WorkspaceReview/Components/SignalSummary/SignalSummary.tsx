@@ -4,6 +4,19 @@ import { useState } from "react";
 import { type SignalAnalysis, signalMessages, signalSummary } from "../../Internal/signalAnalysis";
 import styles from "./SignalSummary.module.css";
 
+export function SignalText({ signal }: { signal: AnalysisSignal }) {
+	const { message, messageEmphasis } = signal;
+	if (!messageEmphasis) return message;
+	const { start, end } = messageEmphasis;
+	return (
+		<>
+			{message.slice(0, start)}
+			<strong>{message.slice(start, end)}</strong>
+			{message.slice(end)}
+		</>
+	);
+}
+
 export function SignalSymbol({ severity }: { severity: AnalysisSignal["severity"] }) {
 	return severity === "warning" ? (
 		<svg className={styles.warning} width="14" height="14" viewBox="0 0 16 16" role="img" aria-label="Warning">
@@ -81,7 +94,9 @@ function SignalMessages({ signals, path }: { signals: SignalAnalysis; path: stri
 							<SignalSymbol severity={message.severity} />
 						</td>
 						<td className={styles.path}>{message.displayPath}</td>
-						<td>{message.message}</td>
+						<td>
+							<SignalText signal={message} />
+						</td>
 					</tr>
 				))}
 			</tbody>

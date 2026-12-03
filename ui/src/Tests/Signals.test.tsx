@@ -136,6 +136,32 @@ const viewer = () => within(screen.getByRole("region", { name: "Selection detail
 const messages = () => within(screen.getByRole("region", { name: "Signal details" }));
 const selectedPath = () => new URL(window.location.href).searchParams.get("path");
 
+it("emphasizes the Markdown size in KiB in the tooltip and signal details", async () => {
+	const facts = fixture();
+	const entry = facts.nodes["nested/hidden.md"];
+	if (!entry) throw new Error("Missing Markdown fixture");
+	const prefix = "Markdown file exceeds 20 KiB, currently ";
+	const message = `${prefix}25.2 KiB`;
+	entry.signals = [
+		{
+			severity: "warning",
+			message,
+			handler: "workspace",
+			messageEmphasis: { start: prefix.length, end: message.length },
+		},
+	];
+	serve(facts);
+	const user = await observe();
+	const warning = navigator().getByRole("button", { name: "Inspect warnings for ." });
+	await user.hover(warning);
+	const tooltip = await screen.findByRole("tooltip");
+	expect(tooltip).toHaveTextContent("Markdown file exceeds 20 KiB, currently 25.2 KiB");
+	expect(within(tooltip).getByRole("strong")).toHaveTextContent("25.2 KiB");
+	await user.click(warning);
+	expect(messages().getByText("Markdown file exceeds 20 KiB, currently")).toBeInTheDocument();
+	expect(messages().getByRole("strong")).toHaveTextContent("25.2 KiB");
+});
+
 it("exposes the complete attributed canonical list through either severity and inspects direct folder sources", async () => {
 	serve();
 	const user = await observe();

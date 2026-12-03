@@ -1,6 +1,6 @@
 import type { ReviewAnalysis } from "../../../../Internal/changeAnalysis";
 import type { SignalMessage } from "../../../../Internal/signalAnalysis";
-import { SignalSymbol } from "../../../SignalSummary/SignalSummary";
+import { SignalSymbol, SignalText } from "../../../SignalSummary/SignalSummary";
 import styles from "./SignalDetails.module.css";
 
 export function SignalDetails({
@@ -48,7 +48,9 @@ export function SignalDetails({
 									)}
 								</td>
 								<td>
-									<div>{message.message}</div>
+									<div>
+										<SignalText signal={message} />
+									</div>
 									<div className={styles.attribution}>
 										Handler: {message.handler}
 										{message.location && (

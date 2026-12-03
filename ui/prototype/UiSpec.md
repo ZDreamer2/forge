@@ -154,7 +154,7 @@ For the matrix:
 
 ## Warnings and notices
 
-Signals communicate concerns independently of type, importance, and change kind. Retain originating path, severity, message, producing handler, and optional base/current line and column. Oversized-Markdown warnings include observed bytes as well as the limit; size reporting does not alter the warning condition.
+Signals communicate concerns independently of type, importance, and change kind. Retain originating path, severity, message, producing handler, and optional base/current line and column. Oversized-Markdown warnings show the limit and emphasize the observed size in KiB.
 
 - Amber triangles identify warnings; quieter information circles identify notices. Tree icons have no adjacent counts.
 - Strong icons mark direct signals; subdued folder/repository icons mark descendant-only signals. Evaluate severity independently: a direct notice does not strengthen an inherited warning.

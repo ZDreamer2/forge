@@ -465,6 +465,13 @@ await assert.rejects(import('@zdreamer/forge/dist/server/src/components/tree-ana
 			"nested-plans/plans/eligible.md",
 		])
 			assert.equal(warnings(path).length, 1, path);
+		if (generatedBaseGuide) {
+			const [warning] = warnings("large.MARKDOWN");
+			assert.ok(warning?.messageEmphasis);
+			assert.equal(warning.message, "Markdown file exceeds 20 KiB, currently 20.001 KiB");
+			const { start, end } = warning.messageEmphasis;
+			assert.equal(warning.message.slice(start, end), "20.001 KiB");
+		}
 		for (const path of ["moved.md", "plans/into-new.md", "plans/ignored.md", "boundary.md"])
 			assert.equal(warnings(path).length, 0, path);
 		assert.equal(requiredNode(result, "tests/critical/file.md").effectiveEmphasis.value, "normal");

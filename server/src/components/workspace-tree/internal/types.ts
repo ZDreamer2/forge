@@ -74,11 +74,16 @@ export interface SignalLocation {
 	readonly line: number;
 	readonly column?: number;
 }
+export interface SignalEmphasis {
+	readonly start: number;
+	readonly end: number;
+}
 export interface AnalysisSignal {
 	readonly severity: "notice" | "warning";
 	readonly message: string;
 	readonly handler: AnalysisHandlerIdentity;
 	readonly location?: SignalLocation;
+	readonly messageEmphasis?: SignalEmphasis;
 }
 export interface AnalysisSide extends Omit<TreeSide, "codebase" | "codebaseRoot"> {
 	readonly codebase?: CodebaseFacts;
@@ -107,8 +112,8 @@ export interface AnalysisNode extends ClassificationNode {
 	restoreNormalEmphasis(reason?: string): void;
 	emphasize(reason: string): void;
 	hide(reason: string): void;
-	warn(message: string, location?: SignalLocation): void;
-	notice(message: string, location?: SignalLocation): void;
+	warn(message: string, location?: SignalLocation, messageEmphasis?: SignalEmphasis): void;
+	notice(message: string, location?: SignalLocation, messageEmphasis?: SignalEmphasis): void;
 }
 export interface FinalAnalysisNode {
 	readonly node: AnalysisNode;

@@ -10,6 +10,7 @@ import type {
 	CodebaseFacts,
 	Emphasis,
 	ExplicitEmphasis,
+	SignalEmphasis,
 	SignalLocation,
 	TreeNode,
 	TreeSide,
@@ -66,14 +67,33 @@ export function createAnalysisTree(base: WorkspaceTree, deps: AnalysisTreeDeps):
 			deps.checkActive();
 			emphasis = { value, reason, handler: deps.currentHandler() };
 		};
-		const signal = (severity: AnalysisSignal["severity"], message: string, location?: SignalLocation) => {
+		const signal = (
+			severity: AnalysisSignal["severity"],
+			message: string,
+			location?: SignalLocation,
+			messageEmphasis?: SignalEmphasis,
+		) => {
 			deps.checkActive();
-			signals.push({
+			const entry = {
 				severity,
 				message,
 				handler: deps.currentHandler(),
 				...(location ? { location: { ...location } } : {}),
-			});
+			};
+			if (messageEmphasis) {
+				const { start, end } = messageEmphasis;
+				if (
+					Number.isSafeInteger(start) &&
+					Number.isSafeInteger(end) &&
+					start >= 0 &&
+					start < end &&
+					end <= message.length
+				) {
+					signals.push({ ...entry, messageEmphasis: { start, end } });
+					return;
+				}
+			}
+			signals.push(entry);
 		};
 		// Both hook views start from canonical facts; annotation capabilities never
 		// enter the classifier view, including capabilities added in the future.
@@ -110,8 +130,8 @@ export function createAnalysisTree(base: WorkspaceTree, deps: AnalysisTreeDeps):
 			restoreNormalEmphasis: (reason = "Restore normal attention") => setEmphasis("normal", reason),
 			emphasize: (reason) => setEmphasis("emphasized", reason),
 			hide: (reason) => setEmphasis("hidden", reason),
-			warn: (message, location) => signal("warning", message, location),
-			notice: (message, location) => signal("notice", message, location),
+			warn: (message, location, messageEmphasis) => signal("warning", message, location, messageEmphasis),
+			notice: (message, location, messageEmphasis) => signal("notice", message, location, messageEmphasis),
 		};
 		states.set(node, {
 			facts,
