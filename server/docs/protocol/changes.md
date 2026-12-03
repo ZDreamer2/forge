@@ -13,6 +13,11 @@ are distinct, missing-at-startup repositories remain excluded until restart, and
 loss of an available repository fails collection. Exclude Git internals, gitlinks
 and undeclared clones/contents; gitlink transitions expose only the ordinary side.
 
+Working changes and pinned GitLab MRs use Git's `--ignore-cr-at-eol` for line counts
+and hunks at every context size. Git treats CRLF and LF as equivalent for line
+comparison while preserving indentation, internal and trailing spaces, and
+independent changes such as renames and mode changes.
+
 Working changes compare HEAD with working content plus non-ignored untracked files:
 
 - Git owns attributes, trusted filters, stat-cache/index flags and effective
@@ -75,8 +80,7 @@ Analysis and every successful file variant, including `not_changed`, carry
 `versionId` identifies GitLab's saved diff version. `base` and `head` are the
 exact full commit IDs. Represented patches use `baseline: {kind: "commit", oid}`
 with `oid` equal to `comparison.base`. Membership, line counts and hunks come
-from the pinned pair. Git ignores CR at end of line in counts and patches, with
-independent edits and mode changes preserved. Historical reads use the pinned
+from the pinned pair. Historical reads use the pinned
 objects with external diff drivers, textconv and checkout attributes disabled.
 Send the exact path reported by analysis. A backslash or leading drive-like
 prefix in an MR path is a literal part of the Git filename.
@@ -201,7 +205,9 @@ partial success.
 
 Default `context=3` returns three unchanged lines around hunks; `all` returns complete
 represented context around changed payloads for expansion. Working patches retain
-final reconciled sides, applicable attributes, trusted filters and diff algorithm. There
+final reconciled sides, applicable attributes, trusted filters and diff algorithm.
+Git-backed patches preserve the context rows and missing-newline markers Git emits.
+A shared context row carries one payload for both sides. There
 is no separate full-file endpoint or renderer-specific model.
 
 An unchanged/disappeared working selection returns `{kind: "not_changed", codebases: {}}`.
@@ -217,7 +223,7 @@ Absence differs from an empty file.
 | `kind` | Additional result |
 | --- | --- |
 | `text` | Complete Git-style unified review `patch`, with quoted workspace-relative headers, change metadata and missing-newline markers. |
-| `metadata_only` | No text hunks: e.g. empty additions/deletions, pure renames or mode-only changes. All context does not invent unchanged text. |
+| `metadata_only` | A retained entry with no text hunks, including Git entries with zero line counts. Complete context expands existing hunks only. |
 | `unsupported` | `reason`: `binary`, `encoding` or `too_large`; the latter includes `limitBytes`. No partial patch. |
 
 For working changes, never clean-filter HEAD blobs again. Whole additions follow

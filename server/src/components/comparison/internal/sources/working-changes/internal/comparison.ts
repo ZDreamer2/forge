@@ -54,6 +54,7 @@ export async function compare(
 			"--find-renames",
 			"--no-ext-diff",
 			"--no-textconv",
+			"--ignore-cr-at-eol",
 			"--ignore-submodules=all",
 			baseline,
 			...scope,

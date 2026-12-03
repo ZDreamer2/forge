@@ -86,6 +86,7 @@ export async function createFilePatch(
 		"--dst-prefix=b/",
 		"--no-ext-diff",
 		"--no-textconv",
+		"--ignore-cr-at-eol",
 		"--no-relative",
 		"--no-renames",
 	];

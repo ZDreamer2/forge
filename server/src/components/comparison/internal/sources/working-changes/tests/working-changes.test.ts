@@ -160,6 +160,45 @@ test("compares HEAD to the working tree while respecting hidden index flags and 
 	);
 });
 
+test("drops CR-at-EOL restorations while retaining renames and executable-bit changes", async (t) => {
+	const { root } = await fixture(t);
+	git(root, "config", "core.autocrlf", "false");
+	git(root, "config", "core.fileMode", "true");
+	await put(root, "restored", "restored\r\n");
+	await put(root, "old-name", "renamed\r\n");
+	await put(root, "run.sh", "#!/bin/sh\r\n");
+	commit(root);
+	git(root, "rm", "-q", "restored");
+	await put(root, "restored", "restored\n");
+	git(root, "mv", "old-name", "new-name");
+	await put(root, "new-name", "renamed\n");
+	await put(root, "run.sh", "#!/bin/sh\n");
+	await chmod(join(root, "run.sh"), 0o755);
+
+	const gitProcess = createGitProcess(env);
+	const repositories = await resolveRepositories(root, [{ path: "." }], gitProcess);
+	const source = createWorkingChanges({ root, repositories, codebases: [], git: gitProcess });
+	const tree = await source.collect();
+	assert.deepEqual(project(tree), [change("new-name", "renamed", { from: "old-name" }), change("run.sh", "modified")]);
+	// Git reports distinct blob IDs for the rename even when the textual comparison is empty.
+	assert.equal(tree.nodes.get("new-name")?.renameContentChanged, true);
+	const statistics = { added: 0, removed: 0, binary: false };
+	for (const path of ["new-name", "run.sh"]) {
+		assert.deepEqual(tree.nodes.get(path)?.statistics, statistics);
+		const result = await source.fileDiff(tree, path);
+		assert.equal(result.kind, "metadata_only");
+		assert.deepEqual(result.statistics, statistics);
+		if (path === "new-name") {
+			assert.equal(result.changeKind, "renamed");
+			assert.equal(result.from, "old-name");
+		} else {
+			assert.equal(result.changeKind, "modified");
+			assert.equal(result.base.mode, "100644");
+			assert.equal(result.current.mode, "100755");
+		}
+	}
+});
+
 test("reports empty-file additions and deletions", async (t) => {
 	const input = await fixture(t);
 	const collect = await collector(input);

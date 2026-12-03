@@ -53,6 +53,43 @@ test("patch context defaults to three lines and all-context includes distant UTF
 	assert.match(expanded.patch, /\+изменён конец/);
 });
 
+test("ignores CR at EOL in working counts and context while retaining other whitespace edits", async (t) => {
+	const { root, git, source } = await fixture(t);
+	git("config", "core.autocrlf", "false");
+	await writeFile(join(root, "eol.txt"), "same\r\n");
+	const before = ["  item\r\n", 'label = "a b"\r\n', "tail \r\n"];
+	const after = [" item\r\n", 'label = "a  b"\r\n', "tail  \r\n"];
+	const distant = "nearby\r\n" + "middle\r\n".repeat(4);
+	await writeFile(join(root, "mixed.md"), before.join("") + distant + "distant\r\n");
+	git("add", ".");
+	git("commit", "-qm", "base");
+	await writeFile(join(root, "eol.txt"), "same\n");
+	await writeFile(join(root, "mixed.md"), after.join("") + distant.replace("nearby\r\n", "nearby\n") + "distant\n");
+
+	const tree = await source.collect(undefined, { characterDeltas: true });
+	assert.deepEqual(
+		tree.entries.map(({ path }) => path),
+		["mixed.md"],
+	);
+	assert.equal((await source.fileDiff(tree, "eol.txt")).kind, "not_changed");
+	const statistics = { added: 3, removed: 3, binary: false };
+	assert.deepEqual(tree.nodes.get("mixed.md")?.statistics, statistics);
+	assert.equal(tree.nodes.get("mixed.md")?.characterDelta, 1);
+	for (const context of [3, "all"] as const) {
+		const result = await source.fileDiff(tree, "mixed.md", undefined, context);
+		assert.equal(result.kind, "text");
+		assert.deepEqual(result.statistics, statistics);
+		const payload = result.patch.slice(result.patch.indexOf("\n@@ ") + 1);
+		assert.deepEqual(payload.match(/^[-+].*\r?\n/gm), [
+			...before.map((line) => `-${line}`),
+			...after.map((line) => `+${line}`),
+		]);
+		assert.match(payload, /^ nearby\r?$/m);
+		if (context === "all") assert.match(payload, /^ distant\r?$/m);
+		else assert.doesNotMatch(payload, /distant/);
+	}
+});
+
 test("patches preserve normalized CRLF, BOM and missing-final-newline markers", async (t) => {
 	const { root, git, source } = await fixture(t);
 	await writeFile(join(root, ".gitattributes"), "*.txt text eol=crlf\n");

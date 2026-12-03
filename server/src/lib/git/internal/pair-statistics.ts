@@ -19,6 +19,7 @@ export async function compareIndexEntries(
 				"--no-abbrev",
 				"--no-ext-diff",
 				"--no-textconv",
+				"--ignore-cr-at-eol",
 				"--ignore-submodules=all",
 			],
 			{ signal },
@@ -45,6 +46,7 @@ export async function deletedPairStatistics(
 				"-z",
 				"--no-ext-diff",
 				"--no-textconv",
+				"--ignore-cr-at-eol",
 				baseline,
 				"--",
 				...paths.map((path) => `:(top,literal)${path}`),
@@ -64,7 +66,18 @@ export async function addedPairStatistics(
 ): Promise<Buffer> {
 	const result = await git(
 		root,
-		["diff", "--no-index", "--numstat", "-z", "--no-ext-diff", "--no-textconv", "--", "/dev/null", resolve(root, path)],
+		[
+			"diff",
+			"--no-index",
+			"--numstat",
+			"-z",
+			"--no-ext-diff",
+			"--no-textconv",
+			"--ignore-cr-at-eol",
+			"--",
+			"/dev/null",
+			resolve(root, path),
+		],
 		{ signal },
 	);
 	if (result.code !== 0 && result.code !== 1) throw gitFailure("addition statistics", result);
