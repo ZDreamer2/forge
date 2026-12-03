@@ -112,8 +112,9 @@ origin and `GITLAB_TOKEN` to a token that can read saved diff versions. Any proc
 value for either setting takes precedence over `.env`. Apply changes by restarting
 the server. The token authenticates GitLab metadata requests. Missing Git objects
 use the declared repository's fetch origin and the service account's normal
-noninteractive Git credentials. Use the same analysis and file endpoints to check
-the pinned comparison. [GitLab MR API](server/docs/protocol/changes.md#gitlab-merge-requests)
+noninteractive Git credentials. In the viewer, choose **MR** in the comparison
+selector and paste the GitLab merge request link. The analysis and file endpoints
+also accept the resolved repository path and IID for direct checks. [GitLab MR API](server/docs/protocol/changes.md#gitlab-merge-requests)
 
 Once ready, the foreground process prints its version, executable/workspace paths
 and loopback address. Open that address for the viewer. Refresh observes changes;
@@ -125,9 +126,9 @@ independently of the invocation directory. Unknown paths and missing assets retu
 404 without an HTML fallback. All requests require the printed Host and, when
 present, Origin; use `127.0.0.1`, not `localhost`.
 
-Changes compare HEAD with working content, including non-ignored untracked files.
-Declared repositories participate; missing-at-startup repositories stay excluded
-until restart. Results are live observations. See the
+Working Changes compares HEAD with working content, including non-ignored untracked files.
+Declared repositories participate. Repositories missing at startup stay excluded until restart.
+MR review compares the base and head of a saved GitLab diff. See the
 [shared API contract](server/docs/protocol/overview.md#shared-contract) for access and the
 [change contract](server/docs/protocol/changes.md) for comparison, ownership and lifecycle
 semantics. Inspection preserves source and Git
@@ -147,7 +148,8 @@ curl "$FORGE_ADDRESS/api/changes/analysis"
 The viewer provides a workspace-relative changes tree, inclusive folder summaries,
 canonical selection and file diffs. Direct links use `/?path=src/example.ts`, with
 `/?path=.` for the workspace root; filtered or empty subjects remain directly
-selectable. File patches and complete context are live observations.
+selectable in Working Changes. Working patches and complete context observe live content.
+MR patches and complete context carry their historical saved diff identity.
 
 See [UI architecture](ui/docs/architecture.md#selected-file-observations) for
 selection, refresh and recovery behavior, the

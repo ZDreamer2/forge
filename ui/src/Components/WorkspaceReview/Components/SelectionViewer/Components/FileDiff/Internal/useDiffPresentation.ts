@@ -2,6 +2,7 @@ import type { WorkspaceFileDiff } from "@forge/api-contract";
 import type { FileDiffMetadata } from "@pierre/diffs";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { reportUnexpectedError } from "../../../../../../../Lib/Report/Report";
+import { sameMrPin } from "../../../../../Internal/comparisonSelection";
 import {
 	ContextChangedError,
 	hasOmittedContext,
@@ -125,6 +126,8 @@ function acceptContext(
 	let context: ContextModel;
 	if (session.context.kind === "changed") context = session.context;
 	else if (!complete) context = { kind: "short" };
+	else if ((short.comparison || complete.comparison) && !sameMrPin(short.comparison, complete.comparison))
+		context = { kind: "changed" };
 	else if (complete.kind === "unsupported" && complete.reason === "too_large") context = { kind: "refused" };
 	else if (
 		complete.kind === "unavailable" &&

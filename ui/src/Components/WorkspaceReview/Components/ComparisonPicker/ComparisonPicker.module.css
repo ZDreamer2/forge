@@ -20,3 +20,28 @@
 	max-height: calc(100dvh - 16px);
 	overflow-y: auto;
 }
+
+.label {
+	min-width: 0;
+	gap: 4px;
+}
+
+.name,
+.notice {
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.notice {
+	font-size: 0.75rem;
+	color: #44576d;
+}
+
+.notice:empty {
+	position: absolute;
+	width: 1px;
+	height: 1px;
+	clip-path: inset(50%);
+}

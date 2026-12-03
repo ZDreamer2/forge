@@ -905,6 +905,93 @@ async function verifyInstalledSwitcher(browser: Browser, address: string, screen
 	}
 }
 
+async function verifyInstalledMergeRequest(browser: Browser, address: string, facts: WorkspaceAnalysis) {
+	const page = await browser.newPage({ viewport: { width: 400, height: 800 } });
+	page.setDefaultTimeout(10_000);
+	const path = "app/tracked.txt";
+	const pin = { kind: "gitlab-mr", repository: ".", iid: 42, versionId: 7, base: "base", head: "head" } as const;
+	let comparison: WorkspaceAnalysis["comparison"] = pin;
+	let failAnalysis = false;
+	let releaseFile = () => {};
+	const heldFile = new Promise<void>((resolve) => {
+		releaseFile = resolve;
+	});
+	try {
+		await page.route("**/api/changes/gitlab-mr/resolve?*", (route) =>
+			route.fulfill({ json: { kind: pin.kind, repository: pin.repository, iid: pin.iid } }),
+		);
+		await page.route("**/api/changes/analysis?comparison=gitlab-mr&*", (route) =>
+			failAnalysis ? route.fulfill({ status: 503 }) : route.fulfill({ json: { ...facts, comparison } }),
+		);
+		await page.route("**/api/changes/file?comparison=gitlab-mr&*", async (route) => {
+			if (failAnalysis) await heldFile;
+			await route.fulfill({ json: { kind: "not_changed", codebases: {}, comparison } });
+		});
+		await page.goto(address);
+		await settled(page);
+		const trigger = page.getByRole("button", { name: "Change comparison", exact: true });
+		const originalTrigger = await trigger.elementHandle();
+		assert.ok(originalTrigger);
+		const dialog = page.getByRole("dialog", { name: "Open merge request", exact: true });
+		const field = dialog.getByRole("textbox", { name: "GitLab MR link", exact: true });
+		async function openFromKeyboard() {
+			await trigger.focus();
+			await page.keyboard.press("Enter");
+			const menu = page.getByRole("menu");
+			await menu.locator(":focus").waitFor({ state: "attached" });
+			await page.keyboard.press("m");
+			await menu.getByRole("menuitem", { name: "MR", exact: true }).and(page.locator(":focus")).waitFor();
+			await page.keyboard.press("Enter");
+			await field.and(page.locator(":focus")).waitFor();
+		}
+		await openFromKeyboard();
+		await page.keyboard.press("Escape");
+		await dialog.waitFor({ state: "hidden" });
+		await trigger.and(page.locator(":focus")).waitFor();
+		await openFromKeyboard();
+		await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
+		await dialog.waitFor({ state: "hidden" });
+		await trigger.and(page.locator(":focus")).waitFor();
+		await openFromKeyboard();
+		await field.fill("https://gitlab.example/team/project/-/merge_requests/42");
+		await page.keyboard.press("Enter");
+		await page.waitForURL((url) => url.searchParams.get("mr") === "42");
+		await dialog.waitFor({ state: "hidden" });
+		await trigger.and(page.locator(":focus")).waitFor();
+		assert.ok(await originalTrigger.evaluate((element) => element.isConnected && element.textContent?.includes("!42")));
+		const notice = page.getByText("New saved diff", { exact: true });
+		await settled(page);
+		assert.equal(await notice.count(), 0);
+
+		await page.getByRole("button", { name: "Expand all", exact: true }).click();
+		await select(page, path).click();
+		await waitSelected(page, path);
+		await settled(page);
+		failAnalysis = true;
+		const pendingFile = page.waitForRequest("**/api/changes/file?comparison=gitlab-mr&*");
+		await page.getByRole("button", { name: "Refresh workspace", exact: true }).click();
+		await pendingFile;
+		const retry = page.getByRole("button", { name: "Retry changes", exact: true });
+		await retry.waitFor();
+		assert.equal(await retry.isEnabled(), false);
+		releaseFile();
+		await retry.and(page.locator(":enabled")).waitFor();
+
+		failAnalysis = false;
+		comparison = { ...pin, versionId: 6, head: "new-head" };
+		await retry.click();
+		await notice.waitFor();
+		await settled(page);
+		await waitSelected(page, path);
+		console.log(
+			"Installed Chromium MR picker: persistent trigger, keyboard focus, Escape/Cancel, initial silence and Retry version transition passed",
+		);
+	} finally {
+		releaseFile();
+		await page.close();
+	}
+}
+
 export async function verifyInstalledUi({ address, workspace, workspaceName, sourceState, run }: Deps) {
 	const tracked = join(workspace, "app/tracked.txt");
 	const original = readFileSync(tracked);
@@ -1031,6 +1118,7 @@ export async function verifyInstalledUi({ address, workspace, workspaceName, sou
 		const edited = sourceState(workspace);
 		const refresh = page.getByRole("button", { name: "Refresh workspace", exact: true });
 		const analysis = await refreshAnalysis(page);
+		await verifyInstalledMergeRequest(browser, address, analysis);
 		for (const [path, expected] of [
 			["app/readme.md", 13],
 			["app/character-shrink.MD", -14],
@@ -1920,6 +2008,7 @@ export async function verifyInstalledUi({ address, workspace, workspaceName, sou
 		moved = false;
 		writeFileSync(tracked, original);
 		const retryChanges = page.getByRole("button", { name: "Retry changes", exact: true });
+		await retryChanges.and(page.locator(":enabled")).waitFor();
 		await retryChanges.focus();
 		assert.equal(await retryChanges.evaluate((element) => element === element.ownerDocument.activeElement), true);
 		await retryChanges.press("Enter");

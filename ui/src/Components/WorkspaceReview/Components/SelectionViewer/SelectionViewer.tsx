@@ -1,4 +1,10 @@
-import type { AnalysisSide, ClassificationValue, ComparisonDiagnostic, WorkspaceAnalysis } from "@forge/api-contract";
+import type {
+	AnalysisSide,
+	ClassificationValue,
+	ComparisonDiagnostic,
+	GitLabMrIdentity,
+	WorkspaceAnalysis,
+} from "@forge/api-contract";
 import { Tooltip } from "@mantine/core";
 import { useEffect, useRef, useState } from "react";
 import {
@@ -11,7 +17,12 @@ import {
 	type Summary,
 	typeLabels,
 } from "../../Internal/changeAnalysis";
-import { type ComparisonSelection, comparisonIdentity, workingChanges } from "../../Internal/comparisonSelection";
+import {
+	type ComparisonSelection,
+	comparisonIdentity,
+	mrLabel,
+	workingChanges,
+} from "../../Internal/comparisonSelection";
 import type { WorkspaceGuidance } from "../../Internal/guidance";
 import { consumePathRequest, type PathRequest, type PathRequestCursor } from "../../Internal/pathRequest";
 import { type SignalAnalysis, signalMessages } from "../../Internal/signalAnalysis";
@@ -38,6 +49,7 @@ export function SelectionViewer({
 	onReveal,
 	comparison = workingChanges,
 	diagnostics,
+	pin,
 }: {
 	review: ReviewAnalysis;
 	signals?: SignalAnalysis | undefined;
@@ -53,9 +65,12 @@ export function SelectionViewer({
 	onRefreshSummary?: () => void;
 	comparison?: ComparisonSelection;
 	diagnostics?: ComparisonDiagnostic[] | undefined;
+	pin?: GitLabMrIdentity | undefined;
 }) {
 	const diagnostic = diagnostics?.find((entry) => "path" in entry && entry.path === selectedPath);
-	const selected = diagnostic ? undefined : resolveSelection(review, selectedPath);
+	const subject = resolveSelection(review, selectedPath);
+	const selected =
+		diagnostic || (comparison.kind === "gitlab-mr" && selectedPath !== "." && !subject?.node) ? undefined : subject;
 	const selectionIdentity = `${comparisonIdentity(comparison)}:${selectedPath ?? ""}`;
 	const messages = signals && selected ? signalMessages(signals, selected.path) : [];
 	const [disclosure, setDisclosure] = useState({ path: selectionIdentity, open: false });
@@ -88,7 +103,13 @@ export function SelectionViewer({
 				{path ? (
 					<PathHeader key={path} path={path} onCopy={onCopyPath} />
 				) : (
-					<h2 className={styles.title}>{comparison.kind === "chunk-plan" ? "ChunkPlan" : "Workspace changes"}</h2>
+					<h2 className={styles.title}>
+						{comparison.kind === "gitlab-mr"
+							? mrLabel(comparison)
+							: comparison.kind === "chunk-plan"
+								? "ChunkPlan"
+								: "Workspace changes"}
+					</h2>
 				)}
 				{node?.kind && <FileDiffMode />}
 			</header>
@@ -114,7 +135,9 @@ export function SelectionViewer({
 						<p>
 							{diagnostic
 								? `${diagnostic.action}: ${diagnostic.message}`
-								: "This entry is unavailable in the requested comparison. It may have disappeared since the previous observation."}
+								: comparison.kind === "gitlab-mr"
+									? "This path is absent from the saved merge request diff."
+									: "This entry is unavailable in the requested comparison. It may have disappeared since the previous observation."}
 						</p>
 						<p>Use Refresh beside the comparison selector to retry.</p>
 					</div>
@@ -124,7 +147,9 @@ export function SelectionViewer({
 						<p>
 							{review.all.files
 								? "Select a file or folder in the sidebar to read its changes."
-								: "There are no changed entries in this workspace."}
+								: comparison.kind === "gitlab-mr"
+									? "There are no changed entries in this saved merge request diff."
+									: "There are no changed entries in this workspace."}
 						</p>
 					</div>
 				) : (
@@ -240,6 +265,7 @@ export function SelectionViewer({
 						{node?.kind && (
 							<FileDiff
 								comparison={comparison}
+								pin={pin}
 								key={`${comparisonIdentity(comparison)}:${node.path}`}
 								path={node.path}
 								summary={node}

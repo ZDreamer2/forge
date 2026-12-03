@@ -1,8 +1,8 @@
-import type { AnalysisWireNode, WorkspaceFileDiff } from "@forge/api-contract";
+import type { AnalysisWireNode, GitLabMrIdentity, WorkspaceFileDiff } from "@forge/api-contract";
 import { Button } from "@mantine/core";
 import type { FileDiffMetadata, FileDiffOptions } from "@pierre/diffs";
 import { createContext, type ReactElement, type ReactNode, useContext, useEffect, useRef, useState } from "react";
-import { type ComparisonSelection, workingChanges } from "../../../../Internal/comparisonSelection";
+import { type ComparisonSelection, sameMrPin, workingChanges } from "../../../../Internal/comparisonSelection";
 import { useSelectedFile } from "../../../../Lib/ChangeSetData/ChangeSetData";
 import styles from "./FileDiff.module.css";
 import type { TextObservation } from "./Internal/pierreAdapter";
@@ -38,32 +38,42 @@ export function FileDiff({
 	path,
 	summary,
 	comparison = workingChanges,
+	pin,
 }: {
 	comparison?: ComparisonSelection;
+	pin?: GitLabMrIdentity | undefined;
 	path: string;
 	summary: AnalysisWireNode;
 	onRefresh?: () => void;
 }) {
 	const data = useSelectedFile(path, comparison);
 	const { file, complete } = data;
+	const mismatched = file.data && comparison.kind === "gitlab-mr" && !sameMrPin(file.data.comparison, pin);
+	const observation = mismatched ? undefined : file.data;
 	return (
 		<section aria-label="File diff" className={styles.diff}>
 			{file.isFetching && <p role="status">{file.data ? "Updating file…" : "Loading file…"}</p>}
-			{file.isError && (
+			{file.isError && !mismatched && (
 				<div role="alert">
-					{file.data ? "File diff is stale. " : ""}Could not load file.{" "}
+					{observation ? "File diff is stale. " : ""}Could not load file.{" "}
 					<Button size="compact-xs" variant="subtle" onClick={() => void data.reload()} disabled={file.isFetching}>
 						Retry file
 					</Button>
 				</div>
 			)}
-			{file.data && (
+			{mismatched && (
+				<p role="alert">
+					This file response does not match the saved diff in the change summary. Use Refresh beside the comparison
+					selector.
+				</p>
+			)}
+			{observation && (
 				<>
-					<ObservationFacts observation={file.data} summary={summary} />
-					{file.data.kind === "text" ? (
+					<ObservationFacts observation={observation} summary={summary} />
+					{observation.kind === "text" ? (
 						<TextDiff
 							key={data.observation}
-							observation={file.data}
+							observation={observation}
 							complete={complete.data}
 							contextRequest={{
 								failed: complete.isError,
@@ -74,7 +84,7 @@ export function FileDiff({
 							reload={() => void data.reload()}
 						/>
 					) : (
-						<p>{explanation(file.data)}</p>
+						<p>{explanation(observation)}</p>
 					)}
 				</>
 			)}
@@ -154,7 +164,12 @@ function ObservationFacts({ observation, summary }: { observation: WorkspaceFile
 						: observation.baseline.kind === "synthetic"
 							? `ChunkPlan ${observation.baseline.planPath}`
 							: "unborn"}
-					. File responses are live observations.
+					.{" "}
+					{observation.comparison
+						? `Historical observation of saved diff ${observation.comparison.versionId}.`
+						: observation.baseline.kind === "synthetic"
+							? "Synthetic file observation."
+							: "File responses are live observations."}
 				</p>
 			</details>
 		</>

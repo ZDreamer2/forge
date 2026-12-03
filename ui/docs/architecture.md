@@ -12,7 +12,7 @@ authority boundary; [build guidance](forge/on-build.md) owns tooling and accepta
 
 `App.tsx` owns providers and router integration; `Routes/` validates addresses and
 passes selection/navigation through the review component's public interface. The
-URL is the only record of comparison and selected path. Plain `/` selects Working Changes; exact-path ChunkPlan URLs restore synthetic previews. Invalid, duplicate or mixed comparison inputs stay invalid and issue no fallback working-change request. Explicit source switches clear the file path; history and direct links preserve it.
+URL is the only record of comparison and selected path. Plain `/` selects Working Changes. Exact-path ChunkPlan URLs restore synthetic previews. MR URLs name the declared repository and IID, with literal Git paths for selected files. Invalid, duplicate or mixed comparison inputs stay invalid and issue no fallback working-change request. Explicit source switches clear the file path; history and direct links preserve it.
 
 `ui/src/Components/WorkspaceReview/` owns the review experience:
 
@@ -22,10 +22,10 @@ URL is the only record of comparison and selected path. Plain `/` selects Workin
 | Owned WorkspaceData | Workspace identity and repository-context reads, independent failure/retry and freshness |
 | Owned CurrentIssueData | Accepted current-issue reads, explicit chooser reads and acknowledged selection writes |
 | Owned ChunkPlansData | Current-issue catalog reads, captured issue identity, cancellation and reconciliation after reload or selection acknowledgement |
-| ComparisonPicker | Active source identity, direct default activation and accessible nested catalog selection; scope never constrains a direct link |
+| ComparisonPicker | Active source identity, current-issue catalog selection and the MR link dialog |
 | Owned LocalConfigurationData | Full local-configuration reload, per-concern reconciliation, and mutual exclusion with current-issue writes independent of comparison work |
 | CurrentIssue | Active server's selected directory, absent/unavailable/stale context and explicit issue-chooser interaction |
-| Owned ChangeSetData | Comparison analysis and selected short/complete patch reads, cancellation, freshness and coordinated Refresh |
+| Owned ChangeSetData | MR link resolution, comparison analysis, short and complete patch reads, and coordinated Refresh |
 | ServerSwitcher | Configured destination navigation, responsive overflow and header-local hub feedback; owned ServerHubData reads the selected-hub inspection |
 | ChangesNavigator | Controlled filters, hierarchy presentation, private tree projection and expansion/reveal lifecycle |
 | SelectionViewer | Canonical selected-entry metadata, folder Context and Type-by-Importance matrix, path-prefix controls, signal details/disclosure and no-selection orientation, independently of navigator rows |
@@ -130,9 +130,7 @@ and releases inactive patch data. Explicit expansion alone acquires complete
 context. Every new short request and coordinated Refresh retires complete context,
 including when the short reload fails and leaves visibly stale usable content.
 Expansion resumes only after the short read recovers successfully.
-Refresh completes the analysis attempt before reloading the active short patch so
-the patch can reuse the refreshed server discovery. An analysis failure does not
-skip the patch attempt; workspace-context retry remains independent. Filters, signals and view mode do not change file request identity.
+Refresh settles the analysis attempt before reloading the current short reader. The accepted analysis determines whether the path still represents a changed file, including after a file switch during Refresh. A failed analysis allows the patch retry against retained analysis. Workspace-context retry remains independent. Filters, signals and view mode do not change file request identity.
 
 FileDiff owns the unified/split preference for the mounted review, observation-local
 parser models, context compatibility, expansion and local recovery. Its private
@@ -147,12 +145,12 @@ modes, ownership and baseline describe the displayed patch; analysis continues t
 own the canonical tree, signals and totals. A disagreement labels the older summary
 and points to the single workspace **Refresh** beside the comparison picker. That operation independently refreshes workspace identity and comparison analysis/patch while LocalConfigurationData owns configuration and catalog reconciliation.
 
-Complete context is another live observation. Before hydrating short Git hunks,
-the adapter verifies canonical side/baseline identity, changed-block coordinates,
-payload/EOF and every represented short context line against reconstructed full
-sides. Hunk merging alone does not reject compatibility. A mismatch preserves the
-older short view and requires Reload file; this is no snapshot guarantee.
-HTTP failures/refusals keep the short diff usable. Strict parser, renderer and
+Complete context is a separate observation of live or historical content. Before hydrating short Git hunks, the presentation checks the saved MR pin when present. The adapter verifies canonical side and baseline identity, changed-block coordinates, payload and EOF, and every represented short context line against reconstructed full sides. Hunk merging alone is compatible. A complete-context mismatch preserves the accepted short view and offers **Reload file**.
+The accepted analysis pin governs every successful short MR result, including
+a no-change result. If the file response carries a different or missing pin, the
+viewer withholds its content and directs the user to workspace **Refresh**.
+A failed attempt can retain a matching stale patch. HTTP failures and refusals
+keep a compatible short diff usable. Strict parser, renderer and
 asynchronous highlighting failures stay within the file capability and report once
 through the existing console destination. A failed renderer offers the literal plain
 patch as a reading fallback. Metadata, signals and tree remain usable.
@@ -167,6 +165,15 @@ participates.
 
 The picker consumes the server-ordered current-issue catalog without sorting or reconstructing scope. Highest numeric chunk number, then ascending exact path, determines the server default. Refresh and changed issue selection never rewrite the active comparison. The catalog carries its own captured issue and stale state; a new header issue cannot relabel old rows.
 
-Comparison identity scopes analysis and short/complete patch keys, cancellation, observation counters and refresh coalescing. An obsolete refresh cannot refetch another comparison's same-path patch. Source switches reset comparison-specific expansion, signal inspection and renderer sessions while retaining layout, filters and display preferences. Patch data is released after leaving.
+The picker’s MR dialog owns the pasted draft and its cancellable submission. ChangeSetData resolves it through the [server’s MR contract](../../server/docs/protocol/changes.md#gitlab-merge-requests) and returns the canonical repository and IID. The router writes that selection only after acknowledgement. WorkspaceReview retains the last resolved link in memory for reopening the matching comparison. A change to the router’s public href dismisses the pending dialog and aborts resolution. The selector stays mounted across comparison changes, so dismissal and acceptance can return focus locally while the tree resets.
+
+Comparison identity scopes analysis and short/complete patch keys, cancellation, observation counters and refresh coalescing. A refresh belongs to one active occurrence of a comparison. Switching away retires its continuation, including when navigation subsequently returns to the same selection. Source switches reset comparison-specific expansion, signal inspection and renderer sessions while retaining layout, filters and display preferences. Patch data is released after leaving.
 
 The navigator owns comparison loading, failure, stale recovery and diagnostics beside the ordinary tree. Diagnostics add no tree nodes, statistics or signals. Path diagnostics are selectable; entry-number diagnostics stay visible without invented paths. The viewer resolves diagnostic and missing paths before no-selection orientation, retaining the URL and valid siblings. ChunkPlan overview and patches identify Synthetic preview. File failures and context recovery stay file-local. Header issue/switcher concerns stay header-local. Refresh reports progress beside its control without shifting either pane. Clipboard failure gets a dismissible notice in the selection pane; there are no timed notifications.
+
+Workspace Refresh and navigator Retry changes share the comparison refresh operation. Retry
+is disabled until that operation settles, including the selected short patch read.
+The repository, IID and requested path stay in the URL. A polite notice beside the
+comparison identity announces an accepted change in saved version ID from either action.
+The first accepted version stays silent. The viewer explains a missing path while the navigator
+keeps the remaining changes available.

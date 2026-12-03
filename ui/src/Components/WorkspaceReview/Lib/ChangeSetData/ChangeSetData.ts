@@ -1,14 +1,30 @@
-import type { WorkspaceFileDiff } from "@forge/api-contract";
+import type { GitLabMrIdentity, GitLabMrSelection, WorkspaceFileDiff } from "@forge/api-contract";
 import { type QueryClient, queryOptions, useIsFetching, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useRef } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import {
 	type ComparisonSelection,
 	comparisonIdentity,
 	comparisonQuery,
+	sameMrPin,
 	workingChanges,
 } from "../../Internal/comparisonSelection";
 import type { WorkspaceAnalysis } from "../../Internal/guidance";
 import { read, readPolicy } from "../../Internal/readPolicy";
+
+export async function resolveMergeRequest(
+	link: string,
+	signal: AbortSignal,
+): Promise<GitLabMrSelection | { kind: "invalid" | "unavailable" }> {
+	const query = new URLSearchParams({ url: link });
+	const response = await fetch(new URL(`/api/changes/gitlab-mr/resolve?${query}`, window.location.href), {
+		cache: "no-store",
+		signal,
+	});
+	if (response.status === 400) return { kind: "invalid" };
+	if (response.status === 503) return { kind: "unavailable" };
+	if (!response.ok) throw new Error("Merge request resolution failed");
+	return response.json();
+}
 
 function analysisRead(selection: ComparisonSelection) {
 	return queryOptions({
@@ -59,45 +75,80 @@ export function useChangeSetAnalysis(selection: ComparisonSelection = workingCha
 	const queryClient = useQueryClient();
 	const analysisOptions = analysisRead(selection);
 	const analysis = useQuery({ ...analysisOptions, enabled });
-	const activeRefresh = useRef<{ identity: string; promise: Promise<void> } | undefined>(undefined);
-	const identity = comparisonIdentity(selection);
-	const currentIdentity = useRef<string | undefined>(undefined);
-	currentIdentity.current = enabled ? identity : undefined;
+	const identity = enabled ? comparisonIdentity(selection) : undefined;
+	const lifetime = useRef<{ refresh?: Promise<void> } | undefined>(undefined);
+	const [refreshing, setRefreshing] = useState(false);
+	const [newDiff, setNewDiff] = useState<GitLabMrIdentity>();
+	useLayoutEffect(() => {
+		lifetime.current = identity === undefined ? undefined : {};
+		setRefreshing(false);
+		setNewDiff(undefined);
+		return () => {
+			lifetime.current = undefined;
+		};
+	}, [identity]);
 	const filesUpdating = useIsFetching({
 		queryKey: selectionPrefix(selection),
 		predicate: (query) => query.queryKey[4] === 3,
 	});
+	const accepted = analysis.data?.comparison;
+	function refresh() {
+		const scope = lifetime.current;
+		if (!scope || identity === undefined) return Promise.resolve();
+		if (scope.refresh) return scope.refresh;
+		setRefreshing(true);
+		setNewDiff(undefined);
+		scope.refresh = (async () => {
+			await queryClient.cancelQueries({ queryKey: selectionPrefix(selection) });
+			if (lifetime.current !== scope) return;
+			await retireComplete(queryClient, selection);
+			if (lifetime.current !== scope) return;
+			const prior = queryClient.getQueryData(analysisOptions.queryKey)?.comparison;
+			// Analysis publishes server discovery before the current file reader reuses it.
+			await queryClient.refetchQueries(
+				{ queryKey: analysisOptions.queryKey, exact: true, type: "active" },
+				{ cancelRefetch: false },
+			);
+			if (lifetime.current !== scope) return;
+			const settled = queryClient.getQueryState(analysisOptions.queryKey);
+			const pin = settled?.data?.comparison;
+			if (
+				settled?.status === "success" &&
+				prior?.kind === "gitlab-mr" &&
+				pin?.kind === "gitlab-mr" &&
+				prior.repository === pin.repository &&
+				prior.iid === pin.iid &&
+				prior.versionId !== pin.versionId
+			) {
+				setNewDiff(pin);
+			}
+
+			const nodes = settled?.data?.nodes;
+			const activeShort = {
+				queryKey: selectionPrefix(selection),
+				type: "active" as const,
+				predicate: ({ queryKey }: { queryKey: readonly unknown[] }) => {
+					const path = queryKey[3];
+					return queryKey[4] === 3 && typeof path === "string" && !!nodes?.[path]?.kind;
+				},
+			};
+			// A file opened during analysis may still be reading the old discovery.
+			await queryClient.cancelQueries(activeShort);
+			if (lifetime.current !== scope) return;
+			await queryClient.refetchQueries(activeShort, { cancelRefetch: false });
+		})().finally(() => {
+			delete scope.refresh;
+			if (lifetime.current === scope) setRefreshing(false);
+		});
+		return scope.refresh;
+	}
+
 	return {
 		analysis,
-		updating: analysis.isFetching || filesUpdating > 0,
-		refresh: (selectedPath?: string) => {
-			if (!enabled) return Promise.resolve();
-			if (activeRefresh.current?.identity === identity) return activeRefresh.current.promise;
-			const promise = (async () => {
-				await queryClient.cancelQueries({ queryKey: selectionPrefix(selection) });
-				await retireComplete(queryClient, selection);
-				if (currentIdentity.current !== identity) return;
-				// Analysis replaces server discovery before the selected patch reuses it.
-				await queryClient.refetchQueries(
-					{ queryKey: analysisOptions.queryKey, exact: true, type: "active" },
-					{ cancelRefetch: false },
-				);
-				if (currentIdentity.current !== identity) return;
-				await queryClient.refetchQueries(
-					{
-						queryKey: selectedPath === undefined ? selectionPrefix(selection) : fileKey(selection, selectedPath, 3),
-						exact: selectedPath !== undefined,
-						type: "active",
-						predicate: (query) => query.queryKey[4] === 3,
-					},
-					{ cancelRefetch: false },
-				);
-			})().finally(() => {
-				if (activeRefresh.current?.promise === promise) activeRefresh.current = undefined;
-			});
-			activeRefresh.current = { identity, promise };
-			return promise;
-		},
+		newDiff: identity !== undefined && accepted?.kind === "gitlab-mr" && sameMrPin(newDiff, accepted),
+		updating: refreshing || analysis.isFetching || filesUpdating > 0,
+		refreshing,
+		refresh,
 	};
 }
 

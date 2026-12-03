@@ -1,3 +1,4 @@
+import type { GitLabMrSelection } from "@forge/api-contract";
 import { Button, Tooltip } from "@mantine/core";
 import { type CSSProperties, useEffect, useMemo, useRef, useState } from "react";
 import { ChangesNavigator } from "./Components/ChangesNavigator/ChangesNavigator";
@@ -26,6 +27,7 @@ type Props = {
 	onComparisonChange?: (selection: ComparisonSelection) => void;
 	selectedPath?: string | undefined;
 	invalidSelection?: boolean | undefined;
+	address?: string | undefined;
 	onNavigate: (path: string | undefined, replace?: boolean) => void;
 };
 
@@ -35,6 +37,7 @@ export function WorkspaceReview({
 	onNavigate,
 	comparison = workingChanges,
 	onComparisonChange,
+	address,
 }: Props) {
 	const workspaceData = useWorkspaceIdentity();
 	const changeSetData = useChangeSetAnalysis(comparison, !invalidSelection);
@@ -43,6 +46,9 @@ export function WorkspaceReview({
 	const configuration = useLocalConfigurationActions();
 	const { workspace } = workspaceData;
 	const { analysis } = changeSetData;
+	const [resolvedLink, setResolvedLink] = useState<{ identity: string; link: string }>();
+	const changeAnalysis = invalidSelection ? undefined : analysis.data;
+	const pin = changeAnalysis?.comparison?.kind === "gitlab-mr" ? changeAnalysis.comparison : undefined;
 	const [refreshing, setRefreshing] = useState(false);
 	const updating =
 		refreshing ||
@@ -88,12 +94,12 @@ export function WorkspaceReview({
 	// memo-reason: canonical subtree and repository summaries traverse all entries;
 	// divider drags and clipboard acknowledgements must reuse the same derived facts.
 	const review = useMemo(
-		() => analyzeChanges(analysis.data, workspace.data, filters),
-		[analysis.data, workspace.data, filters],
+		() => analyzeChanges(changeAnalysis, workspace.data, filters),
+		[changeAnalysis, workspace.data, filters],
 	);
 
 	// memo-reason: signal indexing traverses canonical nodes; filter and layout changes reuse it.
-	const signals = useMemo(() => analyzeSignals(analysis.data), [analysis.data]);
+	const signals = useMemo(() => analyzeSignals(changeAnalysis), [changeAnalysis]);
 
 	useEffect(() => {
 		const resize = () => setViewport(window.innerWidth);
@@ -159,15 +165,19 @@ export function WorkspaceReview({
 		})();
 	}
 
-	const selectedEntry = selectedPath ? review.subjects.get(selectedPath)?.node : undefined;
-	const refreshComparison = () => changeSetData.refresh(selectedEntry?.kind ? selectedPath : undefined);
+	function openMr(selection: GitLabMrSelection, link: string) {
+		const next = comparisonIdentity(selection);
+		setResolvedLink({ identity: next, link });
+		onComparisonChange?.(selection);
+	}
+
 	const refresh = async () => {
 		if (refreshing) return;
 		const reload = configuration.reload();
 		if (!reload) return;
 		setRefreshing(true);
 		try {
-			await Promise.allSettled([workspaceData.refresh(), refreshComparison(), reload]);
+			await Promise.allSettled([workspaceData.refresh(), changeSetData.refresh(), reload]);
 		} finally {
 			setRefreshing(false);
 		}
@@ -240,10 +250,14 @@ export function WorkspaceReview({
 			<ChangesNavigator
 				showFolderCounters={showFolderCounters}
 				onToggleFolderCounters={toggleFolderCounters}
-				key={identity}
+				comparisonKey={identity}
 				comparisonControl={
 					<ComparisonPicker
 						selection={comparison}
+						address={address}
+						initialMrLink={resolvedLink?.identity === identity ? resolvedLink.link : undefined}
+						onOpenMr={openMr}
+						newDiff={changeSetData.newDiff}
 						invalid={!!invalidSelection}
 						catalog={chunkPlans.catalog.data}
 						failed={chunkPlans.catalog.isError}
@@ -266,8 +280,8 @@ export function WorkspaceReview({
 								{analysis.data ? "Change summary is stale. " : ""}Could not load change summary.{" "}
 								<Button
 									size="compact-xs"
-									disabled={analysis.isFetching}
-									onClick={() => void changeSetData.refresh(selectedPath)}
+									disabled={analysis.isFetching || changeSetData.refreshing}
+									onClick={() => void changeSetData.refresh()}
 								>
 									Retry changes
 								</Button>
@@ -357,6 +371,7 @@ export function WorkspaceReview({
 						<SelectionViewer
 							comparison={comparison}
 							diagnostics={analysis.data.diagnostics}
+							pin={pin}
 							review={review}
 							selectedPath={selectedPath}
 							codebases={analysis.data.codebases}

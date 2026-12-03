@@ -6,7 +6,7 @@ import { createTestSuiteLifecycle } from "@zdreamer/forge-ts-react-frontend/test
 import { http } from "msw";
 import { expect, it, vi } from "vitest";
 import App from "../App";
-import { fileHandler, reviewContextHandlers } from "../Lib/Testing/Testing";
+import { fileHandler, fileObservation, reviewContextHandlers } from "../Lib/Testing/Testing";
 
 vi.mock(
 	"../Components/WorkspaceReview/Components/SelectionViewer/Components/FileDiff/Internal/pierreRenderer",
@@ -435,7 +435,14 @@ it("opens the ordered catalog default, retains its exact URL through Refresh and
 });
 
 it.each([
-	"?comparison=gitlab-mr&repo=app&mr=42",
+	"?comparison=gitlab-mr&repo=app&mr=042",
+	"?comparison=gitlab-mr&repo=.&mr=9007199254740992",
+	"?comparison=gitlab-mr&repo=app&repo=.&mr=42",
+	"?comparison=gitlab-mr&repo=app&mr=42&mr=43",
+	"?comparison=gitlab-mr&repo=app&mr=42&planPath=ChunkPlan.md",
+	"?comparison=gitlab-mr&repo=app%2F..&mr=42",
+	"?comparison=gitlab-mr&repo=.&mr=42&path=%FF",
+
 	"?comparison=chunk-plan",
 	"?comparison=working-changes&planPath=a/ChunkPlan.md",
 	"?comparison=chunk-plan&comparison=working-changes&planPath=a/ChunkPlan.md",
@@ -574,5 +581,157 @@ it("keeps the session folder-counter preference through comparison switches and 
 	} finally {
 		get.mockRestore();
 		set.mockRestore();
+	}
+});
+
+const mrLink = "https://gitlab.example.com/team/project/-/merge_requests/42";
+const mrSelection = { kind: "gitlab-mr" as const, repository: "repos/empty", iid: 42 };
+const mrPin = { ...mrSelection, versionId: 3, base: "fixture-baseline", head: "saved-head" };
+const literalGitPath = 'C:\\space Ю # % ? "quoted".ts';
+const mrAddress = { comparison: "gitlab-mr", repo: mrSelection.repository, mr: "42" };
+
+async function openMrDialog(user: ReturnType<typeof userEvent.setup>) {
+	await user.click(screen.getByRole("button", { name: "Change comparison" }));
+	await user.click(await screen.findByRole("menuitem", { name: "MR" }));
+	return within(await screen.findByRole("dialog", { name: "Open merge request" }));
+}
+
+it("resolves a pasted link, preserves it across failed analysis, and navigates exact MR history", async () => {
+	const network = serve();
+	const facts = { ...fixture([literalGitPath]), comparison: mrPin };
+	let resolutions = 0;
+	let analyses = 0;
+	network.use(
+		http.get("http://localhost/api/changes/gitlab-mr/resolve", ({ request }) => {
+			expect(new URL(request.url).searchParams.get("url")).toBe(mrLink);
+			return ++resolutions === 1 ? new Response("private failure detail", { status: 503 }) : Response.json(mrSelection);
+		}),
+		http.get("http://localhost/api/changes/analysis", ({ request }) => {
+			const params = new URL(request.url).searchParams;
+			if (!params.has("comparison")) return Response.json(fixture());
+			expect(Object.fromEntries(params)).toEqual(mrAddress);
+			return ++analyses === 1 ? new Response(null, { status: 503 }) : Response.json(facts);
+		}),
+		http.get("http://localhost/api/changes/file", ({ request }) => {
+			const params = new URL(request.url).searchParams;
+			if (!params.has("comparison")) return Response.json({ kind: "not_changed", codebases: {} });
+			expect(Object.fromEntries(params)).toEqual({ ...mrAddress, path: literalGitPath, context: "3" });
+			return Response.json({ kind: "not_changed", codebases: {}, comparison: mrPin });
+		}),
+	);
+	const user = observe("src/a.ts");
+	await screen.findByRole("heading", { name: "src/a.ts" });
+	const trigger = () => screen.getByRole("button", { name: "Change comparison" });
+	const originalTrigger = trigger();
+	const originalTree = screen.getByTestId("changes-scroll");
+	const dialog = await openMrDialog(user);
+	const field = dialog.getByRole("textbox", { name: "GitLab MR link" });
+	await waitFor(() => expect(field).toHaveFocus());
+	await user.type(field, "bad link");
+	await user.keyboard("{Enter}");
+	expect(dialog.getByRole("alert")).toHaveTextContent("Paste the HTTPS link");
+	expect(resolutions).toBe(0);
+	await user.clear(field);
+	await user.type(field, `${mrLink}#note_1`);
+	await user.keyboard("{Enter}");
+	expect(dialog.getByRole("alert")).toHaveTextContent("Remove any query or fragment");
+	expect(resolutions).toBe(0);
+	await user.clear(field);
+	await user.type(field, mrLink);
+	await user.keyboard("{Enter}");
+	expect(await dialog.findByRole("alert")).toHaveTextContent("This merge request is unavailable");
+	expect(dialog.queryByText("private failure detail")).not.toBeInTheDocument();
+	expect(field).toHaveValue(mrLink);
+	expect(selectedPath()).toBe("src/a.ts");
+	await user.click(dialog.getByRole("button", { name: "Open MR" }));
+
+	const retry = await screen.findByRole("button", { name: "Retry changes" });
+	expect(Object.fromEntries(new URL(window.location.href).searchParams)).toEqual(mrAddress);
+	expect(trigger()).toBe(originalTrigger);
+	expect(originalTree).not.toBeInTheDocument();
+	expect(trigger()).toHaveTextContent("MR repos/empty!42");
+	expect(trigger()).toHaveFocus();
+	const reopened = await openMrDialog(user);
+	expect(reopened.getByRole("textbox", { name: "GitLab MR link" })).toHaveValue(mrLink);
+	await user.keyboard("{Escape}");
+	await waitFor(() => expect(trigger()).toHaveFocus());
+	const cancelled = await openMrDialog(user);
+	await user.click(cancelled.getByRole("button", { name: "Cancel" }));
+	expect(trigger()).toHaveFocus();
+	expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+	await user.click(retry);
+	await user.click(await screen.findByRole("button", { name: `Select ${literalGitPath}` }));
+	await screen.findByRole("region", { name: "File diff" });
+	expect(selectedPath()).toBe(literalGitPath);
+	await act(async () => window.history.back());
+	await waitFor(() => expect(selectedPath()).toBeNull());
+	await act(async () => window.history.forward());
+	await screen.findByRole("heading", { name: literalGitPath });
+	expect(selectedPath()).toBe(literalGitPath);
+	await user.click(trigger());
+	await user.click(await screen.findByRole("menuitem", { name: "Working Changes" }));
+	await waitFor(() => expect(window.location.search).toBe(""));
+	expect(resolutions).toBe(2);
+	expect(analyses).toBe(2);
+});
+
+it("opens a literal MR deep link directly without resolving or restoring a pasted link", async () => {
+	const facts = { ...fixture([literalGitPath]), comparison: { ...mrPin, repository: "." } };
+	const network = serve(facts);
+	const entry = facts.nodes[literalGitPath];
+	if (!entry) throw new Error("Missing literal path");
+	network.use(
+		http.get("http://localhost/api/changes/file", ({ request }) => {
+			expect(Object.fromEntries(new URL(request.url).searchParams)).toEqual({
+				...mrAddress,
+				repo: ".",
+				path: literalGitPath,
+				context: "3",
+			});
+			return Response.json({ ...fileObservation(entry, facts), comparison: facts.comparison });
+		}),
+	);
+	window.history.replaceState({}, "", `/?${new URLSearchParams({ ...mrAddress, repo: ".", path: literalGitPath })}`);
+	render(<App queryClient={suite.createQueryClient()} env="test" />);
+	expect(await screen.findByLabelText("Rendered diff text")).toHaveTextContent(literalGitPath);
+	const dialog = await openMrDialog(userEvent.setup());
+	expect(dialog.getByRole("textbox", { name: "GitLab MR link" })).toHaveValue("");
+});
+
+it("dismisses a pending resolver on same-source history and ignores its result after reopening", async () => {
+	serve();
+	const user = observe();
+	const trigger = () => screen.getByRole("button", { name: "Change comparison" });
+	await user.click(await screen.findByRole("button", { name: "Select src/a.ts" }));
+	const pending = suite.defer<Response>({
+		label: "obsolete MR resolution",
+		unfinished: { type: "resolve", value: Response.json(mrSelection) },
+	});
+	const interceptedFetch = globalThis.fetch;
+	let signal: AbortSignal | undefined;
+	const fetch = vi.spyOn(globalThis, "fetch").mockImplementation((input, init) => {
+		if (new URL(String(input)).pathname.endsWith("/gitlab-mr/resolve")) {
+			signal = init?.signal ?? undefined;
+			return pending.promise;
+		}
+		return interceptedFetch(input, init);
+	});
+	try {
+		const dialog = await openMrDialog(user);
+		await user.type(dialog.getByRole("textbox", { name: "GitLab MR link" }), mrLink);
+		await user.keyboard("{Enter}");
+		expect(await dialog.findByText("Resolving merge request…")).toBeVisible();
+		expect(signal?.aborted).toBe(false);
+		await act(async () => window.history.back());
+		await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+		expect(signal?.aborted).toBe(true);
+		expect(selectedPath()).toBeNull();
+		const reopened = await openMrDialog(user);
+		await act(async () => pending.resolve(Response.json(mrSelection)));
+		expect(reopened.getByRole("textbox", { name: "GitLab MR link" })).toHaveValue("");
+		expect(window.location.search).toBe("");
+		expect(trigger()).toHaveTextContent("Working Changes");
+	} finally {
+		fetch.mockRestore();
 	}
 });

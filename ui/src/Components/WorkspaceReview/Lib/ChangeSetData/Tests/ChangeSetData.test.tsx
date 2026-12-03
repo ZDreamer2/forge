@@ -13,7 +13,13 @@ const suite = createTestSuiteLifecycle({
 	beforeCancel: [() => cleanup()],
 	runCleanup: (finish) => act(finish),
 });
-const facts = { root: ".", codebases: {}, handlers: {}, nodes: {}, guidance: { workspace: [], codebases: {} } };
+const facts = {
+	root: ".",
+	codebases: {},
+	handlers: {},
+	nodes: { a: { kind: "modified" }, "same.ts": { kind: "modified" } },
+	guidance: { workspace: [], codebases: {} },
+};
 
 it("reads analysis independently and coalesces refresh with initial and retained-data reads", async () => {
 	const network = suite.createHttpScenario();
@@ -238,7 +244,7 @@ it("selection disposal cancels both short and complete work and revisits read ag
 	expect(result.current.complete.data).toBeUndefined();
 });
 
-it("Refresh cancels obsolete complete work and awaits analysis plus the active short read", async () => {
+it("Refresh retires complete context and coalesces calls through the retained short reload", async () => {
 	const network = suite.createHttpScenario();
 	const obsolete = network.deferResponse();
 	let fileCalls = 0;
@@ -265,7 +271,7 @@ it("Refresh cancels obsolete complete work and awaits analysis plus the active s
 	);
 	let finished = false;
 	act(() => {
-		void result.current.changes.refresh("a").then(() => {
+		void result.current.changes.refresh().then(() => {
 			finished = true;
 		});
 	});
@@ -277,9 +283,43 @@ it("Refresh cancels obsolete complete work and awaits analysis plus the active s
 	expect(finished).toBe(false);
 	expect(result.current.selected.file.data).toEqual(textFile("a", "1"));
 	expect(result.current.changes.updating).toBe(true);
-	await act(async () => refreshed.release(Response.json(textFile("a", "fresh"))));
-	await waitFor(() => expect(finished).toBe(true));
-	expect(result.current.selected.file.data).toEqual(textFile("a", "fresh"));
+
+	const retriedAnalysis = network.deferResponse();
+	const retriedFile = network.deferResponse();
+	network.use(
+		http.get("http://localhost/api/changes/analysis", ({ request }) => retriedAnalysis.handle(request)),
+		http.get("http://localhost/api/changes/file", ({ request }) => retriedFile.handle(request)),
+	);
+	let repeated!: Promise<void>;
+	act(() => {
+		repeated = result.current.changes.refresh();
+	});
+	expect(result.current.changes.refreshing).toBe(true);
+	expect(retriedAnalysis.request).toBeUndefined();
+	await act(async () => {
+		refreshed.release(Response.json(textFile("a", "retained pin")));
+		await repeated;
+	});
+	expect(finished).toBe(true);
+	expect(result.current.changes.refreshing).toBe(false);
+	expect(result.current.changes.analysis.isError).toBe(true);
+	expect(retriedAnalysis.request).toBeUndefined();
+
+	let recovery!: Promise<void>;
+	act(() => {
+		recovery = result.current.changes.refresh();
+	});
+	await waitFor(() => expect(retriedAnalysis.request).toBeDefined());
+	expect(finished).toBe(true);
+	expect(retriedFile.request).toBeUndefined();
+	await act(async () => retriedAnalysis.release(Response.json(facts)));
+	await waitFor(() => expect(retriedFile.request).toBeDefined());
+	await act(async () => {
+		retriedFile.release(Response.json(textFile("a", "recovered")));
+		await recovery;
+	});
+	await waitFor(() => expect(result.current.selected.file.data).toEqual(textFile("a", "recovered")));
+	expect(result.current.changes.analysis.isSuccess).toBe(true);
 	expect(result.current.selected.complete.data).toBeUndefined();
 });
 
@@ -406,7 +446,7 @@ it("Refresh prevents an abort-ignoring obsolete complete result from resurfacing
 		});
 		await waitFor(() => expect(completeSignal).toBeDefined());
 		await act(async () => {
-			await result.current.changes.refresh("a");
+			await result.current.changes.refresh();
 		});
 		await waitFor(() => expect(result.current.selected.file.data).toEqual(textFile("a", "2")));
 		expect(completeSignal?.aborted).toBe(true);
@@ -475,7 +515,7 @@ it("does not acquire complete context during a replacing short read or after sel
 	expect(allCalls).toBe(1);
 });
 
-it("concurrent comparison refreshes coalesce and omitted selection refreshes active short readers", async () => {
+it("concurrent comparison refreshes coalesce and refresh active short readers", async () => {
 	const network = suite.createHttpScenario();
 	let fileCalls = 0;
 	let analysisCalls = 0;
@@ -504,7 +544,7 @@ it("concurrent comparison refreshes coalesce and omitted selection refreshes act
 	let second!: ReturnType<typeof result.current.changes.refresh>;
 	act(() => {
 		first = result.current.changes.refresh();
-		second = result.current.changes.refresh("a");
+		second = result.current.changes.refresh();
 	});
 	await waitFor(() => expect(pending.request).toBeDefined());
 	expect(fileCalls).toBe(2);
@@ -538,10 +578,10 @@ it("isolates same-path comparisons and prevents an obsolete refresh from refetch
 	});
 	let workingAnalysisCalls = 0;
 	let planFileCalls = 0;
-	let oldSignal: AbortSignal | undefined;
+	let oldRequestStarted = false;
 	let rejectPlanAnalysis = false;
 	const requests: string[] = [];
-	const fetch = vi.spyOn(globalThis, "fetch").mockImplementation(async (input, options) => {
+	const fetch = vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
 		const url = new URL(String(input));
 		const isPlan = url.searchParams.get("comparison") === "chunk-plan";
 		if (isPlan) expect(url.searchParams.get("planPath")).toBe(plan.planPath);
@@ -550,7 +590,7 @@ it("isolates same-path comparisons and prevents an obsolete refresh from refetch
 		requests.push(`${source}:${analysis ? "analysis" : url.searchParams.get("context")}`);
 		if (analysis) {
 			if (!isPlan && ++workingAnalysisCalls === 2) {
-				oldSignal = options?.signal as AbortSignal;
+				oldRequestStarted = true;
 				return late.promise;
 			}
 			if (isPlan && rejectPlanAnalysis) return new Response(null, { status: 503 });
@@ -564,10 +604,11 @@ it("isolates same-path comparisons and prevents an obsolete refresh from refetch
 	const { wrapper } = readers();
 	try {
 		const { result, rerender } = renderHook(
-			({ selection }: { selection: ComparisonSelection }) => ({
-				changes: useChangeSetAnalysis(selection),
-				selected: useFileReader("same.ts", selection),
-			}),
+			({ selection }: { selection: ComparisonSelection }) => {
+				// Keep the old analysis alive so its refresh continuation settles after returning.
+				useChangeSetAnalysis(workingChanges);
+				return { changes: useChangeSetAnalysis(selection), selected: useFileReader("same.ts", selection) };
+			},
 			{ wrapper, initialProps: { selection: workingChanges } },
 		);
 		await waitFor(() => expect(result.current.selected.file.data).toEqual(textFile("same.ts", "working:3")));
@@ -579,20 +620,25 @@ it("isolates same-path comparisons and prevents an obsolete refresh from refetch
 		);
 		let oldRefresh!: Promise<void>;
 		act(() => {
-			oldRefresh = result.current.changes.refresh("same.ts");
+			oldRefresh = result.current.changes.refresh();
 		});
-		await waitFor(() => expect(oldSignal).toBeDefined());
+		await waitFor(() => expect(oldRequestStarted).toBe(true));
 		rerender({ selection: plan });
 		await waitFor(() => expect(result.current.changes.analysis.data?.root).toBe("plan"));
 		await waitFor(() => expect(result.current.selected.file.data).toEqual(textFile("same.ts", "plan:3")));
 		expect(result.current.selected.complete.data).toBeUndefined();
-		expect(oldSignal?.aborted).toBe(true);
+		rerender({ selection: workingChanges });
+		await waitFor(() => expect(result.current.selected.file.data).toEqual(textFile("same.ts", "working:3")));
+		const before = [...requests];
 		await act(async () => {
 			late.resolve(Response.json({ ...facts, root: "obsolete" }));
 			await oldRefresh;
 		});
+		expect(requests).toEqual(before);
+		rerender({ selection: plan });
+		await waitFor(() => expect(result.current.selected.file.data).toEqual(textFile("same.ts", "plan:3")));
 		expect(result.current.changes.analysis.data?.root).toBe("plan");
-		expect(planFileCalls).toBe(1);
+		expect(planFileCalls).toBe(2);
 		await act(async () => {
 			await result.current.selected.loadComplete();
 		});
@@ -600,11 +646,11 @@ it("isolates same-path comparisons and prevents an obsolete refresh from refetch
 		rejectPlanAnalysis = true;
 		requests.length = 0;
 		await act(async () => {
-			await result.current.changes.refresh("same.ts");
+			await result.current.changes.refresh();
 		});
 		await waitFor(() => expect(result.current.changes.analysis.isError).toBe(true));
 		expect(requests).toEqual(["plan:analysis", "plan:3"]);
-		expect(planFileCalls).toBe(2);
+		expect(planFileCalls).toBe(3);
 		expect(result.current.selected.complete.data).toBeUndefined();
 	} finally {
 		fetch.mockRestore();

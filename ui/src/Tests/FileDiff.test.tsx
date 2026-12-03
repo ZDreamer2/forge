@@ -1,5 +1,11 @@
 // @vitest-environment jsdom
-import type { AnalysisWireNode, WorkspaceAnalysis, WorkspaceFileDiff, WorkspaceIdentity } from "@forge/api-contract";
+import type {
+	AnalysisWireNode,
+	GitLabMrIdentity,
+	WorkspaceAnalysis,
+	WorkspaceFileDiff,
+	WorkspaceIdentity,
+} from "@forge/api-contract";
 import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { createTestSuiteLifecycle } from "@zdreamer/forge-ts-react-frontend/testing";
@@ -578,4 +584,170 @@ it("keeps a complete-patch parser failure in context recovery and reports once a
 	} finally {
 		report.mockRestore();
 	}
+});
+
+const savedPin: GitLabMrIdentity = {
+	kind: "gitlab-mr",
+	repository: ".",
+	iid: 42,
+	versionId: 7,
+	base: "fixture-baseline",
+	head: "old-head",
+};
+// Version IDs are opaque and can move in either numeric direction on Refresh.
+const nextPin = { ...savedPin, versionId: 6, head: "new-head" };
+
+function mrFile(path: string, pin: GitLabMrIdentity, context: 3 | "all" = 3) {
+	return { ...observation(path, context), comparison: pin };
+}
+
+function startMr() {
+	window.history.replaceState({}, "", "/?comparison=gitlab-mr&repo=.&mr=42&path=a.ts");
+	render(<App queryClient={suite.createQueryClient()} env="test" />);
+	return userEvent.setup();
+}
+
+it("reconciles the current MR path after Refresh, preserving matching data on failure and reporting a dropped path", async () => {
+	const { network } = serve();
+	const analysis = network.deferResponse();
+	const newFile = network.deferResponse();
+	const failedFile = network.deferResponse();
+	const reads: string[] = [];
+	let current = { ...fixture(), comparison: savedPin };
+	let analysisMode: "ready" | "pending" | "fail" = "ready";
+	let analyses = 0;
+	let fileMode: "initial" | "pending" | "fail" = "initial";
+	network.use(
+		http.get("http://localhost/api/changes/analysis", ({ request }) => {
+			if (!new URL(request.url).searchParams.has("comparison")) return Response.json(fixture());
+			analyses++;
+			if (analysisMode === "pending") return analysis.handle(request);
+			if (analysisMode === "fail") return new Response(null, { status: 503 });
+			return Response.json(current);
+		}),
+		http.get("http://localhost/api/changes/file", ({ request }) => {
+			const query = new URL(request.url).searchParams;
+			const path = query.get("path") ?? "";
+			reads.push(path);
+			if (fileMode === "pending") return newFile.handle(request);
+			if (fileMode === "fail") return failedFile.handle(request);
+			return Response.json(mrFile(path, current.comparison));
+		}),
+	);
+	const user = startMr();
+	await loaded();
+	const refresh = () => screen.getByRole("button", { name: "Refresh workspace" });
+	const trigger = () => screen.getByRole("button", { name: "Change comparison" });
+
+	analysisMode = "pending";
+	await user.click(refresh());
+	await waitFor(() => expect(analysis.request).toBeDefined());
+	await user.click(screen.getByRole("button", { name: "Select b.ts" }));
+	await loaded("b.ts");
+	expect(reads).toEqual(["a.ts", "b.ts"]);
+	expect(screen.queryByText("New saved diff")).not.toBeInTheDocument();
+
+	fileMode = "pending";
+	current = { ...fixture(), comparison: nextPin };
+	await act(async () => analysis.release(Response.json(current)));
+	await waitFor(() => expect(newFile.request).toBeDefined());
+	expect(reads).toEqual(["a.ts", "b.ts", "b.ts"]);
+	expect(await screen.findByText("New saved diff")).toBeVisible();
+	expect(file().getByRole("alert")).toHaveTextContent("does not match the saved diff");
+	expect(screen.queryByLabelText("Rendered diff text")).not.toBeInTheDocument();
+	expect(file().queryByText("File observation")).not.toBeInTheDocument();
+	await act(async () => newFile.release(Response.json(mrFile("b.ts", nextPin))));
+	await loaded("b.ts");
+	expect(file().getByText(/Historical observation of saved diff 6/)).toBeInTheDocument();
+
+	analysisMode = "fail";
+	fileMode = "fail";
+	await waitFor(() => expect(refresh()).toBeEnabled());
+	await user.click(refresh());
+	expect(await screen.findByText(/Change summary is stale/)).toBeVisible();
+	await waitFor(() => expect(failedFile.request).toBeDefined());
+	const retry = screen.getByRole("button", { name: "Retry changes" });
+	expect(retry).toBeDisabled();
+	await user.click(retry);
+	await act(async () => failedFile.release(new Response(null, { status: 503 })));
+	await waitFor(() => expect(retry).toBeEnabled());
+	expect(analyses).toBe(3);
+	expect(await file().findByText(/File diff is stale/)).toBeVisible();
+	await loaded("b.ts");
+	expect(screen.queryByText("New saved diff")).not.toBeInTheDocument();
+
+	analysisMode = "ready";
+	fileMode = "initial";
+	current = { ...current, comparison: { ...nextPin, versionId: 5 } };
+	await user.click(retry);
+	expect(await file().findByText(/Historical observation of saved diff 5/)).toBeInTheDocument();
+	expect(screen.getByText("New saved diff")).toBeVisible();
+
+	await waitFor(() => expect(refresh()).toBeEnabled());
+	await user.click(refresh());
+	await waitFor(() => expect(refresh()).toBeEnabled());
+	expect(screen.queryByText("New saved diff")).not.toBeInTheDocument();
+	await loaded("b.ts");
+
+	const remaining = fixture();
+	delete remaining.nodes["b.ts"];
+	const root = remaining.nodes["."];
+	if (!root) throw new Error("Missing root fixture");
+	root.children = root.children.filter((path) => path !== "b.ts");
+	current = { ...remaining, comparison: { ...nextPin, versionId: 8 } };
+	const before = [...reads];
+	await user.click(refresh());
+	expect(await screen.findByText("This path is absent from the saved merge request diff.")).toBeVisible();
+	expect(screen.getByRole("button", { name: "Select a.ts" })).toBeVisible();
+	await waitFor(() => expect(refresh()).toBeEnabled());
+	expect(new URL(window.location.href).searchParams.get("path")).toBe("b.ts");
+	expect(reads).toEqual(before);
+	expect(screen.getByText("New saved diff")).toBeInTheDocument();
+	await user.click(trigger());
+	await user.click(await screen.findByRole("menuitem", { name: "Working Changes" }));
+	await waitFor(() => expect(trigger()).toHaveTextContent("Working Changes"));
+	expect(screen.queryByText("New saved diff")).not.toBeInTheDocument();
+});
+
+it("checks short variants and complete context against the MR commits even with the same version ID", async () => {
+	const { network } = serve();
+	const moved = { ...savedPin, head: "different-head" };
+	let short: WorkspaceFileDiff = { kind: "not_changed", codebases: {}, comparison: moved };
+	let complete = mrFile("a.ts", moved, "all");
+	const requests: string[] = [];
+	network.use(
+		http.get("http://localhost/api/changes/analysis", () => Response.json({ ...fixture(), comparison: savedPin })),
+		http.get("http://localhost/api/changes/file", ({ request }) => {
+			const context = new URL(request.url).searchParams.get("context") ?? "";
+			requests.push(context);
+			return Response.json(context === "all" ? complete : short);
+		}),
+	);
+
+	const user = startMr();
+	const refresh = () => screen.getByRole("button", { name: "Refresh workspace" });
+	expect(await screen.findByText(/does not match the saved diff/)).toBeVisible();
+	expect(file().queryByText(/no longer changed/)).not.toBeInTheDocument();
+	expect(requests).toEqual(["3"]);
+
+	short = observation("a.ts");
+	await user.click(refresh());
+	await waitFor(() => expect(refresh()).toBeEnabled());
+	expect(file().getByRole("alert")).toHaveTextContent("does not match");
+	expect(file().queryByText("File observation")).not.toBeInTheDocument();
+
+	short = mrFile("a.ts", savedPin);
+	await user.click(refresh());
+	await loaded();
+	await user.click(file().getByRole("button", { name: "Load omitted context" }));
+	expect(await file().findByText(/The file changed since this short diff/)).toBeVisible();
+	expect(text()).not.toHaveTextContent("context 1\n");
+	await user.click(file().getByRole("button", { name: "Reload file" }));
+	const load = await file().findByRole("button", { name: "Load omitted context" });
+	const compatible = mrFile("a.ts", savedPin, "all");
+	await waitFor(() => expect(load).toBeEnabled());
+	complete = compatible;
+	await user.click(load);
+	await waitFor(() => expect(text()).toHaveTextContent("context 1"));
+	expect(requests).toEqual(["3", "3", "3", "all", "3", "all"]);
 });
