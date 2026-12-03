@@ -8,7 +8,7 @@
 	const fixtures = window.forgeFixtures;
 	const comparison = window.forgeComparison;
 	const feedback = window.forgeFeedback;
-	let selected = new URL(location.href).searchParams.get("file") || fixtures[0].path;
+	let selected = "";
 	let mode = "unified";
 	let expandedContext = false;
 	const closed = new Set();
@@ -216,7 +216,7 @@
 			files: [],
 			entries: [],
 		});
-		const root = makeFolder("Bico 2", ".");
+		const root = makeFolder("BiCo", ".");
 		for (const file of visible) {
 			const parts = file.path.split("/");
 			parts.pop();
@@ -352,14 +352,24 @@
 		const file = files().find((entry) => entry.path === selected);
 		if (!file) {
 			$("file-header").innerHTML = "<h2>Overview</h2>";
-			const detail =
-				active.type === "chunk-plan"
-					? `<strong>${escapeHtml(active.title)}</strong><p>Synthetic preview — not implementation changes. The hunks show planned file actions and purpose notes.</p><code>${escapeHtml(active.path)}</code>`
-					: active.type === "gitlab-mr"
-						? `<strong>${escapeHtml(active.title)}</strong><p>GitLab MR in ${escapeHtml(active.repo)}. Select a changed file to inspect its patch.</p>`
-						: `<strong>${files().length ? "Working changes" : "A clear workspace"}</strong>${files().length ? "Select a changed file from the sidebar." : "There are no changes in this example."}`;
+			let detail;
+			if (active.type === "chunk-plan") {
+				detail = `<strong>${escapeHtml(active.title)}</strong><p>Synthetic preview — not implementation changes. The hunks show planned file actions and purpose notes.</p><code>${escapeHtml(active.path)}</code>`;
+			} else if (active.type === "gitlab-mr") {
+				detail = `<strong>${escapeHtml(active.title)}</strong><p>GitLab MR in ${escapeHtml(active.repo)}. Select a changed file to inspect its patch.</p>`;
+			} else if (active.type === "git-commits") {
+				const single = active.mode === "single";
+				const baseline = active.rootCommit ? "the empty tree" : "its first parent";
+				const scope = single
+					? `<code>${escapeHtml(active.commit)}</code> compared with ${baseline}`
+					: `<code>${escapeHtml(active.base)}</code> → <code>${escapeHtml(active.head)}</code>`;
+				detail = `<strong>${single ? "Single commit" : "Commit range"}</strong><p>Repository: <code>${escapeHtml(active.repo)}</code> · ${scope}</p>${files().length ? "Select a changed file to inspect its patch." : "No changes between these snapshots."}`;
+			} else {
+				$("file-header").innerHTML = "<h2>Workspace changes</h2>";
+				detail = `<strong>${files().length ? "Select a change" : "A clear workspace"}</strong>${files().length ? "Select a file or folder in the sidebar to read its changes." : "There are no changes in this example."}`;
+			}
 			$("diff").innerHTML =
-				`<div class="empty comparison-overview">${selected ? "<p><strong>File is unavailable</strong> It isn’t in this comparison. Select another file from the sidebar.</p>" : ""}${detail}</div>`;
+				`<div class="${active.type === "working" ? "review-orientation" : "empty comparison-overview"}">${selected ? "<p><strong>File is unavailable</strong> It isn’t in this comparison. Select another file from the sidebar.</p>" : ""}${detail}</div>`;
 			return;
 		}
 		const kind = { M: "Modified", A: "Added", D: "Deleted", R: "Renamed" }[file.kind];
@@ -595,7 +605,7 @@
 	addEventListener("popstate", restoreSelection);
 	document.addEventListener("comparisonloaded", restoreSelection);
 	document.addEventListener("comparisonchange", () => {
-		for (const id of ["refresh", "newer-mr", "mr-recovered"]) feedback.clear(id);
+		for (const id of ["refresh", "newer-mr", "mr-recovered", "newer-commits"]) feedback.clear(id);
 		restoreSelection();
 		$("diff").scrollTop = 0;
 	});
@@ -657,27 +667,33 @@
 		}
 	});
 	const resize = $("resize");
-	function setWidth(width) {
-		const maximum = Math.max(240, innerWidth - 365);
-		const bounded = Math.round(Math.max(240, Math.min(maximum, width)));
+	let preferredWidth = Math.max(480, innerWidth * 0.4);
+	try {
+		const saved = Number(localStorage.getItem("forge-prototype-sidebar-width"));
+		if (Number.isFinite(saved) && saved > 0) preferredWidth = saved;
+	} catch {
+		// Keep the default width when browser storage is unavailable.
+	}
+	function renderWidth(width = preferredWidth) {
+		const minimum = Math.min(240, Math.floor(innerWidth * 0.55));
+		const maximum = Math.max(minimum, innerWidth - 5 - Math.min(360, innerWidth * 0.4));
+		const bounded = Math.round(Math.max(minimum, Math.min(maximum, width)));
+		resize.setAttribute("aria-valuemin", minimum);
 		resize.setAttribute("aria-valuemax", maximum);
 		document.body.style.setProperty("--sidebar-width", `${bounded}px`);
 		resize.setAttribute("aria-valuenow", bounded);
+		return bounded;
+	}
+	function setWidth(width) {
+		preferredWidth = renderWidth(width);
 		try {
-			localStorage.setItem("forge-prototype-sidebar-width", String(bounded));
+			localStorage.setItem("forge-prototype-sidebar-width", String(preferredWidth));
 		} catch {
 			// Resizing remains usable when browser storage is unavailable.
 		}
 	}
-	let preferredWidth;
-	try {
-		const saved = localStorage.getItem("forge-prototype-sidebar-width");
-		if (saved !== null && Number.isFinite(Number(saved))) preferredWidth = Number(saved);
-	} catch {
-		// Keep the default width when browser storage is unavailable.
-	}
-	setWidth(preferredWidth ?? Math.max(480, innerWidth * 0.4));
-	addEventListener("resize", () => setWidth($("sidebar").offsetWidth));
+	renderWidth();
+	addEventListener("resize", () => renderWidth());
 	resize.addEventListener("pointerdown", (event) => {
 		resize.setPointerCapture(event.pointerId);
 		document.body.classList.add("dragging");
@@ -695,6 +711,5 @@
 			setWidth($("sidebar").offsetWidth + (event.key === "ArrowLeft" ? -20 : 20));
 		}
 	});
-	if (location.search) restoreSelection();
-	else render();
+	restoreSelection();
 })();

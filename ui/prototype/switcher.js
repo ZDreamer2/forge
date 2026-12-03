@@ -1,15 +1,9 @@
 (() => {
 	const $ = (id) => document.getElementById(id);
-	const servers = [
-		{ id: "bico-1", name: "Bico 1", status: "reachable" },
-		{ id: "bico-2", name: "Bico 2", status: "reachable" },
-		{ id: "bico-3", name: "Bico 3", status: "unavailable" },
-		{ id: "bico-4", name: "Bico 4", status: "reachable", stale: true },
-		{ id: "bico-5", name: "Bico 5", status: "unknown" },
-		{ id: "eden", name: "Eden", status: "reachable" },
-		{ id: "admin", name: "Admin", status: "reachable" },
-	];
-	const current = "bico-2";
+	const names = ["bico", "bico2", "bico3", "bico4", "bico5"];
+	const current = "bico";
+	const mixed = $("mixed-availability");
+	const exampleStatus = { bico3: "unavailable", bico5: "unknown" };
 	const issue = $("current-issue");
 	const issueTrigger = $("issue-trigger");
 	const issueDialog = $("issue-dialog");
@@ -112,12 +106,12 @@
 		const button = document.createElement("button");
 		button.type = "button";
 		button.className = `server-destination${inMenu ? " server-menu-item" : ""}`;
-		button.dataset.server = server.id;
+		button.dataset.server = server.name;
 		button.setAttribute(
 			"aria-label",
-			`${server.name}, ${statusLabel(server)}${server.id === current ? ", current workspace" : ""}`,
+			`${server.name}, ${statusLabel(server)}${server.name === current ? ", current workspace" : ""}`,
 		);
-		if (server.id === current) button.setAttribute("aria-current", "page");
+		if (server.name === current) button.setAttribute("aria-current", "page");
 		const dot = document.createElement("span");
 		dot.className = `availability-dot availability-${server.status}${server.stale ? " availability-stale" : ""}`;
 		dot.setAttribute("aria-hidden", "true");
@@ -135,18 +129,25 @@
 			window.forgeFeedback.show({
 				id: "workspace-navigation",
 				text:
-					server.id === current
-						? "Bico 2 is the current workspace."
-						: `Would navigate to ${server.name} in this tab. This prototype keeps Bico 2 open.`,
+					server.name === current
+						? `${current} is the current workspace.`
+						: `Would navigate to ${server.name} in this tab. This prototype keeps ${current} open.`,
 			});
 			if (inMenu) overflow.querySelector("summary").focus();
 		});
 		return button;
 	}
-	for (const server of servers) {
-		strip.append(destination(server, false));
-		list.append(destination(server, true));
+	function renderDestinations() {
+		const servers = names.map((name) => ({
+			name,
+			status: (mixed.checked && exampleStatus[name]) || "reachable",
+			stale: mixed.checked && name === "bico4",
+		}));
+		strip.replaceChildren(...servers.map((server) => destination(server, false)));
+		list.replaceChildren(...servers.map((server) => destination(server, true)));
+		fitStrip();
 	}
+	mixed.addEventListener("change", renderDestinations);
 
 	function fitStrip() {
 		const buttons = [...strip.children];
@@ -186,7 +187,7 @@
 		fitStrip();
 		positionMenu();
 	}).observe(nav);
-	fitStrip();
+	renderDestinations();
 	document.addEventListener("click", (event) => {
 		if (!overflow.contains(event.target)) overflow.open = false;
 	});

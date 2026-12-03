@@ -9,7 +9,7 @@
 </head>
 <body>
   <header class="topbar">
-    <span class="mark" aria-hidden="true"><svg viewBox="0 0 32 32" fill="none" aria-hidden="true"><path class="mark-letter" d="M9 7h15l-2 4H13v4h8l-2 4h-6v7H9z"/><path class="mark-glint" d="M9.5 7.5h13.7M9.5 8v17"/></svg></span>
+    <img class="mark" src="favicon.svg" alt="Forge" width="34" height="36">
     <nav id="server-switcher" class="server-switcher" aria-label="Workspaces">
       <div id="server-strip" class="server-strip"></div>
       <details id="server-overflow" class="server-overflow" hidden><summary>More <span aria-hidden="true">▾</span></summary><div class="server-menu"><div class="server-menu-heading">Workspaces</div><div id="server-list"></div><p>Availability observed by the hub, not agent readiness.</p></div></details>
@@ -17,7 +17,7 @@
     <button type="button" id="issue-trigger" class="current-issue" aria-haspopup="dialog" aria-label="Switch current issue: plans/ZDreamer/30476-SeriyaDorabotok2Po" title="plans/ZDreamer/30476-SeriyaDorabotok2Po"><span id="current-issue">plans/ZDreamer/30476-SeriyaDorabotok2Po</span><span aria-hidden="true">▾</span></button>
     <div class="workspace-actions">
       <button type="button" class="icon-button shortcut-help" aria-label="Keyboard shortcuts" data-tooltip="&lt;b&gt;Review shortcuts&lt;/b&gt;&lt;ul class=&quot;shortcut-list&quot;&gt;&lt;li&gt;&lt;b&gt;Ctrl + click a name&lt;/b&gt; — select and copy its path&lt;/li&gt;&lt;li&gt;&lt;b&gt;Ctrl + click a triangle&lt;/b&gt; — expand every descendant&lt;/li&gt;&lt;li&gt;&lt;b&gt;Click a path segment&lt;/b&gt; — copy its prefix; drag to select text&lt;/li&gt;&lt;li&gt;&lt;b&gt;Enter / Space on a path segment&lt;/b&gt; — copy its prefix&lt;/li&gt;&lt;li&gt;&lt;b&gt;← / → on the divider&lt;/b&gt; — resize sidebar&lt;/li&gt;&lt;li&gt;&lt;b&gt;Esc&lt;/b&gt; — dismiss help&lt;/li&gt;&lt;/ul&gt;"><svg viewBox="0 0 20 20" aria-hidden="true"><rect x="2" y="4" width="16" height="12" rx="2"/><path d="M5 7h1m3 0h1m3 0h1M5 10h1m3 0h1m3 0h1M6 13h8"/></svg></button>
-      <details class="prototype-info"><summary title="Prototype information and examples" aria-label="Prototype information and examples">i</summary><div class="prototype-panel"><strong>Design prototype</strong><p>Fictional workspace data. This page does not read your checkout.</p><label class="scenario-label">Example <select id="scenario"><option value="normal">Workspace changes</option><option value="large">100-file workspace</option><option value="failed">Refresh failed</option><option value="empty">No changes</option></select></label><label class="scenario-label">Issue selection <select id="issue-scenario"><option value="selected">Selected issue</option><option value="long">Long directory</option><option value="none">No selection</option><option value="unavailable">Configuration unavailable</option><option value="stale">Retained stale selection</option></select></label><p>Issue selection simulates an external change. Click Refresh workspace to show it in the header.</p><label><input type="checkbox" id="fail-issue-save"> Fail the next issue switch</label><p>Counts and excerpts are authored separately. Diff rendering and context expansion are illustrative; production will use Pierre.</p></div></details>
+      <details class="prototype-info"><summary title="Prototype information and examples" aria-label="Prototype information and examples">i</summary><div class="prototype-panel"><strong>Design prototype</strong><p>Fictional workspace data. This page does not read your checkout.</p><label class="scenario-label">Example <select id="scenario"><option value="normal">Workspace changes</option><option value="large">100-file workspace</option><option value="failed">Refresh failed</option><option value="empty">No changes</option></select></label><label class="scenario-label">Issue selection <select id="issue-scenario"><option value="selected">Selected issue</option><option value="long">Long directory</option><option value="none">No selection</option><option value="unavailable">Configuration unavailable</option><option value="stale">Retained stale selection</option></select></label><p>Issue selection simulates an external change. Click Refresh workspace to show it in the header.</p><label><input type="checkbox" id="mixed-availability"> Show mixed workspace availability</label><br><label><input type="checkbox" id="fail-issue-save"> Fail the next issue switch</label><p>Counts and excerpts are authored separately. Diff rendering and context expansion are illustrative; production will use Pierre.</p></div></details>
     </div>
   </header>
   <section id="messages" aria-label="Notifications"></section>
@@ -25,7 +25,7 @@
   <div id="message-alert" class="visually-hidden" role="alert"></div>
   <main class="review">
     <aside id="sidebar">
-      <div class="comparison-header pane-header"><button id="comparison-trigger" type="button" popovertarget="comparison-picker"><span id="comparison-label">Working changes</span></button><button type="button" id="refresh" class="icon-button refresh" title="Refresh workspace" aria-label="Refresh workspace"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M16 8a6 6 0 1 0 0 4M16 3v5h-5"/></svg></button></div>
+      <div class="comparison-header pane-header"><button id="comparison-trigger" type="button" popovertarget="comparison-picker" aria-label="Change comparison"><span id="comparison-label">Working Changes</span><span aria-hidden="true">▾</span></button><button type="button" id="refresh" class="icon-button" title="Refresh workspace changes, current issue and local configuration." aria-label="Refresh workspace">↻</button></div>
       <section class="filter-bar" aria-label="Change filters">
         <div class="filter-options">
           <fieldset id="type-filters"><legend>Type</legend></fieldset>
@@ -44,36 +44,61 @@
   <section id="comparison-picker" popover aria-labelledby="comparison-title">
     <h2 id="comparison-title" class="visually-hidden">Open a comparison</h2>
     <div id="chunk-menu">
-      <button type="button" id="current-plan" aria-describedby="plan-hint" aria-expanded="false" aria-controls="plan-items">ChunkPlan <small id="current-plan-label"></small></button>
+      <button type="button" id="current-plan" aria-describedby="plan-hint" aria-expanded="false" aria-controls="plan-items">ChunkPlan <span aria-hidden="true">›</span></button>
       <section id="plan-items" aria-label="ChunkPlans in the current issue" hidden></section>
     </div>
     <p id="plan-hint" hidden></p>
     <button type="button" id="use-working">Working Changes</button>
-    <button type="button" id="open-mr-dialog" aria-haspopup="dialog">MR…</button>
-    <button type="button" id="open-commits-dialog" aria-haspopup="dialog">Commits…</button>
+    <button type="button" id="open-mr-dialog" aria-haspopup="dialog">MR</button>
+    <button type="button" id="open-commits-dialog" aria-haspopup="dialog">Commits</button>
   </section>
   <dialog id="issue-dialog" class="comparison-dialog" aria-labelledby="issue-title" aria-describedby="issue-scope">
-    <h2 id="issue-title">Switch current issue</h2>
+    <header class="dialog-header"><h2 id="issue-title">Switch current issue</h2><button type="button" data-close-dialog aria-label="Close dialog">×</button></header>
     <p id="issue-scope">Issues in <code>plans/ZDreamer/</code></p>
     <ul id="issue-choices" aria-label="Available issues"></ul>
     <p id="issue-switch-error" class="input-error" role="alert"></p>
     <footer><button type="button" data-close-dialog autofocus>Cancel</button><button type="button" id="issue-retry" class="primary-action" hidden>Retry</button></footer>
   </dialog>
   <dialog id="mr-dialog" class="comparison-dialog" aria-labelledby="mr-title">
-    <h2 id="mr-title">Open merge request</h2>
+    <header class="dialog-header"><h2 id="mr-title">Open merge request</h2><button type="button" data-close-dialog aria-label="Close dialog">×</button></header>
     <form id="mr-form" novalidate>
-      <label>GitLab MR link<input id="mr-link" type="url" placeholder="https://gitlab.example.com/bico/app/-/merge_requests/42" aria-describedby="mr-input-error mr-examples" autocomplete="off"></label>
+      <label>GitLab MR link<input id="mr-link" type="url" aria-describedby="mr-input-error mr-examples" autocomplete="off" autofocus></label>
       <p id="mr-input-error" class="input-error" role="alert" hidden></p>
       <p id="mr-examples">Examples: <button type="button" data-example-mr="42">!42</button> <button type="button" data-example-mr="503">!503 (retry)</button> <button type="button" data-example-mr="404">!404 (not found)</button></p>
       <footer><button type="button" data-close-dialog>Cancel</button><button type="submit" class="primary-action">Open MR</button></footer>
     </form>
   </dialog>
   <dialog id="commits-dialog" class="comparison-dialog" aria-labelledby="commits-title">
-    <h2 id="commits-title">Compare commits</h2>
-    <label>Repository<select><option>Bico · app</option><option>Forge · forge</option></select></label>
-    <div class="commit-fields"><label>Base<input placeholder="Commit SHA or ref"></label><label>Head<input placeholder="Commit SHA or ref"></label></div>
-    <p>Draft inputs only. Commit comparisons aren’t available in this prototype.</p>
-    <footer><button type="button" data-close-dialog>Close</button><button type="button" class="primary-action" disabled>Compare</button></footer>
+    <header class="dialog-header"><h2 id="commits-title">Compare commits</h2><button type="button" data-close-dialog aria-label="Close dialog">×</button></header>
+    <form id="commits-form" novalidate>
+      <label for="commit-repo">Repository</label>
+      <select id="commit-repo" autofocus><option value=".">Bico · .</option><option value="library/tools/forge">Forge · library/tools/forge</option></select>
+      <fieldset class="commit-modes">
+        <legend>Comparison mode</legend>
+        <div class="commit-mode-options">
+          <label><input type="radio" name="commit-mode" value="single" checked><span>Single commit</span></label>
+          <label><input type="radio" name="commit-mode" value="range"><span>Range</span></label>
+        </div>
+      </fieldset>
+      <div id="commit-single-fields" class="commit-fields">
+        <label for="commit">Commit</label>
+        <input id="commit" placeholder="e.g. abc1234" aria-describedby="commit-error commit-single-help" autocomplete="off" spellcheck="false" required>
+        <p id="commit-error" class="input-error" role="alert" hidden></p>
+        <p id="commit-single-help">Compares the commit with its first parent (or the empty tree for a root commit).</p>
+      </div>
+      <div id="commit-range-fields" class="commit-fields" hidden>
+        <label for="commit-base">Base</label>
+        <input id="commit-base" placeholder="e.g. origin/master~5" aria-describedby="commit-base-error commit-range-help" autocomplete="off" spellcheck="false" required>
+        <p id="commit-base-error" class="input-error" role="alert" hidden></p>
+        <label for="commit-head">Head</label>
+        <input id="commit-head" placeholder="e.g. origin/master" aria-describedby="commit-head-error commit-range-help" autocomplete="off" spellcheck="false" required>
+        <p id="commit-head-error" class="input-error" role="alert" hidden></p>
+        <p id="commit-range-help">Compares the two snapshots directly, from Base to Head.</p>
+      </div>
+      <p class="commit-local-help">Use a SHA, ref, or revision expression from this repository. Forge does not fetch commits.</p>
+      <p class="commit-examples">Try: <button type="button" data-commit-example="single">Single commit</button> <button type="button" data-commit-example="range">Moving range</button> <button type="button" data-commit-example="missing">Missing ref</button></p>
+      <footer><button type="button" data-close-dialog>Cancel</button><button type="submit" class="primary-action">Open comparison</button></footer>
+    </form>
   </dialog>
   <script src="fixtures.js"></script>
   <script src="feedback.js"></script>

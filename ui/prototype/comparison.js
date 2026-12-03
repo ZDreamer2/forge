@@ -82,6 +82,22 @@
 	const currentPlan = $("current-plan");
 	const mrDialog = $("mr-dialog");
 	const mrInput = $("mr-link");
+	const commitsDialog = $("commits-dialog");
+	const commitsForm = $("commits-form");
+	const commitRepo = $("commit-repo");
+	const commitMode = commitsForm.elements.namedItem("commit-mode");
+	const commitFields = {
+		commit: $("commit"),
+		base: $("commit-base"),
+		head: $("commit-head"),
+	};
+	const commitRepos = {
+		".": { name: "Bico", path: "src/Modules/Tender/TenderList.tsx" },
+		"library/tools/forge": { name: "Forge", path: "library/tools/forge/ui/src/App.tsx" },
+	};
+	// Known examples, not a local Git resolver.
+	const exampleRevisions = new Set(["abc1234", "abc1234^", "0f1a2b3", "master", "origin/master", "origin/master~5"]);
+	const invalidRevision = (ref) => !ref || ref.startsWith("-") || /\s|\.\./.test(ref);
 	const repoPaths = { app: "src/Modules/Tender/TenderList.tsx", forge: "library/tools/forge/ui/src/App.tsx" };
 	const validNumber = (input) => /^[1-9]\d*$/.test(input);
 	const projectPaths = { app: "bico/app", forge: "tools/forge" };
@@ -108,7 +124,7 @@
 	function resolve() {
 		const query = new URLSearchParams(location.search);
 		const type = query.get("comparison");
-		if (!type) return { type: "working", label: "Working changes" };
+		if (!type) return { type: "working", label: "Working Changes" };
 		if (type === "gitlab-mr") {
 			const repo = query.get("repo") || "";
 			const mr = query.get("mr") || "";
@@ -130,6 +146,7 @@
 			if (newer.has(key)) lines.push(["+", "export default ReviewToolbar;"]);
 			return { ...selection, files: [entry(repoPaths[repo], "M", lines)] };
 		}
+		if (type === "git-commits") return resolveCommits(query);
 		if (type === "chunk-plan") {
 			const path = query.get("planPath");
 			const plan = plans.find((item) => item.path === path);
@@ -140,18 +157,58 @@
 		return { type, label: "Unknown comparison", error: "This comparison type is not supported." };
 	}
 
+	function resolveCommits(query) {
+		const repo = query.get("repo") ?? "";
+		const mode = query.get("mode") ?? "";
+		const commit = query.get("commit") ?? "";
+		const base = query.get("base") ?? "";
+		const head = query.get("head") ?? "";
+		const refs = mode === "single" ? [commit] : [base, head];
+		const scope = Object.hasOwn(commitRepos, repo) ? commitRepos[repo] : null;
+		const label = ["Commits", scope?.name ?? repo, refs.every(Boolean) && refs.join(" → ")].filter(Boolean).join(" · ");
+		const key = JSON.stringify(["commits", repo, mode, ...refs]);
+		const selection = { type: "git-commits", repo, mode, commit, base, head, label, key };
+		if (!scope || !["single", "range"].includes(mode) || refs.some(invalidRevision))
+			return { ...selection, error: "Choose an available repository and enter a revision for each required field." };
+		const missing = refs.find((ref) => !exampleRevisions.has(ref));
+		if (missing)
+			return {
+				...selection,
+				error: `Revision “${missing}” is not available in this repository. Fetch it locally and retry, or change the comparison. In this example, use a listed revision.`,
+			};
+		const rootCommit = mode === "single" && commit === "0f1a2b3";
+		const lines = rootCommit
+			? [["+", "export const reviewTitle = 'Review changes';"]]
+			: [
+					["-", "export const reviewTitle = 'Changes';"],
+					["+", "export const reviewTitle = 'Review changes';"],
+				];
+		if (mode === "range") lines.push(["+", "export const reviewScope = 'Committed files';"]);
+		if (newer.has(key)) lines.push(["+", "export const reviewHint = 'Select a changed file';"]);
+		return {
+			...selection,
+			rootCommit,
+			moving: refs.some((ref) => ref === "master" || ref.startsWith("origin/master")),
+			files:
+				mode === "range" && base === head
+					? []
+					: [{ ...entry(scope.path, rootCommit ? "A" : "M", lines), root: repo, repo: scope.name }],
+		};
+	}
+
 	function read() {
 		const active = resolve();
 		return pending === location.search ? { ...active, error: undefined, files: [], loading: true } : active;
 	}
 	function renderLabel() {
-		const { label } = read();
+		const { label, type, repo } = read();
 		$("comparison-label").textContent = label;
-		trigger.title = `Change comparison: ${label}`;
+		trigger.title = `Change comparison: ${label}${type === "git-commits" && repo ? ` (repository: ${repo})` : ""}`;
 	}
 	function open(params) {
 		const url = new URL(location.href);
-		for (const key of ["comparison", "repo", "mr", "planPath", "file", "folder"]) url.searchParams.delete(key);
+		for (const key of ["comparison", "repo", "mr", "planPath", "mode", "commit", "base", "head", "file", "folder"])
+			url.searchParams.delete(key);
 		for (const [key, value] of Object.entries(params)) url.searchParams.set(key, value);
 		if (read().type !== "working" || Object.keys(params).length) {
 			history.pushState({}, "", url);
@@ -188,7 +245,6 @@
 					else openPlan(latest.path);
 				}
 			: null;
-		$("current-plan-label").textContent = latest ? `${latest.chunk} · ${latest.title}` : "";
 		planItems.replaceChildren(
 			...available.map((plan) => {
 				const item = document.createElement("button");
@@ -219,11 +275,12 @@
 		const current = read();
 		const rect = trigger.getBoundingClientRect();
 		picker.style.left = `${rect.left}px`;
-		picker.style.setProperty("--menu-height", `calc(100dvh - ${rect.bottom + 14}px)`);
+		picker.style.setProperty("--menu-height", `calc(100dvh - ${rect.bottom + 16}px)`);
 		picker.style.maxHeight = "var(--menu-height)";
-		picker.style.top = `${rect.bottom + 2}px`;
+		picker.style.top = `${rect.bottom + 8}px`;
 		$("use-working").setAttribute("aria-current", current.type === "working" ? "true" : "false");
 		$("open-mr-dialog").setAttribute("aria-current", current.type === "gitlab-mr" ? "true" : "false");
+		$("open-commits-dialog").setAttribute("aria-current", current.type === "git-commits" ? "true" : "false");
 		renderPlans(current.path);
 	});
 	trigger.addEventListener("pointerenter", (event) => {
@@ -284,7 +341,62 @@
 		fieldError(mrInput, "mr-input-error");
 		showDialog(mrDialog);
 	});
-	$("open-commits-dialog").addEventListener("click", () => showDialog($("commits-dialog")));
+	function showCommitMode(mode) {
+		commitMode.value = mode;
+		$("commit-single-fields").hidden = mode !== "single";
+		$("commit-range-fields").hidden = mode !== "range";
+		for (const input of Object.values(commitFields)) fieldError(input, `${input.id}-error`);
+	}
+	$("open-commits-dialog").addEventListener("click", () => {
+		const current = read();
+		const selection = current.type === "git-commits" ? current : {};
+		commitRepo.value = Object.hasOwn(commitRepos, selection.repo) ? selection.repo : ".";
+		for (const [key, input] of Object.entries(commitFields)) input.value = selection[key] ?? "";
+		showCommitMode(selection.mode === "range" ? "range" : "single");
+		showDialog(commitsDialog);
+	});
+	commitsForm.addEventListener("change", (event) => {
+		if (event.target.name === "commit-mode") showCommitMode(commitMode.value);
+	});
+	for (const input of Object.values(commitFields))
+		input.addEventListener("input", () => fieldError(input, `${input.id}-error`));
+	for (const button of commitsDialog.querySelectorAll("[data-commit-example]"))
+		button.addEventListener("click", () => {
+			if (button.dataset.commitExample === "range") {
+				showCommitMode("range");
+				commitFields.base.value = "origin/master~5";
+				commitFields.head.value = "origin/master";
+				commitFields.base.focus();
+			} else {
+				showCommitMode("single");
+				commitFields.commit.value = button.dataset.commitExample === "missing" ? "topic/not-fetched" : "abc1234";
+				commitFields.commit.focus();
+			}
+		});
+	commitsForm.addEventListener("submit", (event) => {
+		event.preventDefault();
+		const mode = commitMode.value;
+		const refs = mode === "single" ? ["commit"] : ["base", "head"];
+		const params = { comparison: "git-commits", repo: commitRepo.value, mode };
+		let firstError;
+		for (const key of refs) {
+			const input = commitFields[key];
+			const value = input.value.trim();
+			const error = invalidRevision(value) ? "Enter one commit SHA, ref, or revision expression." : "";
+			fieldError(input, `${input.id}-error`, error);
+			if (error) firstError ??= input;
+			params[key] = value;
+		}
+		if (firstError) {
+			firstError.focus();
+			return;
+		}
+		commitsDialog.close();
+		open(params);
+	});
+	addEventListener("popstate", () => {
+		for (const dialog of [mrDialog, commitsDialog]) if (dialog.open) dialog.close();
+	});
 	for (const button of document.querySelectorAll("[data-close-dialog]"))
 		button.addEventListener("click", () => button.closest("dialog").close());
 	mrInput.addEventListener("input", () => fieldError(mrInput, "mr-input-error"));
@@ -308,7 +420,16 @@
 	});
 	function refresh() {
 		const current = read();
-		if (current.type !== "gitlab-mr" || current.loading) return;
+		if (current.loading) return;
+		if (current.type === "git-commits" && current.moving && !newer.has(current.key)) {
+			newer.add(current.key);
+			window.forgeFeedback.show({
+				id: "newer-commits",
+				text: "Refresh found a different commit comparison.",
+				severity: "warning",
+			});
+		}
+		if (current.type !== "gitlab-mr") return;
 		if (current.mr === "503" && current.error && Object.hasOwn(repoPaths, current.repo)) {
 			retried.add(current.key);
 			window.forgeFeedback.show({ id: "mr-recovered", text: "Merge request loaded." });
