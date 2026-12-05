@@ -12,8 +12,8 @@ synthetic: true}` and optional `diagnostics`. Each diagnostic has `action`, `cod
 `message`, and either a `path` or a 1-based Files `entry` number when the destination
 has no canonical ordinary workspace path.
 Refused entries appear only as diagnostics beside the tree. [Synthetic acquisition](changes.md#synthetic-chunkplan-preview)
-owns entry refusal and access rules. GitLab MR analysis includes the
-[pinned comparison identity](changes.md#gitlab-merge-requests) in `comparison`.
+owns entry refusal and access rules. Historical analysis includes the
+[pinned comparison identity](changes.md#historical-comparisons) in `comparison`.
 Working responses omit comparison metadata and diagnostics. Actual hook and
 infrastructure failures remain atomic.
 
@@ -52,7 +52,7 @@ code points; byte-size hooks observe the same materialization's synthetic right-
 UTF-8 byte length. Admission refusal omits an entry with a diagnostic, rather than
 representing it with a null delta.
 
-Working and GitLab MR entries measure changed payload from checked zero-context
+Working and historical entries measure changed payload from checked zero-context
 hunks. For historical entries, byte-size hooks observe regular-file blobs from
 the pinned head. Binary classification, invalid UTF-8 or NUL in changed payload,
 or a refusal at the [per-file size limits](changes.md#patch-context-and-limits)

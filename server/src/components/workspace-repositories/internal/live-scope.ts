@@ -41,9 +41,15 @@ export async function requireLiveRepositoryRoot(
 	path: string,
 	git: GitProcess,
 	signal: AbortSignal,
+	{ allowDeclaredAlias = false } = {},
 ): Promise<string> {
 	signal.throwIfAborted();
-	const { participant, repository } = await liveParticipant(root, repositories, resolve(root, path));
+	const { participant, repository } = await liveParticipant(
+		root,
+		repositories,
+		resolve(root, path),
+		allowDeclaredAlias,
+	);
 	if (repository.path !== path) throw new OutsideLiveRepositoryScope("Repository is not declared");
 	// A directory inside the outer checkout can contain inert .git scratch metadata.
 	// Git's top-level probe distinguishes it from a replacement checkout.
@@ -57,16 +63,23 @@ export async function requireLiveRepositoryRoot(
 	return repository.gitRoot;
 }
 
-async function liveParticipant(root: string, repositories: readonly RepositoryResolution[], target: string) {
+async function liveParticipant(
+	root: string,
+	repositories: readonly RepositoryResolution[],
+	target: string,
+	allowDeclaredAlias = false,
+) {
 	if (!inside(root, target)) throw new OutsideLiveRepositoryScope("Path does not participate");
 	const repository = [...repositories]
 		.sort((a, b) => b.path.length - a.path.length || Number(a.path === ".") - Number(b.path === "."))
 		.find((candidate) => inside(resolve(root, candidate.path), target));
 	if (repository?.status !== "available") throw new OutsideLiveRepositoryScope("Path does not participate");
-	const participant = resolve(root, repository.path);
+	const declared = resolve(root, repository.path);
+	// Startup binds a nested declaration to its canonical Git root, including aliases.
+	const participant = allowDeclaredAlias && repository.path !== "." ? repository.gitRoot : declared;
 	if (
 		(await realpath(root)) !== root ||
-		(await realpath(participant)) !== participant ||
+		(await realpath(declared)) !== participant ||
 		(await realpath(repository.gitRoot)) !== repository.gitRoot
 	)
 		throw new OutsideLiveRepositoryScope("Workspace location changed");

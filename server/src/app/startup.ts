@@ -2,6 +2,7 @@ import { basename } from "node:path";
 import { createChunkPlans } from "../components/chunk-plans/index.ts";
 import {
 	createChunkPlanComparison,
+	createGitCommitsComparisonFactory,
 	createGitLabMrAcquisition,
 	createGitLabMrComparisonFactory,
 	createWorkingComparison,
@@ -16,7 +17,7 @@ import { createSelectedHub, createServerHub, type SelectedHubSource } from "../c
 import { AnalysisHandlerError, createTreeAnalyzer } from "../components/tree-analysis/index.ts";
 import { loadWorkspaceConfig, rootedCodebases } from "../components/workspace-config/index.ts";
 import { resolveRepositories } from "../components/workspace-repositories/index.ts";
-import { createGitProcess, createRevisionStore } from "../lib/git/index.ts";
+import { createGitProcess, createLocalRevisions, createRevisionStore } from "../lib/git/index.ts";
 import { createAnalysis } from "./analysis.ts";
 import { createCollection } from "./collection.ts";
 import { createComparisonSelector } from "./comparison-selection.ts";
@@ -71,6 +72,13 @@ export async function start(options: Options) {
 		createGitLabMrComparisonFactory({ acquisition, workspaceRoot: config.root, repositories, codebases });
 	const selectComparison = createComparisonSelector({
 		repositories,
+		createGitCommits: createGitCommitsComparisonFactory({
+			git,
+			localRevisions: createLocalRevisions({ git }),
+			workspaceRoot: config.root,
+			repositories,
+			codebases,
+		}),
 		createGitLabMr:
 			gitLabComparison && (({ repository, iid }) => gitLabComparison({ repositoryPath: repository.path, iid })),
 		createChunkPlan: ({ planPath }) =>

@@ -1,4 +1,10 @@
-import { type ComparisonSelection, comparisonSelectionKey, GitLabMrError } from "../components/comparison/index.ts";
+import {
+	type ComparisonSelection,
+	comparisonSelectionKey,
+	GitLabMrError,
+	HistoricalComparisonError,
+	LocalGitComparisonError,
+} from "../components/comparison/index.ts";
 
 type Deps<T> = {
 	collect: (
@@ -19,6 +25,12 @@ type Entry<T> = {
 
 const capacity = 16;
 const mrCapacity = 4;
+
+function discoveryError(kind: ComparisonSelection["kind"], message: string): Error {
+	if (kind === "gitlab-mr") return new GitLabMrError(message);
+	if (kind === "git-commits") return new LocalGitComparisonError(message);
+	return new Error(message);
+}
 
 export function createCollection<T>({ collect, retire, timeoutMs = 30_000 }: Deps<T>) {
 	let accepting = true;
@@ -59,7 +71,7 @@ export function createCollection<T>({ collect, retire, timeoutMs = 30_000 }: Dep
 				);
 				if (!settled) {
 					const message = "Comparison discovery capacity is exhausted";
-					return Promise.reject(isMr ? new GitLabMrError(message) : new Error(message));
+					return Promise.reject(discoveryError(selection.kind, message));
 				}
 				entries.delete(settled[0]);
 				release(settled[1]);
@@ -68,12 +80,13 @@ export function createCollection<T>({ collect, retire, timeoutMs = 30_000 }: Dep
 			entries.set(key, entry);
 		}
 		const owned = entry;
-		if (!isMr) release(owned);
+		if (!isMr && selection.kind !== "git-commits") release(owned);
 		const previous = owned.retained;
 		const controller = new AbortController();
-		const timeout = isMr
-			? new GitLabMrError("GitLab merge request discovery timed out")
-			: new Error("Workspace collection timed out");
+		const timeout = discoveryError(
+			selection.kind,
+			isMr ? "GitLab merge request discovery timed out" : "Workspace collection timed out",
+		);
 		const timer = setTimeout(() => controller.abort(timeout), timeoutMs);
 		const invalidatePrevious = () => {
 			if (owned.retained === previous) release(owned);
@@ -90,7 +103,10 @@ export function createCollection<T>({ collect, retire, timeoutMs = 30_000 }: Dep
 					controller.signal.throwIfAborted();
 				}
 				if (reused && owned.retained !== previous)
-					throw new GitLabMrError("The previous GitLab binding is unavailable");
+					throw discoveryError(
+						selection.kind,
+						isMr ? "The previous GitLab binding is unavailable" : "The previous repository binding is unavailable",
+					);
 				if (!reused) {
 					release(owned);
 					owned.retained = { value };
@@ -98,7 +114,7 @@ export function createCollection<T>({ collect, retire, timeoutMs = 30_000 }: Dep
 				return value;
 			})
 			.catch((error: unknown) => {
-				if (error instanceof GitLabMrError && error.invalidatesPrevious) invalidatePrevious();
+				if (error instanceof HistoricalComparisonError && error.invalidatesPrevious) invalidatePrevious();
 				throw error;
 			})
 			.finally(() => {

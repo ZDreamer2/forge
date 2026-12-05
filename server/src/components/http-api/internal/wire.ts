@@ -2,7 +2,7 @@ import type {
 	AnalysisSide,
 	ApiErrorCode,
 	ApiFailure,
-	GitLabMrIdentity,
+	HistoricalComparisonIdentity,
 	WorkspaceAnalysis,
 	WorkspaceChanges,
 	WorkspaceGuidance,
@@ -26,8 +26,13 @@ export function apiError(code: ApiErrorCode, handler?: string): ApiFailure {
 	return { error: { code, message: messages[code], ...(handler === undefined ? {} : { handler }) } };
 }
 
-export function gitLabMrIdentity({ kind, repository, iid, versionId, base, head }: GitLabMrIdentity): GitLabMrIdentity {
-	return { kind, repository, iid, versionId, base, head };
+export function historicalIdentity(identity: HistoricalComparisonIdentity): HistoricalComparisonIdentity {
+	if (identity.kind === "gitlab-mr") {
+		const { kind, repository, iid, versionId, base, head } = identity;
+		return { kind, repository, iid, versionId, base, head };
+	}
+	const { kind, repository, base, head } = identity;
+	return { kind, repository, base, head };
 }
 
 export function workspaceIdentity(
@@ -149,9 +154,9 @@ export function workspaceAnalysis(
 		guidance,
 		...(comparison && {
 			comparison:
-				comparison.kind === "gitlab-mr"
-					? gitLabMrIdentity(comparison)
-					: { kind: comparison.kind, planPath: comparison.planPath, synthetic: comparison.synthetic },
+				comparison.kind === "chunk-plan"
+					? { kind: comparison.kind, planPath: comparison.planPath, synthetic: comparison.synthetic }
+					: historicalIdentity(comparison),
 		}),
 		...(source?.diagnostics ? { diagnostics: source.diagnostics.map((diagnostic) => ({ ...diagnostic })) } : {}),
 	};

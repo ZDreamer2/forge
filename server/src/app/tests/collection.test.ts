@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { GitLabMrError } from "../../components/comparison/index.ts";
+import { GitLabMrError, LocalGitComparisonError } from "../../components/comparison/index.ts";
 import { createCollection } from "../collection.ts";
 
 test("discovery is shared and retained until refreshed", async () => {
@@ -151,6 +151,77 @@ test("close aborts and joins every active discovery, then rejects admission", as
 });
 
 const mr = (iid: number) => ({ kind: "gitlab-mr", repository: ".", iid }) as const;
+const local = (commit: string) => ({ kind: "git-commits", repository: ".", mode: "single", commit }) as const;
+
+test("local comparisons retain a valid discovery across failed refresh and replace or invalidate it per selection", async () => {
+	const selected = local("main");
+	const peer = { kind: "git-commits", repository: ".", mode: "range", base: "main~", head: "main" } as const;
+	let outcome: "publish" | "fail" | "invalidate" = "publish";
+	const started = Promise.withResolvers<void>();
+	const replacement = Promise.withResolvers<void>();
+	const collection = createCollection({
+		collect: async (_signal, selection, previous) => {
+			if (previous && outcome === "fail") {
+				started.resolve();
+				await replacement.promise;
+				throw new LocalGitComparisonError("Requested ref is missing");
+			}
+			if (outcome === "invalidate") throw new LocalGitComparisonError("Live binding changed", true);
+			return { selection };
+		},
+	});
+	try {
+		const first = await collection.collect(selected);
+		const other = await collection.collect(peer);
+		outcome = "fail";
+		const refresh = assert.rejects(collection.collect(selected, true), /ref is missing/);
+		await started.promise;
+		assert.strictEqual(await collection.collect(selected), first);
+		replacement.resolve();
+		await refresh;
+		assert.strictEqual(await collection.collect(selected), first);
+		outcome = "publish";
+		const second = await collection.collect(selected, true);
+		assert.notStrictEqual(second, first);
+		assert.strictEqual(await collection.collect(selected), second);
+		outcome = "invalidate";
+		await assert.rejects(collection.collect(selected, true), /binding changed/);
+		await assert.rejects(collection.collect(selected), /binding changed/);
+		assert.strictEqual(await collection.collect(peer), other);
+	} finally {
+		replacement.resolve();
+		await collection.close();
+	}
+});
+
+test("local comparison shares the overall capacity and bypasses the private-storage quota", async () => {
+	const collection = createCollection({
+		timeoutMs: 100,
+		collect: async (signal, selection) => {
+			await new Promise<void>((resolve) => signal.addEventListener("abort", () => resolve(), { once: true }));
+			return selection;
+		},
+	});
+	const requests = [
+		...Array.from({ length: 4 }, (_, index) => collection.collect(mr(index + 1))),
+		...Array.from({ length: 12 }, (_, index) => collection.collect(local(`branch-${index}`))),
+	];
+	const outcomes = Promise.allSettled(requests);
+	try {
+		await assert.rejects(
+			collection.collect(local("overflow")),
+			(error) => error instanceof LocalGitComparisonError && /capacity/.test(error.message),
+		);
+		const results = await outcomes;
+		for (const [index, result] of results.entries()) {
+			assert.equal(result.status, "rejected");
+			assert.ok(result.reason instanceof (index < 4 ? GitLabMrError : LocalGitComparisonError));
+			assert.match(String(result.reason), /timed out/);
+		}
+	} finally {
+		await collection.close();
+	}
+});
 
 test("MR refresh keeps ordinary reads on the prior discovery until publication or binding invalidation", async () => {
 	const first = { version: 1 };

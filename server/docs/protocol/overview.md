@@ -306,7 +306,8 @@ query and returns `{root: ".", nodes, codebases, handlers, guidance}`:
 a path-indexed review tree with side identities, line statistics and totals, Markdown
 character deltas, and handler annotations. Refused synthetic entries appear as
 diagnostics beside valid nodes; genuine analysis failures return no partial result.
-GitLab MR analysis includes the saved diff version and exact base and head commit IDs.
+Historical analysis includes the resolved comparison pin. The
+[historical comparison contract](changes.md#historical-comparisons) defines those identities.
 
 The [analysis contract](analysis.md) defines the node fields, guidance and failures.
 
@@ -317,12 +318,12 @@ from retained or newly acquired discovery and returns reconciled sides, statisti
 and a kind-specific patch result. Default `context=3` returns three unchanged lines
 around hunks; `all` supplies complete represented context for expansion. An
 unchanged/disappeared working selection has kind `not_changed`; refused synthetic
-entries return `unavailable`. GitLab MR results include the pin used for the read,
+entries return `unavailable`. Historical results include the pin used for the read,
 including on `not_changed`. Operation failures return no partial success.
 
 Analysis and file reads share [comparison selection](changes.md#comparison-selection).
 Malformed selections return 400, forbidden access returns 403, unavailable selected
-plans return 500 and recoverable GitLab MR refusals return 503.
+plans return 500 and recoverable historical refusals return 503.
 
 The [file-diff contract](changes.md#read-file-diff) owns query validation, response
 fields, payload semantics and limits.

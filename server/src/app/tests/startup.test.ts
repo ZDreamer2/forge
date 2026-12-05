@@ -8,7 +8,12 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { type TestContext, test } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
-import type { ChunkPlanCatalog, WorkspaceAnalysis, WorkspaceChanges } from "../../components/api-contract/index.ts";
+import type {
+	ChunkPlanCatalog,
+	WorkspaceAnalysis,
+	WorkspaceChanges,
+	WorkspaceFileDiff,
+} from "../../components/api-contract/index.ts";
 import { rootedCodebases } from "../../components/workspace-config/index.ts";
 import { start } from "../startup.ts";
 
@@ -1307,6 +1312,88 @@ test("exact ChunkPlan requests use synthetic content, isolate refused entries an
 	assert.equal(((await disabled.json()) as { error: { code: string } }).error.code, "comparison_unavailable");
 	await server.close();
 	assert.deepEqual(await fileSnapshot(input.directory), before);
+});
+
+test("local commit review works without GitLab and keeps file reads pinned through ref moves", async (t) => {
+	const input = await fixture(t);
+	const git = (...args: string[]) =>
+		execFileSync(
+			"git",
+			["-C", input.directory, "-c", "user.name=Fixture", "-c", "user.email=fixture@example.com", ...args],
+			{
+				encoding: "utf8",
+			},
+		).trim();
+	const path = join(input.root, "readme.md");
+	await writeFixtureFile(
+		join(input.root, "docs/forge/workspace/forge-extension/forge-extension.ts"),
+		"export default { api: 1, async annotateNode({node, source}) { if (node.current?.kind === 'file') node.notice('bytes:' + await source.currentByteSize(node)); } };\n",
+	);
+	await writeFixtureFile(path, "base\n");
+	git("add", "workspace");
+	git("commit", "-qm", "base");
+	const base = git("rev-parse", "HEAD");
+	const firstText = "first 😀\n";
+	await writeFile(path, firstText);
+	git("commit", "-qam", "first");
+	const firstHead = git("rev-parse", "HEAD");
+	git("branch", "review", firstHead);
+	await writeFile(path, "new head\n");
+	git("commit", "-qam", "second");
+	const secondHead = git("rev-parse", "HEAD");
+	await writeFile(path, "dirty checkout different from both pins\n");
+
+	const server = await start(input.options);
+	t.after(server.close);
+	const selection = new URLSearchParams({ comparison: "git-commits", repo: ".", mode: "single", commit: "review" });
+	const analysisUrl = `${server.address}/api/changes/analysis`;
+	const fileUrl = `${server.address}/api/changes/file?${selection}&path=readme.md`;
+	const analyze = async () => {
+		const response = await fetch(`${analysisUrl}?${selection}`);
+		assert.equal(response.status, 200);
+		return (await response.json()) as WorkspaceAnalysis;
+	};
+	const file = async (context: 3 | "all") => {
+		const response = await fetch(`${fileUrl}&context=${context}`);
+		assert.equal(response.status, 200);
+		const result = (await response.json()) as WorkspaceFileDiff;
+		assert.equal(result.kind, "text");
+		return result;
+	};
+	const firstPin = { kind: "git-commits", repository: ".", base, head: firstHead };
+	const first = await analyze();
+	assert.deepEqual(first.comparison, firstPin);
+	assert.equal(first.nodes["readme.md"]?.signals[0]?.message, `bytes:${Buffer.byteLength(firstText)}`);
+	const short = await file(3);
+	assert.deepEqual(short.comparison, firstPin);
+	assert.match(short.patch, /\+first 😀/);
+	git("branch", "-f", "review", secondHead);
+	const before = await fileSnapshot(input.directory);
+	assert.deepEqual((await file("all")).comparison, firstPin);
+
+	const missing = new URLSearchParams(selection);
+	missing.set("commit", "missing-local-ref");
+	const missingResponse = await fetch(`${analysisUrl}?${missing}`);
+	assert.equal(missingResponse.status, 503);
+	const unavailable = { error: { code: "comparison_unavailable", message: "The selected comparison is unavailable" } };
+	assert.deepEqual(await missingResponse.json(), unavailable);
+	missing.set("commit", "review");
+	missing.set("repo", "undeclared");
+	assert.equal((await fetch(`${analysisUrl}?${missing}`)).status, 503);
+	const secondPin = { ...firstPin, base: firstHead, head: secondHead };
+	assert.deepEqual((await analyze()).comparison, secondPin);
+	const current = await file("all");
+	assert.deepEqual(current.comparison, secondPin);
+	assert.match(current.patch, /\+new head/);
+	assert.deepEqual(await fileSnapshot(input.directory), before);
+
+	execFileSync("git", ["init", "-q", input.root]);
+	const invalidated = await fetch(fileUrl);
+	assert.equal(invalidated.status, 503);
+	assert.deepEqual(await invalidated.json(), unavailable);
+	const invalidRefresh = await fetch(`${analysisUrl}?${selection}`);
+	assert.equal(invalidRefresh.status, 503);
+	assert.deepEqual(await invalidRefresh.json(), unavailable);
 });
 
 async function fileSnapshot(directory: string) {

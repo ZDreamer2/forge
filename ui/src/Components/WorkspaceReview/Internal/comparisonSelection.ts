@@ -1,4 +1,4 @@
-import type { GitLabMrIdentity, GitLabMrSelection } from "@forge/api-contract";
+import type { GitLabMrSelection, HistoricalComparisonIdentity } from "@forge/api-contract";
 
 export type ComparisonSelection =
 	| { kind: "working-changes" }
@@ -17,16 +17,15 @@ export function comparisonIdentity(selection: ComparisonSelection) {
 	}
 }
 
-export function sameMrPin(left: GitLabMrIdentity | undefined, right: GitLabMrIdentity | undefined): boolean {
-	return (
-		left !== undefined &&
-		right !== undefined &&
-		left.repository === right.repository &&
-		left.iid === right.iid &&
-		left.versionId === right.versionId &&
-		left.base === right.base &&
-		left.head === right.head
-	);
+export function sameHistoricalPin(
+	left: HistoricalComparisonIdentity | undefined,
+	right: HistoricalComparisonIdentity | undefined,
+): boolean {
+	if (!left || !right || left.repository !== right.repository || left.base !== right.base || left.head !== right.head)
+		return false;
+	if (left.kind === "gitlab-mr")
+		return right.kind === "gitlab-mr" && left.iid === right.iid && left.versionId === right.versionId;
+	return right.kind === "git-commits";
 }
 
 export function mrLabel(selection: GitLabMrSelection) {

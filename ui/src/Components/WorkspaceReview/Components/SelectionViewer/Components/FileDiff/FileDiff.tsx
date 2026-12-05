@@ -1,8 +1,8 @@
-import type { AnalysisWireNode, GitLabMrIdentity, WorkspaceFileDiff } from "@forge/api-contract";
+import type { AnalysisWireNode, FileBaseline, GitLabMrIdentity, WorkspaceFileDiff } from "@forge/api-contract";
 import { Button } from "@mantine/core";
 import type { FileDiffMetadata, FileDiffOptions } from "@pierre/diffs";
 import { createContext, type ReactElement, type ReactNode, useContext, useEffect, useRef, useState } from "react";
-import { type ComparisonSelection, sameMrPin, workingChanges } from "../../../../Internal/comparisonSelection";
+import { type ComparisonSelection, sameHistoricalPin, workingChanges } from "../../../../Internal/comparisonSelection";
 import { useSelectedFile } from "../../../../Lib/ChangeSetData/ChangeSetData";
 import styles from "./FileDiff.module.css";
 import type { TextObservation } from "./Internal/pierreAdapter";
@@ -48,7 +48,7 @@ export function FileDiff({
 }) {
 	const data = useSelectedFile(path, comparison);
 	const { file, complete } = data;
-	const mismatched = file.data && comparison.kind === "gitlab-mr" && !sameMrPin(file.data.comparison, pin);
+	const mismatched = file.data && comparison.kind === "gitlab-mr" && !sameHistoricalPin(file.data.comparison, pin);
 	const observation = mismatched ? undefined : file.data;
 	return (
 		<section aria-label="File diff" className={styles.diff}>
@@ -106,6 +106,28 @@ function explanation(observation: WorkspaceFileDiff) {
 	return "";
 }
 
+function baselineLabel(baseline: FileBaseline): string {
+	switch (baseline.kind) {
+		case "commit":
+			return baseline.oid;
+		case "empty-tree":
+			return "Empty Git tree";
+		case "synthetic":
+			return `ChunkPlan ${baseline.planPath}`;
+		case "unborn":
+			return "unborn";
+	}
+}
+
+function observationLabel(observation: Exclude<WorkspaceFileDiff, { kind: "not_changed" | "unavailable" }>): string {
+	const pin = observation.comparison;
+	if (pin?.kind === "gitlab-mr") return `Historical observation of saved diff ${pin.versionId}.`;
+	if (pin?.kind === "git-commits") return `Historical observation of commit ${pin.head}.`;
+	return observation.baseline.kind === "synthetic"
+		? "Synthetic file observation."
+		: "File responses are live observations.";
+}
+
 function ObservationFacts({ observation, summary }: { observation: WorkspaceFileDiff; summary: AnalysisWireNode }) {
 	if (observation.kind === "not_changed") return null;
 	if (observation.kind === "unavailable")
@@ -158,18 +180,7 @@ function ObservationFacts({ observation, summary }: { observation: WorkspaceFile
 					})}
 				</dl>
 				<p>
-					Baseline:{" "}
-					{observation.baseline.kind === "commit"
-						? observation.baseline.oid
-						: observation.baseline.kind === "synthetic"
-							? `ChunkPlan ${observation.baseline.planPath}`
-							: "unborn"}
-					.{" "}
-					{observation.comparison
-						? `Historical observation of saved diff ${observation.comparison.versionId}.`
-						: observation.baseline.kind === "synthetic"
-							? "Synthetic file observation."
-							: "File responses are live observations."}
+					Baseline: {baselineLabel(observation.baseline)}. {observationLabel(observation)}
 				</p>
 			</details>
 		</>

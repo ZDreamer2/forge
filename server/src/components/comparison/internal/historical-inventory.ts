@@ -1,13 +1,10 @@
 import { posix, relative, resolve, sep } from "node:path";
-import type { RevisionScope } from "../../../../../../lib/git/index.ts";
-import {
-	createScope,
-	type RepositoryResolution,
-	repositoryExclusions,
-} from "../../../../../workspace-repositories/index.ts";
-import type { LineStatistics } from "../../../../../workspace-tree/index.ts";
-import { readGitRecords } from "../../../git-records.ts";
-import { GitLabMrError } from "../../../source-errors.ts";
+import type { HistoricalRead } from "../../../lib/git/index.ts";
+import { createScope, type RepositoryResolution, repositoryExclusions } from "../../workspace-repositories/index.ts";
+import type { LineStatistics } from "../../workspace-tree/index.ts";
+import { readGitRecords } from "./git-records.ts";
+
+export class HistoricalInventoryError extends Error {}
 
 type Side = {
 	readonly gitPath: string;
@@ -38,7 +35,7 @@ function records(bytes: Buffer): string[] {
 	try {
 		return readGitRecords(bytes);
 	} catch (error) {
-		throw new GitLabMrError(
+		throw new HistoricalInventoryError(
 			error instanceof TypeError ? "The pinned Git revisions contain unsupported path encoding" : invalidInventory,
 		);
 	}
@@ -46,7 +43,7 @@ function records(bytes: Buffer): string[] {
 
 function gitPath(path: string | undefined): string {
 	if (!path || path.split("/").some((part) => !part || part === "." || part === "..")) {
-		throw new GitLabMrError(invalidInventory);
+		throw new HistoricalInventoryError(invalidInventory);
 	}
 	return path;
 }
@@ -55,10 +52,11 @@ function readRaw(bytes: Buffer) {
 	const fields = records(bytes);
 	const pairs: { base: Side; head: Side }[] = [];
 	for (let index = 0; index < fields.length; ) {
-		const match = /^:([0-7]{6}) ([0-7]{6}) ([0-9a-f]{40}) ([0-9a-f]{40}) ([AMDT]|R[0-9]{1,3})$/.exec(
-			fields[index++] ?? "",
-		);
-		if (!match) throw new GitLabMrError(invalidInventory);
+		const match =
+			/^:([0-7]{6}) ([0-7]{6}) ([0-9a-f]{40}(?:[0-9a-f]{24})?) ([0-9a-f]{40}(?:[0-9a-f]{24})?) ([AMDT]|R[0-9]{1,3})$/.exec(
+				fields[index++] ?? "",
+			);
+		if (!match) throw new HistoricalInventoryError(invalidInventory);
 		const path = gitPath(fields[index++]);
 		const destination = match[5]?.startsWith("R") ? gitPath(fields[index++]) : path;
 		pairs.push({
@@ -76,14 +74,14 @@ function addAncestors(path: string, paths: Set<string>) {
 }
 
 export async function discoverChanges(
-	scope: RevisionScope,
+	scope: HistoricalRead,
 	root: string,
 	repositories: readonly RepositoryResolution[],
 	repository: Extract<RepositoryResolution, { status: "available" }>,
 	signal: AbortSignal,
 ): Promise<ReadonlyMap<string, HistoricalChange>> {
-	const participant = resolve(root, repository.path);
 	const gitRoot = repository.gitRoot;
+	const participant = repository.path === "." ? root : gitRoot;
 	const exclusions = repositoryExclusions(root, repository.path, participant, repositories);
 	const inScope = createScope(gitRoot, root, participant, exclusions);
 	const raw = readRaw(await scope.diff({ format: "raw", maxStdoutBytes: inventoryLimit }));
@@ -98,11 +96,12 @@ export async function discoverChanges(
 		const absolute = resolve(gitRoot, side.gitPath);
 		if (absolute === participant || !(await inScope(side.gitPath))) return;
 		if (side.mode !== "100644" && side.mode !== "100755" && side.mode !== "120000") {
-			throw new GitLabMrError(invalidInventory);
+			throw new HistoricalInventoryError(invalidInventory);
 		}
 		return {
 			...side,
-			path: relative(root, absolute).split(sep).join("/"),
+			path:
+				repository.path === "." ? relative(root, absolute).split(sep).join("/") : `${repository.path}/${side.gitPath}`,
 			kind: side.mode === "120000" ? "symlink" : "file",
 		};
 	}
@@ -117,7 +116,7 @@ export async function discoverChanges(
 		const { path, gitPath } = selected;
 		if (base) addAncestors(base.path, baseDirectories);
 		if (head) addAncestors(head.path, headDirectories);
-		if (changes.has(path)) throw new GitLabMrError(invalidInventory);
+		if (changes.has(path)) throw new HistoricalInventoryError(invalidInventory);
 		const kind = !base ? "added" : !head ? "deleted" : base.path === head.path ? "modified" : "renamed";
 		// Literal path filtering still recurses into directories and can change Git's
 		// rename matching. Compare the selected blobs when a path filter could alter the pair.
@@ -145,55 +144,42 @@ export async function discoverChanges(
 function parseStatistics(record: string) {
 	const match = /^([0-9]+|-)\t([0-9]+|-)\t([\s\S]*)$/.exec(record);
 	if (!match || (match[1] === "-") !== (match[2] === "-")) {
-		throw new GitLabMrError(invalidInventory);
+		throw new HistoricalInventoryError(invalidInventory);
 	}
 	const binary = match[1] === "-";
 	const added = binary ? 0 : Number(match[1]);
 	const removed = binary ? 0 : Number(match[2]);
 	if (!Number.isSafeInteger(added) || !Number.isSafeInteger(removed)) {
-		throw new GitLabMrError(invalidInventory);
+		throw new HistoricalInventoryError(invalidInventory);
 	}
 	return { path: match[3], counts: { added, removed, binary } };
 }
 
-async function ordinaryStatistics(scope: RevisionScope, paths: readonly string[]) {
+async function ordinaryStatistics(scope: HistoricalRead, paths: readonly string[]) {
 	const expected = new Set(paths);
 	const counts = new Map<string, LineStatistics>();
 	const bytes = await scope.diff({ format: "numstat", paths, renames: false, maxStdoutBytes: statLimit });
 	for (const record of records(bytes)) {
 		const parsed = parseStatistics(record);
 		const path = gitPath(parsed.path);
-		if (!expected.delete(path)) throw new GitLabMrError(invalidInventory);
+		if (!expected.delete(path)) throw new HistoricalInventoryError(invalidInventory);
 		counts.set(path, parsed.counts);
 	}
 	return counts;
 }
 
-async function blobStatistics(scope: RevisionScope, change: HistoricalChange): Promise<LineStatistics> {
-	const bytes = await scope.diffBlobs({
-		base: change.base?.oid,
-		head: change.head?.oid,
-		format: "numstat",
-		maxStdoutBytes: statLimit,
-	});
-	const [record, ...objects] = records(bytes);
-	if (record === undefined) return noChanges;
-	const { path, counts } = parseStatistics(record);
-	// Git frames a blob pair as an empty pathname followed by its two object IDs.
-	if (path !== "" || objects.length !== 2 || !objects.every((oid) => /^[0-9a-f]{40}$/.test(oid))) {
-		throw new GitLabMrError(invalidInventory);
-	}
-	return counts;
+function blobStatistics(scope: HistoricalRead, change: HistoricalChange): Promise<LineStatistics> {
+	return scope.blobStatistics({ base: change.base?.oid, head: change.head?.oid, maxStdoutBytes: statLimit });
 }
 
-export async function changeStatistics(scope: RevisionScope, change: HistoricalChange): Promise<LineStatistics> {
+export async function changeStatistics(scope: HistoricalRead, change: HistoricalChange): Promise<LineStatistics> {
 	if (change.blobDiff) return blobStatistics(scope, change);
 	const path = change.gitPath;
 	return (await ordinaryStatistics(scope, [path])).get(path) ?? noChanges;
 }
 
 export async function inventoryStatistics(
-	scope: RevisionScope,
+	scope: HistoricalRead,
 	changes: Iterable<HistoricalChange>,
 	signal: AbortSignal,
 ): Promise<ReadonlyMap<string, LineStatistics>> {

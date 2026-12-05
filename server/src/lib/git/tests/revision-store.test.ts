@@ -410,7 +410,7 @@ test("one retained acquisition serves independent scopes after its acquisition d
 	const diff = await lease.withScope(signal, (scope) => scope.diff({ format: "patch" }));
 	assert.match(diff.toString(), /-base\n\+head\n$/);
 	const headBlob = setupGit(f.upstream, "rev-parse", `${f.head}:file.txt`);
-	const added = await lease.withScope(signal, (scope) => scope.diffBlobs({ head: headBlob, format: "patch" }));
+	const added = await lease.withScope(signal, (scope) => scope.diffBlobs({ head: headBlob }));
 	assert.match(added.toString(), /@@ -0,0 \+1 @@\n\+head\n$/);
 	assert.equal(fetches, 1);
 	assert.equal((await readdir(f.scratchRoot)).length, 1);
@@ -503,19 +503,32 @@ test("failed retirement keeps its accepted disk reservation", async (t) => {
 	assert.equal((await readdir(f.scratchRoot)).length, 1);
 });
 
-test("output limits preserve lease reuse while missing required objects prevent it", async (t) => {
+test("output limits and malformed statistics preserve lease reuse while missing objects prevent it", async (t) => {
 	const f = await fixture(t);
 	const head = await commit(f.checkout, "local head\n");
 	const blob = setupGit(f.checkout, "rev-parse", `${head}:file.txt`);
 	const path = join(f.checkout, ".git", "objects", blob.slice(0, 2), blob.slice(2));
 	const original = await readFile(path);
-	const store = createRevisionStore({ git, scratchRoot: f.scratchRoot });
+	const store = createRevisionStore({
+		scratchRoot: f.scratchRoot,
+		async git(cwd, args, options) {
+			if (args.includes("--numstat")) {
+				return { code: 0, stdout: Buffer.from(`-\t1\t\0${blob}\0${blob}\0`), stderr: Buffer.alloc(0) };
+			}
+			return git(cwd, args, options);
+		},
+	});
 	const signal = new AbortController().signal;
 	const lease = await store.openRevisions({ ...f, head });
 	t.after(() => lease.retire());
 	await assert.rejects(
 		lease.withScope(signal, (scope) => scope.readBlob("head", "file.txt", 1)),
 		GitOutputLimitError,
+	);
+	assert.equal(lease.reusable, true);
+	await assert.rejects(
+		lease.withScope(signal, (scope) => scope.blobStatistics({ head: blob })),
+		RevisionStoreError,
 	);
 	assert.equal(lease.reusable, true);
 	await rm(path);

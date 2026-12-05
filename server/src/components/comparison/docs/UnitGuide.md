@@ -3,7 +3,7 @@
 Owns the server-internal comparison contract. Concrete implementations live in
 `internal/sources/`. Sources own discovery, request-local change facts and bounded
 selected-file patches. The sources cover live working changes, exact-path
-ChunkPlan previews and pinned GitLab MR versions.
+ChunkPlan previews, pinned GitLab MR versions and local Git commit comparisons.
 
 ## Comparison source contract
 
@@ -13,9 +13,10 @@ one file without materializing unrelated files. Analysis content reads belong to
 the materialized tree's right-hand side.
 
 A live discovery can resolve baselines without freezing working bytes. A pinned
-version fixes the inputs for every read on that discovery. The app's typed
-comparison selector resolves a selection to a configured source. Each MR
-materialization and file result carries the version captured by its discovery.
+discovery fixes the inputs for each of its reads. The app's typed
+comparison selector resolves a selection to a configured source. Historical
+materializations and file results carry the discovery's pin, including a file
+result with no matching change.
 `ComparisonSelection` and its structural key belong here; HTTP owns URL grammar.
 A ChunkPlan selection names a workspace-relative `ChunkPlan.md`, not an issue or
 chunk number. The selector checks syntax; the source checks participation and
@@ -46,6 +47,33 @@ propagating failure. Omitting unrelated statistics also
 excludes their failures from a selected-file operation; the
 [change contract](../../../../docs/protocol/changes.md) owns that failure scope and observable limits.
 
+## Historical reads
+
+Historical discovery normalizes each raw Git pair within workspace and declared
+repository boundaries. Counts and selected patches use those same pairs, with
+blob diffs for clipped renames and type changes. Analysis measures represented
+Markdown changes from bounded zero-context hunks and batches pinned regular-blob
+sizes into run-local numeric facts. The Git scope ends before guide hooks run
+so their observations use only the captured sizes.
+
+## Local Git acquisition
+
+A selection names one startup declaration and a single revision expression or
+two range endpoints. Discovery binds the declaration to the live Git root and
+resolves the expressions using local objects. Single-commit discovery reads the
+first parent from the immutable commit header. A root commit uses the empty tree,
+while an unavailable first parent refuses the comparison. A range uses its
+resolved base and head directly.
+
+Each later read revalidates the live repository root and uses the discovery's
+resolved objects. Refresh resolves the requested expressions again and
+invalidates the prior discovery on a proven binding change. A declared nested
+alias keeps its logical review paths while it resolves to its captured root.
+Local discoveries
+retain only in-memory facts. Git operations borrow the original object store
+through request-scoped Git metadata that isolates diffing from checkout attributes
+and configuration. Read settlement precedes metadata removal.
+
 ## GitLab MR acquisition
 
 The link resolver matches the project against available declarations' effective
@@ -63,13 +91,6 @@ retirements on shutdown. Each source read borrows the lease before its first
 await and keeps its captured version through completion. Retirement stops new
 borrows. The Git store releases the reservation after admitted native work
 settles and scratch cleanup succeeds.
-
-Historical discovery normalizes each raw Git pair within workspace and declared
-repository boundaries. Counts and selected patches use those same pairs, with
-blob diffs for clipped renames and type changes. Analysis measures represented
-Markdown changes from bounded zero-context hunks and batches pinned regular-blob
-sizes into run-local numeric facts. The borrow ends before guide hooks run, so
-their observations need no Git process or working-file read.
 
 ## Working-change acquisition and patch context
 

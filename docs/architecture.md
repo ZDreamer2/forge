@@ -112,11 +112,11 @@ Refresh observes the selected comparison within that startup context. Overlappin
 requests for the same comparison share in-flight source discovery. The app retains
 a bounded set of successful discoveries by typed selection for file reads; analysis
 refreshes only its own selection. The source owns finalized membership, sides
-and comparison context. Working and ChunkPlan reads acquire live bytes. GitLab
-MR discovery also owns private Git storage for the pinned base and head.
-The app's collection publishes and retires discoveries, including candidates
-that finish after cancellation. The Git revision store admits request borrows,
-drains their native reads on retirement and accounts for storage through cleanup.
+and comparison context. Working and ChunkPlan reads acquire live bytes. Local Git
+and GitLab MR discoveries pin committed sides. The app publishes and retires
+discoveries, including candidates that finish after cancellation. The
+[comparison guide](../server/src/components/comparison/docs/UnitGuide.md) owns
+the source lifetimes and storage effects.
 Each request owns its statistics, analysis and patch. Discovery scope does not
 authorize broader dirt capture, checking or staging.
 

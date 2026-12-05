@@ -1,7 +1,15 @@
 import { lstat, mkdir, mkdtemp, readdir, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { isAbsolute, join } from "node:path";
-import { GitOutputLimitError, type GitProcess, preflightRepository } from "./process.ts";
+import {
+	createHistoricalRead,
+	type GitRun,
+	gitOidPattern,
+	type HistoricalRead,
+	historicalConfig,
+	withHistoricalScope,
+} from "./historical-read.ts";
+import { type GitProcess, preflightRepository } from "./process.ts";
 
 const MiB = 1024 * 1024;
 const unavailable = "The pinned Git revisions are unavailable";
@@ -13,28 +21,13 @@ const auxiliaryLimit = MiB;
 export class RevisionStoreError extends Error {}
 
 type RevisionSide = "base" | "head";
-type DiffOutput = {
-	format: "patch" | "numstat";
-	context?: number;
-	maxStdoutBytes?: number;
-	text?: boolean;
-};
 
-export interface RevisionScope {
+export interface RevisionScope extends HistoricalRead {
 	readonly base: string;
 	readonly head: string;
 	readonly scratchBytes: number;
 	readBlob(side: RevisionSide, path: string, maxStdoutBytes?: number): Promise<Buffer>;
 	listTree(side: RevisionSide, maxStdoutBytes?: number): Promise<Buffer>;
-	blobSizes(oids: readonly string[]): Promise<readonly number[]>;
-	diff(
-		options: Omit<DiffOutput, "format"> & {
-			format: DiffOutput["format"] | "raw";
-			paths?: readonly string[];
-			renames?: boolean;
-		},
-	): Promise<Buffer>;
-	diffBlobs(options: DiffOutput & { base?: string; head?: string }): Promise<Buffer>;
 }
 
 export interface RevisionLease {
@@ -65,16 +58,8 @@ interface Deps {
 	removeDirectory?: (path: string) => Promise<void>;
 }
 
-const fullOid = /^[0-9a-f]{40}$/;
+const fullOid = gitOidPattern("sha1");
 const emptyBlob = "e69de29bb2d1d6434b8b29ae775ad8c2e48c5391";
-const privateConfig = [
-	"-c",
-	"core.attributesFile=/dev/null",
-	"-c",
-	"core.commitGraph=false",
-	"-c",
-	"core.multiPackIndex=false",
-];
 
 export function createRevisionStore({
 	git,
@@ -209,20 +194,34 @@ function createLease(
 	let retirement: Promise<void> | undefined;
 	let invalid = false;
 
-	async function borrow<T>(callerSignal: AbortSignal, use: (scope: RevisionScope) => Promise<T>): Promise<T> {
-		const controller = new AbortController();
-		const signal = AbortSignal.any([callerSignal, controller.signal]);
-		const pending = new Set<Promise<Buffer>>();
-		const scope = revisionScope(bindRun(git, directory, signal), signal, pending, pinned, () => {
+	function borrow<T>(callerSignal: AbortSignal, use: (scope: RevisionScope) => Promise<T>): Promise<T> {
+		function objectFailure() {
 			invalid = true;
 			return new RevisionStoreError(readFailure);
-		});
-		try {
-			return await runCallback(scope, use, signal);
-		} finally {
-			controller.abort(new RevisionStoreError("The pinned Git scope has closed"));
-			await Promise.allSettled([...pending]);
 		}
+		return withHistoricalScope(
+			callerSignal,
+			(signal) => bindRun(git, directory, signal),
+			objectFailure,
+			() => new RevisionStoreError("The pinned Git scope has closed"),
+			(read, signal) =>
+				use({
+					...pinned,
+					...createHistoricalRead({
+						read,
+						signal,
+						pin: pinned,
+						format: "sha1",
+						objectFailure,
+						storedEmptyBlob: emptyBlob,
+						invalidBlobData: (message) => new RevisionStoreError(message),
+					}),
+					readBlob: (side, path, maxStdoutBytes) =>
+						read(["cat-file", "blob", `${pinned[side]}:${path}`], { maxStdoutBytes }),
+					listTree: (side, maxStdoutBytes) =>
+						read(["ls-tree", "-r", "-z", "--full-tree", pinned[side]], { maxStdoutBytes }),
+				}),
+		);
 	}
 
 	return {
@@ -247,130 +246,8 @@ function createLease(
 	};
 }
 
-function bindRun(git: GitProcess, directory: string, signal: AbortSignal): Run {
-	return (args, options) => git(directory, [...privateConfig, ...args], { ...options, signal, revisionScope: true });
-}
-
-async function runCallback<T>(scope: RevisionScope, use: (scope: RevisionScope) => Promise<T>, signal: AbortSignal) {
-	signal.throwIfAborted();
-	let abort = () => {};
-	const cancelled = new Promise<never>((_, reject) => {
-		abort = () => reject(signal.reason);
-		signal.addEventListener("abort", abort, { once: true });
-	});
-	try {
-		// Observe late callback failure even if cancellation closes the scope first.
-		const result = await Promise.race([
-			Promise.resolve().then(() => {
-				signal.throwIfAborted();
-				return use(scope);
-			}),
-			cancelled,
-		]);
-		signal.throwIfAborted();
-		return result;
-	} finally {
-		signal.removeEventListener("abort", abort);
-	}
-}
-
-function revisionScope(
-	run: Run,
-	signal: AbortSignal,
-	pending: Set<Promise<Buffer>>,
-	pinned: PinnedStorage,
-	objectFailure: () => RevisionStoreError,
-): RevisionScope {
-	function read(args: readonly string[], options?: Parameters<Run>[1]) {
-		const operation = (async () => {
-			signal.throwIfAborted();
-			try {
-				const result = await run(args, options);
-				signal.throwIfAborted();
-				if (result.code === 0) return result.stdout;
-			} catch (error) {
-				signal.throwIfAborted();
-				if (error instanceof GitOutputLimitError) throw error;
-			}
-			throw objectFailure();
-		})();
-		pending.add(operation);
-		operation.then(
-			() => pending.delete(operation),
-			() => pending.delete(operation),
-		);
-		return operation;
-	}
-
-	function diff(
-		{ format, context, maxStdoutBytes, text }: Omit<DiffOutput, "format"> & { format: DiffOutput["format"] | "raw" },
-		revisions: readonly string[],
-		paths: readonly string[],
-		renames: boolean,
-	) {
-		const flags = format === "patch" ? ["--patch"] : [`--${format}`, "-z"];
-		return read(
-			[
-				"-c",
-				"diff.suppressBlankEmpty=false",
-				"--literal-pathspecs",
-				"diff",
-				"--no-ext-diff",
-				"--no-textconv",
-				"--no-color",
-				"--no-relative",
-				"--no-abbrev",
-				"--ignore-submodules=none",
-				"--submodule=short",
-				"--ignore-cr-at-eol",
-				"--diff-algorithm=myers",
-				"--indent-heuristic",
-				"--inter-hunk-context=0",
-				"--output-indicator-new=+",
-				"--output-indicator-old=-",
-				"--output-indicator-context= ",
-				"--src-prefix=a/",
-				"--dst-prefix=b/",
-				"-O/dev/null",
-				...(renames ? ["--find-renames=50%", "-l1000"] : ["--no-renames"]),
-				...(text ? ["--text"] : []),
-				...flags,
-				...(context === undefined ? [] : [`--unified=${context}`]),
-				...revisions,
-				"--",
-				...paths,
-			],
-			{ maxStdoutBytes },
-		);
-	}
-
-	return {
-		...pinned,
-		readBlob: (side, path, maxStdoutBytes) => read(["cat-file", "blob", `${pinned[side]}:${path}`], { maxStdoutBytes }),
-		listTree: (side, maxStdoutBytes) => read(["ls-tree", "-r", "-z", "--full-tree", pinned[side]], { maxStdoutBytes }),
-		async blobSizes(oids) {
-			signal.throwIfAborted();
-			if (!oids.length) return [];
-			if (!oids.every((oid) => fullOid.test(oid))) throw new RevisionStoreError("Invalid pinned Git blob IDs");
-			const result = await read(["cat-file", "--batch-check=%(objecttype) %(objectsize)"], {
-				input: Buffer.from(`${oids.join("\n")}\n`),
-				maxStdoutBytes: 4 * MiB,
-			});
-			const lines = result.toString("utf8").split("\n");
-			if (lines.pop() !== "" || lines.length !== oids.length) throw objectFailure();
-			return lines.map((line) => {
-				const match = /^blob ([0-9]+)$/.exec(line);
-				const size = Number(match?.[1]);
-				if (!Number.isSafeInteger(size)) throw objectFailure();
-				return size;
-			});
-		},
-		diff: ({ paths = [], renames = true, ...options }) => diff(options, [pinned.base, pinned.head], paths, renames),
-		async diffBlobs({ base = emptyBlob, head = emptyBlob, ...options }) {
-			if (!fullOid.test(base) || !fullOid.test(head)) throw new RevisionStoreError("Invalid pinned Git blob IDs");
-			return diff(options, [base, head], [], false);
-		},
-	};
+function bindRun(git: GitProcess, directory: string, signal: AbortSignal): GitRun {
+	return (args, options) => git(directory, [...historicalConfig, ...args], { ...options, signal, revisionScope: true });
 }
 
 async function reusableObjects(git: GitProcess, checkout: string, signal: AbortSignal) {
@@ -414,9 +291,7 @@ async function optionalStat(path: string) {
 	}
 }
 
-type Run = (args: readonly string[], options?: Parameters<GitProcess>[2]) => ReturnType<GitProcess>;
-
-async function missingRevisions(run: Run, revisions: readonly string[]) {
+async function missingRevisions(run: GitRun, revisions: readonly string[]) {
 	const result = await run(["cat-file", "--batch-check=%(objecttype)"], {
 		input: Buffer.from(revisions.map((oid) => `${oid}\n${oid}^{tree}\n`).join("")),
 		maxStdoutBytes: 1024,
@@ -427,7 +302,7 @@ async function missingRevisions(run: Run, revisions: readonly string[]) {
 }
 
 async function fetchRevisions(
-	run: Run,
+	run: GitRun,
 	{ url, protocol }: RevisionInput["remote"],
 	missing: readonly string[],
 	tips: readonly string[],

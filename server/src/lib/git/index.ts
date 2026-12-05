@@ -6,6 +6,9 @@ export {
 	FILE_RAW_LIMIT,
 	remapFilePatch,
 } from "./internal/file-patch.ts";
+export type { HistoricalRead } from "./internal/historical-read.ts";
+export type { LocalRevisionPin } from "./internal/local-revisions.ts";
+export { createLocalRevisions, LocalRevisionError } from "./internal/local-revisions.ts";
 export { addedPairStatistics, compareIndexEntries, deletedPairStatistics } from "./internal/pair-statistics.ts";
 export type { GitProcess, GitResult } from "./internal/process.ts";
 export { createGitProcess, GitOutputLimitError, gitFailure, preflightRepository } from "./internal/process.ts";

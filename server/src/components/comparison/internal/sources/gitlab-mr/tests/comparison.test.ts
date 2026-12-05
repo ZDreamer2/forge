@@ -252,6 +252,7 @@ test("uses one CR-at-EOL rule for counts and patches, preserving whitespace, bin
 	const fullRename = await inspect("after.md", "all");
 	assert.equal(shortRename.kind, "text");
 	assert.equal(fullRename.kind, "text");
+	assert.deepEqual(shortRename.baseline, { kind: "commit", oid: base });
 	assert.equal(shortRename.changeKind, "renamed");
 	assert.equal(shortRename.from, "before.txt");
 	assert.match(shortRename.patch, /rename from before\.txt\nrename to after\.md\n/);

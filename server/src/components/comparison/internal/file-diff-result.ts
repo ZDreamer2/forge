@@ -14,13 +14,24 @@ export interface GitLabMrIdentity {
 	readonly base: string;
 	readonly head: string;
 }
-export type SelectedComparisonIdentity = ChunkPlanIdentity | GitLabMrIdentity;
+export interface GitCommitsIdentity {
+	readonly kind: "git-commits";
+	readonly repository: string;
+	readonly base: string | null;
+	readonly head: string;
+}
+export type HistoricalComparisonIdentity = GitLabMrIdentity | GitCommitsIdentity;
+export type SelectedComparisonIdentity = ChunkPlanIdentity | HistoricalComparisonIdentity;
 export type ComparisonDiagnostic = ({ readonly path: string } | { readonly entry: number }) & {
 	readonly action: "CREATE" | "UPDATE" | "DELETE";
 	readonly code: string;
 	readonly message: string;
 };
-export type Baseline = { kind: "commit"; oid: string } | { kind: "unborn" } | { kind: "synthetic"; planPath: string };
+export type Baseline =
+	| { kind: "commit"; oid: string }
+	| { kind: "empty-tree" }
+	| { kind: "unborn" }
+	| { kind: "synthetic"; planPath: string };
 export type FilePatchContext = 3 | "all";
 export interface FileSide {
 	path: string;
@@ -42,7 +53,7 @@ export interface FileDiffMetadata {
 	statistics: LineStatistics;
 }
 
-export type FileDiffResult = { readonly comparison?: GitLabMrIdentity } & (
+export type FileDiffResult = { readonly comparison?: HistoricalComparisonIdentity } & (
 	| { kind: "not_changed" }
 	| {
 			kind: "unavailable";

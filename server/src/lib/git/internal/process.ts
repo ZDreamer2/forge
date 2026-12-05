@@ -4,6 +4,8 @@ import { isAbsolute, join, resolve } from "node:path";
 
 export class GitOutputLimitError extends Error {}
 
+export const gitInputLimit = 16 * 1024 * 1024;
+
 export type GitResult = { code: number; stdout: Buffer; stderr: Buffer };
 export type GitProcess = (
 	cwd: string,
@@ -18,6 +20,7 @@ export type GitProcess = (
 		input?: Buffer;
 		scratchIndex?: string;
 		revisionScope?: boolean;
+		localOnly?: boolean;
 		maxFileBytes?: number;
 	},
 ) => Promise<GitResult>;
@@ -41,7 +44,7 @@ export function createGitProcess(environment: Readonly<NodeJS.ProcessEnv>): GitP
 				reject(options.signal.reason ?? new Error("Git operation aborted"));
 				return;
 			}
-			if ((options.input?.length ?? 0) > 16 * 1024 * 1024) {
+			if ((options.input?.length ?? 0) > gitInputLimit) {
 				reject(new Error("Git input exceeded the collection limit"));
 				return;
 			}
@@ -92,6 +95,7 @@ export function createGitProcess(environment: Readonly<NodeJS.ProcessEnv>): GitP
 									SSH_ASKPASS_REQUIRE: "never",
 								}
 							: {}),
+						...(options.localOnly ? { GIT_ALLOW_PROTOCOL: "" } : {}),
 						...(options.scratchIndex ? { GIT_INDEX_FILE: options.scratchIndex } : {}),
 						...(options.objectDirectory ? { GIT_OBJECT_DIRECTORY: options.objectDirectory } : {}),
 						...(options.objectAlternates ? { GIT_ALTERNATE_OBJECT_DIRECTORIES: options.objectAlternates } : {}),

@@ -5,7 +5,7 @@ import {
 	type ComparisonSelection,
 	comparisonIdentity,
 	comparisonQuery,
-	sameMrPin,
+	sameHistoricalPin,
 	workingChanges,
 } from "../../Internal/comparisonSelection";
 import type { WorkspaceAnalysis } from "../../Internal/guidance";
@@ -145,7 +145,7 @@ export function useChangeSetAnalysis(selection: ComparisonSelection = workingCha
 
 	return {
 		analysis,
-		newDiff: identity !== undefined && accepted?.kind === "gitlab-mr" && sameMrPin(newDiff, accepted),
+		newDiff: identity !== undefined && accepted?.kind === "gitlab-mr" && sameHistoricalPin(newDiff, accepted),
 		updating: refreshing || analysis.isFetching || filesUpdating > 0,
 		refreshing,
 		refresh,

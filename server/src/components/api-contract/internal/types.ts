@@ -106,7 +106,7 @@ export type WorkspaceGuidance = {
 	codebases: Record<string, GuidanceEntry[]>;
 };
 export type WorkspaceAnalysis = {
-	comparison?: ChunkPlanIdentity | GitLabMrIdentity;
+	comparison?: ChunkPlanIdentity | HistoricalComparisonIdentity;
 	diagnostics?: ComparisonDiagnostic[];
 	guidance: WorkspaceGuidance;
 	root: ".";
@@ -118,6 +118,12 @@ export type WorkspaceAnalysis = {
 export type ChunkPlanIdentity = { kind: "chunk-plan"; planPath: string; synthetic: true };
 export type GitLabMrSelection = { kind: "gitlab-mr"; repository: string; iid: number };
 export type GitLabMrIdentity = GitLabMrSelection & { versionId: number; base: string; head: string };
+export type GitCommitsSelection = { kind: "git-commits"; repository: string } & (
+	| { mode: "single"; commit: string }
+	| { mode: "range"; base: string; head: string }
+);
+export type GitCommitsIdentity = { kind: "git-commits"; repository: string; base: string | null; head: string };
+export type HistoricalComparisonIdentity = GitLabMrIdentity | GitCommitsIdentity;
 export type ComparisonDiagnostic = ({ path: string } | { entry: number }) & {
 	action: "CREATE" | "UPDATE" | "DELETE";
 	code: string;
@@ -126,6 +132,7 @@ export type ComparisonDiagnostic = ({ path: string } | { entry: number }) & {
 export type FileBaseline =
 	| { kind: "commit"; oid: string }
 	| { kind: "unborn" }
+	| { kind: "empty-tree" }
 	| { kind: "synthetic"; planPath: string };
 export type FileUnsupportedReason = "binary" | "encoding" | "too_large";
 export type FileSide = {
@@ -137,7 +144,7 @@ export type FileSide = {
 };
 export type WorkspaceFileDiff = {
 	codebases: WorkspaceChanges["codebases"];
-	comparison?: GitLabMrIdentity;
+	comparison?: HistoricalComparisonIdentity;
 } & (
 	| { kind: "not_changed" }
 	| {

@@ -5,7 +5,9 @@ import {
 	ComparisonUnavailableError,
 	type DiscoveredComparison,
 	GitLabMrError,
+	HistoricalComparisonError,
 	InvalidComparisonSelectionError,
+	LocalGitComparisonError,
 	SourceForbiddenError,
 } from "../../comparison/index.ts";
 import type { AnalysisNode, AnalysisResult } from "../../tree-analysis/index.ts";
@@ -38,8 +40,9 @@ export type WorkspaceRouteDeps = {
 	) => Promise<AnalysisResult>;
 };
 
-function comparisonTimeout(selection: ComparisonSelection): GitLabMrError | undefined {
+function comparisonTimeout(selection: ComparisonSelection): HistoricalComparisonError | undefined {
 	if (selection.kind === "gitlab-mr") return new GitLabMrError("GitLab merge request request timed out");
+	if (selection.kind === "git-commits") return new LocalGitComparisonError("Local Git comparison request timed out");
 }
 
 export function createWorkspaceRoutes({
@@ -58,7 +61,7 @@ export function createWorkspaceRoutes({
 	const routes = new Hono();
 	routes.onError((error, context) => {
 		if (error instanceof SourceForbiddenError) return context.json(apiError("forbidden"), 403);
-		if (error instanceof GitLabMrError) return context.json(apiError("comparison_unavailable"), 503);
+		if (error instanceof HistoricalComparisonError) return context.json(apiError("comparison_unavailable"), 503);
 		if (error instanceof InvalidComparisonSelectionError || error instanceof ComparisonUnavailableError)
 			return context.json(apiError("invalid_request"), 400);
 		throw error;

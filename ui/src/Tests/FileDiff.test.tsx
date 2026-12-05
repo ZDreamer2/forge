@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import type {
 	AnalysisWireNode,
+	GitCommitsIdentity,
 	GitLabMrIdentity,
 	WorkspaceAnalysis,
 	WorkspaceFileDiff,
@@ -750,4 +751,72 @@ it("checks short variants and complete context against the MR commits even with 
 	await user.click(load);
 	await waitFor(() => expect(text()).toHaveTextContent("context 1"));
 	expect(requests).toEqual(["3", "3", "3", "all", "3", "all"]);
+});
+
+const localPin: GitCommitsIdentity = {
+	kind: "git-commits",
+	repository: ".",
+	base: "1".repeat(40),
+	head: "2".repeat(40),
+};
+
+it("keeps local short context when the resolved head moves and hydrates after reloading the same pin", async () => {
+	const { network } = serve();
+	const short = observation("a.ts");
+	const complete = observation("a.ts", "all");
+	if (short.kind !== "text" || complete.kind !== "text") throw new Error("Expected text fixtures");
+	const baseline = { kind: "commit", oid: "1".repeat(40) } as const;
+	const moved = { ...localPin, head: "3".repeat(40) };
+	let shortPin = localPin;
+	// Exercise file responses directly; selecting local comparisons in the browser is a separate capability.
+	network.use(
+		http.get("http://localhost/api/changes/file", ({ request }) => {
+			const context = new URL(request.url).searchParams.get("context");
+			return Response.json(
+				context === "all" ? { ...complete, baseline, comparison: moved } : { ...short, baseline, comparison: shortPin },
+			);
+		}),
+	);
+	const user = start();
+	await loaded();
+	await user.click(file().getByRole("button", { name: "Load omitted context" }));
+	expect(await file().findByRole("alert")).toHaveTextContent("The file changed since this short diff");
+	expect(text()).toHaveTextContent("new a.ts");
+	expect(text().textContent).not.toContain("context 1\n");
+
+	shortPin = moved;
+	await user.click(file().getByRole("button", { name: "Reload file" }));
+	const load = await file().findByRole("button", { name: "Load omitted context" });
+	await user.click(load);
+	await waitFor(() => expect(text().textContent).toContain("context 1\n"));
+	expect(file().queryByRole("alert")).not.toBeInTheDocument();
+});
+
+it("shows the empty Git tree as a root commit's baseline", async () => {
+	const { network } = serve();
+	const facts = fixture();
+	const entry = facts.nodes["a.ts"];
+	if (!entry) throw new Error("Missing fixture entry");
+	entry.kind = "added";
+	entry.statistics = { added: 1, removed: 0, binary: false };
+	delete entry.base;
+	const response = fileObservation(entry, facts);
+	if (response.kind !== "text") throw new Error("Expected text fixture");
+	const { mode: _baseMode, ...base } = response.base;
+	network.use(
+		http.get("http://localhost/api/changes/analysis", () => Response.json(facts)),
+		http.get("http://localhost/api/changes/file", () =>
+			Response.json({
+				...response,
+				base,
+				baseline: { kind: "empty-tree" },
+				comparison: { ...localPin, base: null },
+			}),
+		),
+	);
+	start();
+	await loaded();
+	expect(file().getByText(/Baseline: Empty Git tree/)).toHaveTextContent(
+		`Historical observation of commit ${localPin.head}.`,
+	);
 });
