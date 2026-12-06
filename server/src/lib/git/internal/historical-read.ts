@@ -86,7 +86,9 @@ export function createHistoricalRead({
 				"--no-abbrev",
 				"--ignore-submodules=none",
 				"--submodule=short",
-				"--ignore-cr-at-eol",
+				// Inventory preserves changed object pairs, even when Git omits
+				// CR-only differences from its textual diff output.
+				...(format === "raw" ? [] : ["--ignore-cr-at-eol"]),
 				"--diff-algorithm=myers",
 				"--indent-heuristic",
 				"--inter-hunk-context=0",

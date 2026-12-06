@@ -2,6 +2,15 @@
 
 ## Release notes
 
+- `0.4.0`: review current-issue ChunkPlans, pinned GitLab merge request diffs and
+  local commits or commit ranges from the comparison picker. The header shows
+  and can switch the current issue without closing the review. Working Changes
+  shows Markdown character deltas and ignores CR at end of line in line diffs.
+  Migration: existing workspace, guide and hub settings remain supported. Set
+  `BC_AI_AGENT_DEV_NAME` to enable issue switching, and configure
+  `ZD_AI_FORGE_GITLAB_ORIGIN` and `GITLAB_TOKEN` to enable GitLab MR review. See the
+  [workspace startup settings](../README.md#run-the-source-server) and
+  [current-issue settings](../README.md#local-configuration-and-reload).
 - `0.3.0`: explicit server hub hosting, selected-hub consumption and protected
   local configuration reload, plus ordered workspace-switcher tiles with a
   complete-list overflow menu and recorded availability. The browser reads its
