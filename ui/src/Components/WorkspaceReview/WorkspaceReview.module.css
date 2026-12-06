@@ -70,6 +70,10 @@
 	overflow: hidden;
 }
 
+.analysisError {
+	overflow-wrap: anywhere;
+}
+
 .copyError {
 	position: absolute;
 	inset: auto 8px 8px;

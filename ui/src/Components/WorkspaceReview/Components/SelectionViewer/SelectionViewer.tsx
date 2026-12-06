@@ -2,7 +2,7 @@ import type {
 	AnalysisSide,
 	ClassificationValue,
 	ComparisonDiagnostic,
-	GitLabMrIdentity,
+	HistoricalComparisonIdentity,
 	WorkspaceAnalysis,
 } from "@forge/api-contract";
 import { Tooltip } from "@mantine/core";
@@ -20,7 +20,7 @@ import {
 import {
 	type ComparisonSelection,
 	comparisonIdentity,
-	mrLabel,
+	comparisonLabel,
 	workingChanges,
 } from "../../Internal/comparisonSelection";
 import type { WorkspaceGuidance } from "../../Internal/guidance";
@@ -65,12 +65,14 @@ export function SelectionViewer({
 	onRefreshSummary?: () => void;
 	comparison?: ComparisonSelection;
 	diagnostics?: ComparisonDiagnostic[] | undefined;
-	pin?: GitLabMrIdentity | undefined;
+	pin?: HistoricalComparisonIdentity | undefined;
 }) {
+	const sourceLabel = comparison.kind === "working-changes" ? "Workspace changes" : comparisonLabel(comparison);
 	const diagnostic = diagnostics?.find((entry) => "path" in entry && entry.path === selectedPath);
 	const subject = resolveSelection(review, selectedPath);
-	const selected =
-		diagnostic || (comparison.kind === "gitlab-mr" && selectedPath !== "." && !subject?.node) ? undefined : subject;
+	const absentHistoricalPath =
+		!subject?.node && (comparison.kind === "git-commits" || (comparison.kind === "gitlab-mr" && selectedPath !== "."));
+	const selected = diagnostic || absentHistoricalPath ? undefined : subject;
 	const selectionIdentity = `${comparisonIdentity(comparison)}:${selectedPath ?? ""}`;
 	const messages = signals && selected ? signalMessages(signals, selected.path) : [];
 	const [disclosure, setDisclosure] = useState({ path: selectionIdentity, open: false });
@@ -103,12 +105,8 @@ export function SelectionViewer({
 				{path ? (
 					<PathHeader key={path} path={path} onCopy={onCopyPath} />
 				) : (
-					<h2 className={styles.title}>
-						{comparison.kind === "gitlab-mr"
-							? mrLabel(comparison)
-							: comparison.kind === "chunk-plan"
-								? "ChunkPlan"
-								: "Workspace changes"}
+					<h2 className={styles.title} title={comparison.kind === "git-commits" ? sourceLabel : undefined}>
+						{sourceLabel}
 					</h2>
 				)}
 				{node?.kind && <FileDiffMode />}
@@ -137,19 +135,29 @@ export function SelectionViewer({
 								? `${diagnostic.action}: ${diagnostic.message}`
 								: comparison.kind === "gitlab-mr"
 									? "This path is absent from the saved merge request diff."
-									: "This entry is unavailable in the requested comparison. It may have disappeared since the previous observation."}
+									: comparison.kind === "git-commits"
+										? "This path is absent from the accepted commit comparison."
+										: "This entry is unavailable in the requested comparison. It may have disappeared since the previous observation."}
 						</p>
 						<p>Use Refresh beside the comparison selector to retry.</p>
 					</div>
 				) : !selected ? (
 					<div className={styles.orientation}>
-						<strong>{review.all.files ? "Select a change" : "A clear workspace"}</strong>
+						<strong>
+							{review.all.files
+								? "Select a change"
+								: comparison.kind === "git-commits"
+									? "No changes"
+									: "A clear workspace"}
+						</strong>
 						<p>
 							{review.all.files
 								? "Select a file or folder in the sidebar to read its changes."
 								: comparison.kind === "gitlab-mr"
 									? "There are no changed entries in this saved merge request diff."
-									: "There are no changed entries in this workspace."}
+									: comparison.kind === "git-commits"
+										? "There are no changed entries in this commit comparison."
+										: "There are no changed entries in this workspace."}
 						</p>
 					</div>
 				) : (

@@ -8,7 +8,12 @@ import { SelectionViewer, SelectionViewerScope } from "./Components/SelectionVie
 import { ServerSwitcher } from "./Components/ServerSwitcher/ServerSwitcher";
 import emblem from "./Internal/Assets/forge-emblem.svg";
 import { analyzeChanges, importanceOf, initialFilters } from "./Internal/changeAnalysis";
-import { type ComparisonSelection, comparisonIdentity, workingChanges } from "./Internal/comparisonSelection";
+import {
+	type ComparisonSelection,
+	comparisonIdentity,
+	comparisonLabel,
+	workingChanges,
+} from "./Internal/comparisonSelection";
 import type { PathRequest } from "./Internal/pathRequest";
 import { analyzeSignals } from "./Internal/signalAnalysis";
 import { useChangeSetAnalysis } from "./Lib/ChangeSetData/ChangeSetData";
@@ -45,10 +50,9 @@ export function WorkspaceReview({
 	const issueData = useCurrentIssue();
 	const configuration = useLocalConfigurationActions();
 	const { workspace } = workspaceData;
-	const { analysis } = changeSetData;
+	const { analysis, pin } = changeSetData;
 	const [resolvedLink, setResolvedLink] = useState<{ identity: string; link: string }>();
 	const changeAnalysis = invalidSelection ? undefined : analysis.data;
-	const pin = changeAnalysis?.comparison?.kind === "gitlab-mr" ? changeAnalysis.comparison : undefined;
 	const [refreshing, setRefreshing] = useState(false);
 	const updating =
 		refreshing ||
@@ -257,7 +261,9 @@ export function WorkspaceReview({
 						address={address}
 						initialMrLink={resolvedLink?.identity === identity ? resolvedLink.link : undefined}
 						onOpenMr={openMr}
-						newDiff={changeSetData.newDiff}
+						pinChanged={changeSetData.pinChanged}
+						workspace={workspace.data}
+						workspaceFailed={workspace.isError}
 						invalid={!!invalidSelection}
 						catalog={chunkPlans.catalog.data}
 						failed={chunkPlans.catalog.isError}
@@ -276,8 +282,16 @@ export function WorkspaceReview({
 								</Button>
 							</div>
 						) : analysis.isError ? (
-							<div role="alert">
-								{analysis.data ? "Change summary is stale. " : ""}Could not load change summary.{" "}
+							<div className={styles.analysisError} role="alert">
+								{analysis.data ? "Change summary is stale. " : ""}
+								{changeSetData.localUnavailable ? (
+									<>
+										{comparisonLabel(comparison)} is unavailable. If Git objects are missing, fetch them locally outside
+										Forge before retrying.{" "}
+									</>
+								) : (
+									"Could not load change summary. "
+								)}
 								<Button
 									size="compact-xs"
 									disabled={analysis.isFetching || changeSetData.refreshing}

@@ -128,7 +128,12 @@ present, Origin; use `127.0.0.1`, not `localhost`.
 
 Working Changes compares HEAD with working content, including non-ignored untracked files.
 Declared repositories participate. Repositories missing at startup stay excluded until restart.
-MR review compares the base and head of a saved GitLab diff. See the
+MR review compares the base and head of a saved GitLab diff. Choose **Commits**
+to review a single commit or a two-dot range in an available declared repository.
+The requested revisions must resolve from local Git objects.
+[Local Git mode semantics](server/docs/protocol/changes.md#local-git-commits)
+
+See the
 [shared API contract](server/docs/protocol/overview.md#shared-contract) for access and the
 [change contract](server/docs/protocol/changes.md) for comparison, ownership and lifecycle
 semantics. Inspection preserves source and Git
@@ -149,7 +154,7 @@ The viewer provides a workspace-relative changes tree, inclusive folder summarie
 canonical selection and file diffs. Direct links use `/?path=src/example.ts`, with
 `/?path=.` for the workspace root; filtered or empty subjects remain directly
 selectable in Working Changes. Working patches and complete context observe live content.
-MR patches and complete context carry their historical saved diff identity.
+MR and Commits patches and complete context carry their resolved historical identity.
 
 See [UI architecture](ui/docs/architecture.md#selected-file-observations) for
 selection, refresh and recovery behavior, the

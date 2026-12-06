@@ -1,4 +1,9 @@
-import type { GitLabMrIdentity, GitLabMrSelection, WorkspaceFileDiff } from "@forge/api-contract";
+import type {
+	ApiFailure,
+	GitLabMrSelection,
+	HistoricalComparisonIdentity,
+	WorkspaceFileDiff,
+} from "@forge/api-contract";
 import { type QueryClient, queryOptions, useIsFetching, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useLayoutEffect, useRef, useState } from "react";
 import {
@@ -26,13 +31,37 @@ export async function resolveMergeRequest(
 	return response.json();
 }
 
+class LocalComparisonUnavailable extends Error {}
+
+async function readLocalAnalysis(path: string, signal: AbortSignal): Promise<WorkspaceAnalysis> {
+	const response = await fetch(new URL(path, window.location.href), { signal });
+	if (response.status === 503) {
+		const failure: ApiFailure | null = await response.json().catch(() => null);
+		if (failure?.error?.code === "comparison_unavailable") throw new LocalComparisonUnavailable();
+	}
+	if (!response.ok) throw new Error(`Request failed (${response.status})`);
+	return response.json();
+}
+
+function changedHistoricalPin(prior: WorkspaceAnalysis["comparison"], pin: HistoricalComparisonIdentity) {
+	if (prior?.kind === "git-commits" && pin.kind === "git-commits") return !sameHistoricalPin(prior, pin);
+	return (
+		prior?.kind === "gitlab-mr" &&
+		pin.kind === "gitlab-mr" &&
+		prior.repository === pin.repository &&
+		prior.iid === pin.iid &&
+		prior.versionId !== pin.versionId
+	);
+}
+
 function analysisRead(selection: ComparisonSelection) {
 	return queryOptions({
 		...readPolicy,
 		queryKey: ["workspace", "analysis", comparisonIdentity(selection)],
 		queryFn: ({ signal }) => {
 			const search = comparisonQuery(selection).toString();
-			return read<WorkspaceAnalysis>(`/api/changes/analysis${search ? `?${search}` : ""}`, signal);
+			const path = `/api/changes/analysis${search ? `?${search}` : ""}`;
+			return selection.kind === "git-commits" ? readLocalAnalysis(path, signal) : read<WorkspaceAnalysis>(path, signal);
 		},
 	});
 }
@@ -78,11 +107,11 @@ export function useChangeSetAnalysis(selection: ComparisonSelection = workingCha
 	const identity = enabled ? comparisonIdentity(selection) : undefined;
 	const lifetime = useRef<{ refresh?: Promise<void> } | undefined>(undefined);
 	const [refreshing, setRefreshing] = useState(false);
-	const [newDiff, setNewDiff] = useState<GitLabMrIdentity>();
+	const [changedPin, setChangedPin] = useState<HistoricalComparisonIdentity>();
 	useLayoutEffect(() => {
 		lifetime.current = identity === undefined ? undefined : {};
 		setRefreshing(false);
-		setNewDiff(undefined);
+		setChangedPin(undefined);
 		return () => {
 			lifetime.current = undefined;
 		};
@@ -91,13 +120,14 @@ export function useChangeSetAnalysis(selection: ComparisonSelection = workingCha
 		queryKey: selectionPrefix(selection),
 		predicate: (query) => query.queryKey[4] === 3,
 	});
-	const accepted = analysis.data?.comparison;
+	const observation = analysis.data?.comparison;
+	const accepted = observation?.kind === "chunk-plan" ? undefined : observation;
 	function refresh() {
 		const scope = lifetime.current;
 		if (!scope || identity === undefined) return Promise.resolve();
 		if (scope.refresh) return scope.refresh;
 		setRefreshing(true);
-		setNewDiff(undefined);
+		setChangedPin(undefined);
 		scope.refresh = (async () => {
 			await queryClient.cancelQueries({ queryKey: selectionPrefix(selection) });
 			if (lifetime.current !== scope) return;
@@ -112,15 +142,8 @@ export function useChangeSetAnalysis(selection: ComparisonSelection = workingCha
 			if (lifetime.current !== scope) return;
 			const settled = queryClient.getQueryState(analysisOptions.queryKey);
 			const pin = settled?.data?.comparison;
-			if (
-				settled?.status === "success" &&
-				prior?.kind === "gitlab-mr" &&
-				pin?.kind === "gitlab-mr" &&
-				prior.repository === pin.repository &&
-				prior.iid === pin.iid &&
-				prior.versionId !== pin.versionId
-			) {
-				setNewDiff(pin);
+			if (settled?.status === "success" && pin && pin.kind !== "chunk-plan" && changedHistoricalPin(prior, pin)) {
+				setChangedPin(pin);
 			}
 
 			const nodes = settled?.data?.nodes;
@@ -145,7 +168,9 @@ export function useChangeSetAnalysis(selection: ComparisonSelection = workingCha
 
 	return {
 		analysis,
-		newDiff: identity !== undefined && accepted?.kind === "gitlab-mr" && sameHistoricalPin(newDiff, accepted),
+		pin: enabled ? accepted : undefined,
+		pinChanged: identity !== undefined && sameHistoricalPin(changedPin, accepted),
+		localUnavailable: analysis.error instanceof LocalComparisonUnavailable,
 		updating: refreshing || analysis.isFetching || filesUpdating > 0,
 		refreshing,
 		refresh,

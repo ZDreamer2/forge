@@ -1,4 +1,9 @@
-import type { AnalysisWireNode, FileBaseline, GitLabMrIdentity, WorkspaceFileDiff } from "@forge/api-contract";
+import type {
+	AnalysisWireNode,
+	FileBaseline,
+	HistoricalComparisonIdentity,
+	WorkspaceFileDiff,
+} from "@forge/api-contract";
 import { Button } from "@mantine/core";
 import type { FileDiffMetadata, FileDiffOptions } from "@pierre/diffs";
 import { createContext, type ReactElement, type ReactNode, useContext, useEffect, useRef, useState } from "react";
@@ -41,14 +46,16 @@ export function FileDiff({
 	pin,
 }: {
 	comparison?: ComparisonSelection;
-	pin?: GitLabMrIdentity | undefined;
+	pin?: HistoricalComparisonIdentity | undefined;
 	path: string;
 	summary: AnalysisWireNode;
 	onRefresh?: () => void;
 }) {
 	const data = useSelectedFile(path, comparison);
 	const { file, complete } = data;
-	const mismatched = file.data && comparison.kind === "gitlab-mr" && !sameHistoricalPin(file.data.comparison, pin);
+	const historical = comparison.kind === "gitlab-mr" || comparison.kind === "git-commits";
+	const mismatched =
+		file.data && historical && (pin?.kind !== comparison.kind || !sameHistoricalPin(file.data.comparison, pin));
 	const observation = mismatched ? undefined : file.data;
 	return (
 		<section aria-label="File diff" className={styles.diff}>
@@ -63,8 +70,8 @@ export function FileDiff({
 			)}
 			{mismatched && (
 				<p role="alert">
-					This file response does not match the saved diff in the change summary. Use Refresh beside the comparison
-					selector.
+					This file response does not match the {comparison.kind === "git-commits" ? "commit pair" : "saved diff"} in
+					the change summary. Use Refresh beside the comparison selector.
 				</p>
 			)}
 			{observation && (

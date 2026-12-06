@@ -12,7 +12,7 @@ authority boundary; [build guidance](forge/on-build.md) owns tooling and accepta
 
 `App.tsx` owns providers and router integration; `Routes/` validates addresses and
 passes selection/navigation through the review component's public interface. The
-URL is the only record of comparison and selected path. Plain `/` selects Working Changes. Exact-path ChunkPlan URLs restore synthetic previews. MR URLs name the declared repository and IID, with literal Git paths for selected files. Invalid, duplicate or mixed comparison inputs stay invalid and issue no fallback working-change request. Explicit source switches clear the file path; history and direct links preserve it.
+URL is the only record of comparison and selected path. Plain `/` selects Working Changes. Exact-path ChunkPlan URLs restore synthetic previews. MR URLs name the declared repository and IID. Commits URLs name the declared repository, mode and exact requested revisions. Both use literal Git paths for selected files. Invalid, duplicate or mixed comparison inputs stay invalid and issue no fallback working-change request. Explicit source switches clear the file path; history and direct links preserve it.
 
 `ui/src/Components/WorkspaceReview/` owns the review experience:
 
@@ -52,7 +52,7 @@ write can establish issue/catalog configuration freshness. Hub freshness follows
 its own reload concern. A listing retry recovers catalog reads only.
 Completion retains the typed per-concern reload response after dependent reads
 settle. Follow-up failures stay with their reads. The
-[viewer specification](../prototype/UiSpec.md#initial-production-integration) owns
+[workspace navigation specification](../prototype/WorkspaceNavigation.md#initial-production-integration) owns
 its status presentation and accepted snapshot limitations. Data access stays local to
 this feature; external consumers enter through the feature's public interfaces.
 
@@ -119,7 +119,7 @@ The owned PathHeader handles prefix activation and native text selection;
 WorkspaceReview performs clipboard writes and reports failures; successful copies
 are silent and add no layout content.
 Folder-root navigation selects without toggling or invoking signal inspection.
-The [viewer specification](../prototype/UiSpec.md) owns presentation and interaction
+The [change review specification](../prototype/ChangeReview.md) owns presentation and interaction
 requirements for Context, the matrix and path controls.
 
 ## Selected-file observations
@@ -145,8 +145,8 @@ modes, ownership and baseline describe the displayed patch; analysis continues t
 own the canonical tree, signals and totals. A disagreement labels the older summary
 and points to the single workspace **Refresh** beside the comparison picker. That operation independently refreshes workspace identity and comparison analysis/patch while LocalConfigurationData owns configuration and catalog reconciliation.
 
-Complete context is a separate observation of live or historical content. Before hydrating short Git hunks, the presentation checks the saved MR pin when present. The adapter verifies canonical side and baseline identity, changed-block coordinates, payload and EOF, and every represented short context line against reconstructed full sides. Hunk merging alone is compatible. A complete-context mismatch preserves the accepted short view and offers **Reload file**.
-The accepted analysis pin governs every successful short MR result, including
+Complete context is a separate observation of live or historical content. Before hydrating short Git hunks, the presentation checks the historical pin when present. The adapter verifies canonical side and baseline identity, changed-block coordinates, payload and EOF, and every represented short context line against reconstructed full sides. Hunk merging alone is compatible. A complete-context mismatch preserves the accepted short view and offers **Reload file**.
+The accepted analysis pin governs every successful short historical result, including
 a no-change result. If the file response carries a different or missing pin, the
 viewer withholds its content and directs the user to workspace **Refresh**.
 A failed attempt can retain a matching stale patch. HTTP failures and refusals
@@ -165,7 +165,7 @@ participates.
 
 The picker consumes the server-ordered current-issue catalog without sorting or reconstructing scope. Highest numeric chunk number, then ascending exact path, determines the server default. Refresh and changed issue selection never rewrite the active comparison. The catalog carries its own captured issue and stale state; a new header issue cannot relabel old rows.
 
-The picker’s MR dialog owns the pasted draft and its cancellable submission. ChangeSetData resolves it through the [server’s MR contract](../../server/docs/protocol/changes.md#gitlab-merge-requests) and returns the canonical repository and IID. The router writes that selection only after acknowledgement. WorkspaceReview retains the last resolved link in memory for reopening the matching comparison. A change to the router’s public href dismisses the pending dialog and aborts resolution. The selector stays mounted across comparison changes, so dismissal and acceptance can return focus locally while the tree resets.
+The picker’s MR dialog owns the pasted draft and its cancellable submission. ChangeSetData resolves it through the [server’s MR contract](../../server/docs/protocol/changes.md#gitlab-merge-requests) and returns the canonical repository and IID. The router writes that selection only after acknowledgement. WorkspaceReview retains the last resolved link in memory for reopening the matching comparison. The Commits dialog takes eligible repositories from the existing workspace identity read. Its repository preference and per-mode drafts last while the dialog is open, including when identity arrives after editing begins. It reopens from the exact requested selection in the URL. A change to the router’s public href dismisses either dialog and aborts pending MR resolution. The selector stays mounted across comparison changes, so dismissal and acceptance can return focus locally while the tree resets.
 
 Comparison identity scopes analysis and short/complete patch keys, cancellation, observation counters and refresh coalescing. A refresh belongs to one active occurrence of a comparison. Switching away retires its continuation, including when navigation subsequently returns to the same selection. Source switches reset comparison-specific expansion, signal inspection and renderer sessions while retaining layout, filters and display preferences. Patch data is released after leaving.
 
@@ -173,7 +173,8 @@ The navigator owns comparison loading, failure, stale recovery and diagnostics b
 
 Workspace Refresh and navigator Retry changes share the comparison refresh operation. Retry
 is disabled until that operation settles, including the selected short patch read.
-The repository, IID and requested path stay in the URL. A polite notice beside the
-comparison identity announces an accepted change in saved version ID from either action.
-The first accepted version stays silent. The viewer explains a missing path while the navigator
+The URL retains the requested comparison and path as resolved analysis pins advance.
+A polite notice beside the comparison identity announces an accepted change in
+saved MR version ID or in either revision of a resolved local commit pair.
+The first accepted pin stays silent. The viewer explains a missing path while the navigator
 keeps the remaining changes available.

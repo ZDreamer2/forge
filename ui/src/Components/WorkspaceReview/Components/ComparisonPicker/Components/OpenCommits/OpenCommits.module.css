@@ -1,0 +1,48 @@
+.modes {
+	margin: 0;
+	padding: 0;
+	border: 0;
+	min-width: 0;
+	font-size: var(--mantine-font-size-sm);
+}
+
+.modes legend {
+	margin-bottom: 0.25rem;
+	padding: 0;
+	font-weight: 500;
+}
+
+.options {
+	display: flex;
+	gap: 0.25rem;
+}
+
+.option {
+	position: relative;
+	cursor: pointer;
+}
+
+.option input {
+	position: absolute;
+	width: 1px;
+	height: 1px;
+	opacity: 0;
+}
+
+.option span {
+	display: block;
+	padding: 0.3rem 0.65rem;
+	border: 1px solid var(--mantine-color-gray-3);
+	border-radius: var(--mantine-radius-default);
+}
+
+.option input:checked + span {
+	background: var(--mantine-primary-color-light);
+	border-color: var(--mantine-primary-color-light-color);
+	color: var(--mantine-primary-color-light-color);
+}
+
+.option input:focus-visible + span {
+	outline: 2px solid var(--mantine-primary-color-filled);
+	outline-offset: 2px;
+}

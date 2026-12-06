@@ -760,6 +760,14 @@ const localPin: GitCommitsIdentity = {
 	head: "2".repeat(40),
 };
 
+function startLocal(mode: "single" | "range" = "range") {
+	const revisions = mode === "single" ? { commit: "HEAD" } : { base: "origin/master~5", head: "origin/master" };
+	const search = new URLSearchParams({ comparison: "git-commits", repo: ".", mode, ...revisions, path: "a.ts" });
+	window.history.replaceState({}, "", `/?${search}`);
+	render(<App queryClient={suite.createQueryClient()} env="test" />);
+	return userEvent.setup();
+}
+
 it("keeps local short context when the resolved head moves and hydrates after reloading the same pin", async () => {
 	const { network } = serve();
 	const short = observation("a.ts");
@@ -768,8 +776,8 @@ it("keeps local short context when the resolved head moves and hydrates after re
 	const baseline = { kind: "commit", oid: "1".repeat(40) } as const;
 	const moved = { ...localPin, head: "3".repeat(40) };
 	let shortPin = localPin;
-	// Exercise file responses directly; selecting local comparisons in the browser is a separate capability.
 	network.use(
+		http.get("http://localhost/api/changes/analysis", () => Response.json({ ...fixture(), comparison: localPin })),
 		http.get("http://localhost/api/changes/file", ({ request }) => {
 			const context = new URL(request.url).searchParams.get("context");
 			return Response.json(
@@ -777,15 +785,21 @@ it("keeps local short context when the resolved head moves and hydrates after re
 			);
 		}),
 	);
-	const user = start();
+	const user = startLocal();
 	await loaded();
 	await user.click(file().getByRole("button", { name: "Load omitted context" }));
 	expect(await file().findByRole("alert")).toHaveTextContent("The file changed since this short diff");
 	expect(text()).toHaveTextContent("new a.ts");
 	expect(text().textContent).not.toContain("context 1\n");
 
-	shortPin = moved;
 	await user.click(file().getByRole("button", { name: "Reload file" }));
+	await loaded();
+	shortPin = moved;
+	network.use(
+		http.get("http://localhost/api/changes/analysis", () => Response.json({ ...fixture(), comparison: moved })),
+	);
+	await user.click(screen.getByRole("button", { name: "Refresh workspace" }));
+	await loaded();
 	const load = await file().findByRole("button", { name: "Load omitted context" });
 	await user.click(load);
 	await waitFor(() => expect(text().textContent).toContain("context 1\n"));
@@ -804,7 +818,9 @@ it("shows the empty Git tree as a root commit's baseline", async () => {
 	if (response.kind !== "text") throw new Error("Expected text fixture");
 	const { mode: _baseMode, ...base } = response.base;
 	network.use(
-		http.get("http://localhost/api/changes/analysis", () => Response.json(facts)),
+		http.get("http://localhost/api/changes/analysis", () =>
+			Response.json({ ...facts, comparison: { ...localPin, base: null } }),
+		),
 		http.get("http://localhost/api/changes/file", () =>
 			Response.json({
 				...response,
@@ -814,9 +830,96 @@ it("shows the empty Git tree as a root commit's baseline", async () => {
 			}),
 		),
 	);
-	start();
+	startLocal("single");
 	await loaded();
 	expect(file().getByText(/Baseline: Empty Git tree/)).toHaveTextContent(
 		`Historical observation of commit ${localPin.head}.`,
 	);
+});
+
+it("admits local file facts only for the accepted range when discovery advances the base", async () => {
+	const { network } = serve();
+	const next = { ...localPin, base: "3".repeat(40) };
+	let facts = fixture();
+	let acceptedResponse = localPin;
+	let analysisFails = false;
+	let short: WorkspaceFileDiff | undefined = { ...observation("a.ts"), comparison: localPin };
+	const events: string[] = [];
+	network.use(
+		http.get("http://localhost/api/workspace", () =>
+			Response.json({ ...identity, repositories: [...identity.repositories, { path: "a.ts", status: "missing" }] }),
+		),
+		http.get("http://localhost/api/changes/analysis", () => {
+			events.push("analysis");
+			return analysisFails
+				? Response.json({ error: { code: "comparison_unavailable", message: "Unavailable" } }, { status: 503 })
+				: Response.json({ ...facts, comparison: acceptedResponse });
+		}),
+		http.get("http://localhost/api/changes/file", () => {
+			events.push("file");
+			return short ? Response.json(short) : new Response(null, { status: 503 });
+		}),
+	);
+	const user = startLocal();
+	const address = window.location.href;
+	const refresh = () => screen.getByRole("button", { name: "Refresh workspace" });
+	const retry = () => screen.getByRole("button", { name: "Retry changes" });
+	const notice = () => screen.queryByText("New commit pair");
+	await loaded();
+	expect(notice()).not.toBeInTheDocument();
+
+	acceptedResponse = next;
+	analysisFails = true;
+	short = undefined;
+	await user.click(refresh());
+	expect(await file().findByText(/File diff is stale/)).toBeVisible();
+	expect(text()).toHaveTextContent("new a.ts");
+	expect(notice()).not.toBeInTheDocument();
+	expect(events).toEqual(["analysis", "file", "analysis", "file"]);
+
+	await waitFor(() => expect(retry()).toBeEnabled());
+	short = { ...observation("a.ts"), comparison: next };
+	await user.click(retry());
+	expect(await file().findByText(/does not match the commit pair/)).toBeVisible();
+	expect(file().queryByText("File observation")).not.toBeInTheDocument();
+	expect(screen.queryByLabelText("Rendered diff text")).not.toBeInTheDocument();
+	expect(notice()).not.toBeInTheDocument();
+
+	await waitFor(() => expect(retry()).toBeEnabled());
+	short = { kind: "not_changed", codebases: {}, comparison: localPin };
+	analysisFails = false;
+	await user.click(retry());
+	expect(await screen.findByText("New commit pair")).toBeVisible();
+	await waitFor(() => expect(refresh()).toBeEnabled());
+	expect(file().getByText(/does not match the commit pair/)).toBeVisible();
+	expect(file().queryByText(/no longer changed/)).not.toBeInTheDocument();
+	expect(window.location.href).toBe(address);
+
+	short = { kind: "not_changed", codebases: {} };
+	await user.click(refresh());
+	await waitFor(() => expect(refresh()).toBeEnabled());
+	expect(file().getByText(/does not match the commit pair/)).toBeVisible();
+	expect(file().queryByText(/no longer changed/)).not.toBeInTheDocument();
+	expect(notice()).not.toBeInTheDocument();
+
+	const matching = observation("a.ts");
+	if (matching.kind !== "text") throw new Error("Expected text fixture");
+	short = { ...matching, comparison: next, baseline: { kind: "commit", oid: next.base } };
+	await user.click(refresh());
+	await loaded();
+	expect(file().queryByRole("alert")).not.toBeInTheDocument();
+	expect(file().getByText(new RegExp(`Baseline: ${next.base}`))).toBeInTheDocument();
+	await waitFor(() => expect(refresh()).toBeEnabled());
+
+	facts = fixture();
+	delete facts.nodes["a.ts"];
+	const root = facts.nodes["."];
+	if (!root) throw new Error("Missing root fixture");
+	root.children = root.children.filter((path) => path !== "a.ts");
+	const readCount = events.length;
+	await user.click(refresh());
+	expect(await screen.findByText("This path is absent from the accepted commit comparison.")).toBeVisible();
+	await waitFor(() => expect(refresh()).toBeEnabled());
+	expect(events.slice(readCount)).toEqual(["analysis"]);
+	expect(window.location.href).toBe(address);
 });

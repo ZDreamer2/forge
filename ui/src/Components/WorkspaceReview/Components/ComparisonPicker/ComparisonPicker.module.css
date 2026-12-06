@@ -23,7 +23,7 @@
 
 .label {
 	min-width: 0;
-	gap: 4px;
+	gap: 0.25rem;
 }
 
 .name,
@@ -44,4 +44,9 @@
 	width: 1px;
 	height: 1px;
 	clip-path: inset(50%);
+}
+
+.notice:not(:empty) {
+	flex-shrink: 0;
+	max-width: 35%;
 }

@@ -992,6 +992,168 @@ async function verifyInstalledMergeRequest(browser: Browser, address: string, fa
 	}
 }
 
+async function verifyInstalledCommits(browser: Browser, address: string, baseline: string) {
+	const page = await browser.newPage({ viewport: { width: 400, height: 800 } });
+	page.setDefaultTimeout(10_000);
+	const path = "app/tracked.txt";
+	const viewer = page.getByRole("region", { name: "Selection details", exact: true });
+	const trigger = page.getByRole("button", { name: "Change comparison", exact: true });
+	const refresh = page.getByRole("button", { name: "Refresh workspace", exact: true });
+	const dialog = page.getByRole("dialog", { name: "Compare commits", exact: true });
+	const repository = dialog.getByRole("combobox", { name: "Repository", exact: true });
+	const notice = page.getByText("New commit pair", { exact: true });
+	const localAnalysis = "**/api/changes/analysis?comparison=git-commits&*";
+	async function openFromKeyboard() {
+		await trigger.focus();
+		await page.keyboard.press("Enter");
+		await page.getByRole("menuitem", { name: "Commits", exact: true }).focus();
+		await page.keyboard.press("Enter");
+		await repository.and(page.locator(":focus")).waitFor();
+	}
+	async function dismissed() {
+		await dialog.waitFor({ state: "hidden" });
+		await trigger.and(page.locator(":focus")).waitFor();
+	}
+	try {
+		await page.goto(address);
+		await settled(page);
+		const workingUrl = page.url();
+		await openFromKeyboard();
+		assert.equal(await dialog.evaluate((element) => element.closest("main")), null, "Dialog uses the Mantine portal");
+		assert.equal(await repository.inputValue(), ".");
+		assert.deepEqual(
+			await repository
+				.locator("option")
+				.evaluateAll((options) => options.map((option) => option.getAttribute("value"))),
+			[".", "nested"],
+		);
+		await page.keyboard.press("Escape");
+		await dismissed();
+		await openFromKeyboard();
+		await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
+		await dismissed();
+		assert.equal(page.url(), workingUrl);
+
+		await openFromKeyboard();
+		const commit = dialog.getByRole("textbox", { name: "Commit", exact: true });
+		await commit.fill("HEAD");
+		const singleResponse = page.waitForResponse(localAnalysis);
+		await commit.press("Enter");
+		const single = await singleResponse;
+		assert.equal(single.status(), 200);
+		assert.deepEqual(Object.fromEntries(new URL(single.url()).searchParams), {
+			comparison: "git-commits",
+			repo: ".",
+			mode: "single",
+			commit: "HEAD",
+		});
+		const singleFacts = (await single.json()) as WorkspaceAnalysis;
+		assert.deepEqual(singleFacts.comparison, { kind: "git-commits", repository: ".", base: null, head: baseline });
+		await dismissed();
+		await page.getByRole("button", { name: "Expand all", exact: true }).click();
+		await select(page, path).click();
+		await waitSelected(page, path);
+		await viewer.locator("diffs-container [data-line]").filter({ hasText: "original" }).first().waitFor();
+		await viewer.getByText("File observation", { exact: true }).click();
+		await viewer.getByText(/Baseline: Empty Git tree/).waitFor();
+		await settled(page);
+		const singleUrl = page.url();
+		assert.equal(await notice.count(), 0);
+
+		await openFromKeyboard();
+		assert.equal(await commit.inputValue(), "HEAD");
+		const singleMode = dialog.getByRole("radio", { name: "Single commit", exact: true });
+		await singleMode.press("ArrowRight");
+		const base = dialog.getByRole("textbox", { name: "Base", exact: true });
+		const head = dialog.getByRole("textbox", { name: "Head", exact: true });
+		const longHead = `HEAD${"~0".repeat(75)}`;
+		await base.fill(baseline);
+		await head.fill(longHead);
+		const rangeResponse = page.waitForResponse(localAnalysis);
+		await head.press("Enter");
+		const range = await rangeResponse;
+		assert.equal(range.status(), 200);
+		assert.deepEqual(Object.fromEntries(new URL(range.url()).searchParams), {
+			comparison: "git-commits",
+			repo: ".",
+			mode: "range",
+			base: baseline,
+			head: longHead,
+		});
+		const rangeFacts = (await range.json()) as WorkspaceAnalysis;
+		assert.deepEqual(rangeFacts.comparison, { kind: "git-commits", repository: ".", base: baseline, head: baseline });
+		await dismissed();
+		await viewer.getByText("There are no changed entries in this commit comparison.", { exact: true }).waitFor();
+		await settled(page);
+		const rangeUrl = page.url();
+		assert.equal(new URL(rangeUrl).searchParams.has("path"), false);
+		assert.equal(await trigger.getAttribute("title"), `Commits · . · ${baseline} → ${longHead}`);
+		const bounds = await workingGeometry(page);
+		const selectorBounds = await trigger.boundingBox();
+		const refreshBounds = await refresh.boundingBox();
+		const sidebar = bounds[0];
+		assert.ok(sidebar && selectorBounds && refreshBounds);
+		assert.ok(selectorBounds.x + selectorBounds.width <= refreshBounds.x);
+		assert.ok(refreshBounds.x + refreshBounds.width <= sidebar.x + sidebar.width);
+
+		await page.goBack();
+		await waitSelected(page, path);
+		assert.equal(page.url(), singleUrl);
+		await page.goForward();
+		await viewer.getByText("There are no changed entries in this commit comparison.", { exact: true }).waitFor();
+		await page.reload();
+		await viewer.getByText("There are no changed entries in this commit comparison.", { exact: true }).waitFor();
+		assert.equal(page.url(), rangeUrl);
+		assert.equal(await notice.count(), 0);
+
+		const missingHead = `missing-${"x".repeat(220)}`;
+		const missingUrl = new URL(rangeUrl);
+		missingUrl.searchParams.set("head", missingHead);
+		const unavailableResponse = page.waitForResponse(
+			(response) =>
+				new URL(response.url()).pathname === "/api/changes/analysis" &&
+				new URL(response.url()).searchParams.get("head") === missingHead,
+		);
+		await page.goto(missingUrl.href);
+		assert.equal((await unavailableResponse).status(), 503);
+		const recovery = page.getByRole("alert").filter({ hasText: "If Git objects are missing" });
+		await recovery.waitFor();
+		assert.ok((await recovery.textContent())?.includes(missingHead), "Recovery identifies the full requested ref");
+		assert.ok(
+			await recovery.evaluate((element) => element.scrollWidth <= element.clientWidth),
+			"The unavailable ref wraps within the narrow navigator",
+		);
+		assert.equal(page.url(), missingUrl.href);
+		await page.goBack();
+		await viewer.getByText("There are no changed entries in this commit comparison.", { exact: true }).waitFor();
+		assert.equal(page.url(), rangeUrl);
+
+		// Isolate the browser response to a resolved pair change after exercising real Git reads.
+		const before = await workingGeometry(page);
+		await page.route(localAnalysis, (route) =>
+			route.fulfill({
+				json: {
+					...rangeFacts,
+					comparison: { kind: "git-commits", repository: ".", base: "a".repeat(40), head: baseline },
+				},
+			}),
+		);
+		await settled(page);
+		await trigger.focus();
+		await refresh.evaluate((element) => element.click());
+		await notice.waitFor();
+		await settled(page);
+		assert.deepEqual(await workingGeometry(page), before);
+		await trigger.and(page.locator(":focus")).waitFor();
+		assert.equal(page.url(), rangeUrl);
+		console.log(
+			"Installed Chromium Commits picker: real root patch and empty range, keyboard/portal focus, history, reload, narrow controls and unavailable ref recovery, and controlled pair transition passed",
+		);
+	} finally {
+		await page.close();
+	}
+}
+
 export async function verifyInstalledUi({ address, workspace, workspaceName, sourceState, run }: Deps) {
 	const tracked = join(workspace, "app/tracked.txt");
 	const original = readFileSync(tracked);
@@ -1119,6 +1281,7 @@ export async function verifyInstalledUi({ address, workspace, workspaceName, sou
 		const refresh = page.getByRole("button", { name: "Refresh workspace", exact: true });
 		const analysis = await refreshAnalysis(page);
 		await verifyInstalledMergeRequest(browser, address, analysis);
+		await verifyInstalledCommits(browser, address, run("git", ["rev-parse", "HEAD"], workspace).trim());
 		for (const [path, expected] of [
 			["app/readme.md", 13],
 			["app/character-shrink.MD", -14],

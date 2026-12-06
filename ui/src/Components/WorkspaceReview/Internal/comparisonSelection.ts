@@ -1,20 +1,28 @@
-import type { GitLabMrSelection, HistoricalComparisonIdentity } from "@forge/api-contract";
+import type { GitCommitsSelection, GitLabMrSelection, HistoricalComparisonIdentity } from "@forge/api-contract";
 
 export type ComparisonSelection =
 	| { kind: "working-changes" }
 	| { kind: "chunk-plan"; planPath: string }
-	| GitLabMrSelection;
+	| GitLabMrSelection
+	| GitCommitsSelection;
 export const workingChanges: ComparisonSelection = { kind: "working-changes" };
 
 export function comparisonIdentity(selection: ComparisonSelection) {
-	switch (selection.kind) {
-		case "working-changes":
-			return selection.kind;
-		case "chunk-plan":
-			return `chunk-plan:${selection.planPath}`;
-		case "gitlab-mr":
-			return JSON.stringify([selection.kind, selection.repository, selection.iid]);
-	}
+	return JSON.stringify(comparisonSearchFields(selection));
+}
+
+export function isGitRevision(value: unknown): value is string {
+	if (
+		typeof value !== "string" ||
+		!value.trim() ||
+		/^[-^]|[\0\r\n]/.test(value) ||
+		new TextEncoder().encode(value).length > 1024
+	)
+		return false;
+	// Mirror the wire grammar. Commit-message patterns and brace modifiers can contain punctuation.
+	if (value.startsWith(":/")) return value.length > 2;
+	const revision = value.replace(/[@^]\{[^}]*\}/g, "");
+	return !/:|\.\.|\^[!@-]/.test(revision);
 }
 
 export function sameHistoricalPin(
@@ -28,17 +36,38 @@ export function sameHistoricalPin(
 	return right.kind === "git-commits";
 }
 
-export function mrLabel(selection: GitLabMrSelection) {
-	return `MR ${selection.repository} !${selection.iid}`;
+export function comparisonLabel(selection: ComparisonSelection) {
+	switch (selection.kind) {
+		case "working-changes":
+			return "Working Changes";
+		case "chunk-plan":
+			return "ChunkPlan";
+		case "gitlab-mr":
+			return `MR ${selection.repository} !${selection.iid}`;
+		case "git-commits": {
+			const revisions = selection.mode === "single" ? selection.commit : `${selection.base} → ${selection.head}`;
+			return `Commits · ${selection.repository} · ${revisions}`;
+		}
+	}
+}
+
+export function comparisonSearchFields(selection: ComparisonSelection): Record<string, string> {
+	switch (selection.kind) {
+		case "working-changes":
+			return {};
+		case "chunk-plan":
+			return { comparison: selection.kind, planPath: selection.planPath };
+		case "gitlab-mr":
+			return { comparison: selection.kind, repo: selection.repository, mr: String(selection.iid) };
+		case "git-commits": {
+			const fields = { comparison: selection.kind, repo: selection.repository, mode: selection.mode };
+			return selection.mode === "single"
+				? { ...fields, commit: selection.commit }
+				: { ...fields, base: selection.base, head: selection.head };
+		}
+	}
 }
 
 export function comparisonQuery(selection: ComparisonSelection) {
-	switch (selection.kind) {
-		case "working-changes":
-			return new URLSearchParams();
-		case "chunk-plan":
-			return new URLSearchParams({ comparison: selection.kind, planPath: selection.planPath });
-		case "gitlab-mr":
-			return new URLSearchParams({ comparison: selection.kind, repo: selection.repository, mr: String(selection.iid) });
-	}
+	return new URLSearchParams(comparisonSearchFields(selection));
 }

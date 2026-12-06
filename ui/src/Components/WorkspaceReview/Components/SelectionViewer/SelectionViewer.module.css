@@ -25,6 +25,9 @@
 	font-size: 12px;
 	font-weight: 650;
 	margin: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
 }
 .content {
 	overflow: auto;

@@ -446,6 +446,14 @@ it.each([
 	"?comparison=chunk-plan",
 	"?comparison=working-changes&planPath=a/ChunkPlan.md",
 	"?comparison=chunk-plan&comparison=working-changes&planPath=a/ChunkPlan.md",
+	"?comparison=git-commits&repo=.&mode=single",
+	"?comparison=git-commits&repo=.&mode=range&base=HEAD&head=HEAD&commit=HEAD",
+	"?comparison=git-commits&repo=.&mode=range&base=HEAD&base=main&head=HEAD",
+	"?comparison=git-commits&repo=.&mode=single&commit=HEAD%5E%40",
+	"?comparison=git-commits&repo=.&mode=single&commit=%FF",
+	"?comparison=git-commits&repo=.&mode=single&commit=HEAD&unexpected=1",
+	"?comparison=git-commits&repo=bad%2F..&mode=single&commit=HEAD",
+	`?comparison=git-commits&repo=.&mode=single&commit=${encodeURIComponent("界".repeat(342))}`,
 ])("keeps invalid comparison %s without a fallback request", async (search) => {
 	const network = serve();
 	let calls = 0;
@@ -734,4 +742,172 @@ it("dismisses a pending resolver on same-source history and ignores its result a
 	} finally {
 		fetch.mockRestore();
 	}
+});
+
+it("opens only eligible commit repositories, keeps mode drafts and retries the requested range in place", async () => {
+	const network = serve();
+	const workspace = network.deferResponse();
+	const requests: Record<string, string>[] = [];
+	const range = {
+		comparison: "git-commits",
+		repo: "repos/empty",
+		mode: "range",
+		base: "main@{yesterday: noon}",
+		head: "HEAD^{/fix..this}",
+	};
+	let available = false;
+	network.use(
+		http.get("http://localhost/api/workspace", ({ request }) => workspace.handle(request)),
+		http.get("http://localhost/api/changes/analysis", ({ request }) => {
+			const search = Object.fromEntries(new URL(request.url).searchParams);
+			if (!search.comparison) return Response.json(fixture());
+			requests.push(search);
+			return available
+				? Response.json(fixture([]))
+				: Response.json(
+						{ error: { code: "comparison_unavailable", message: "private operational detail" } },
+						{ status: 503 },
+					);
+		}),
+	);
+	const user = observe("src/a.ts");
+	await screen.findByRole("heading", { name: "src/a.ts" });
+	const picker = screen.getByRole("button", { name: "Change comparison" });
+	async function open() {
+		await user.click(picker);
+		await user.click(await screen.findByRole("menuitem", { name: "Commits" }));
+		return within(await screen.findByRole("dialog", { name: "Compare commits" }));
+	}
+	const dialog = await open();
+	const commit = dialog.getByRole("textbox", { name: "Commit" });
+	const repository = dialog.getByRole("combobox", { name: "Repository" });
+	expect(repository).toBeDisabled();
+	expect(dialog.getByText("Loading repositories…")).toBeVisible();
+	await user.type(commit, "HEAD~2");
+	await act(async () =>
+		workspace.release(Response.json({ ...identity, repositories: [...identity.repositories].reverse() })),
+	);
+	await waitFor(() => expect(repository).toHaveValue("."));
+	expect(commit).toHaveValue("HEAD~2");
+	expect(dialog.getAllByRole("option").map((option) => option.textContent)).toEqual(["repos/empty", "."]);
+	await user.selectOptions(repository, "repos/empty");
+	await user.click(dialog.getByText("Range", { exact: true }));
+	const base = dialog.getByRole("textbox", { name: "Base" });
+	const head = dialog.getByRole("textbox", { name: "Head" });
+	await user.type(base, "HEAD..main");
+	await user.click(dialog.getByRole("button", { name: "Open comparison" }));
+	expect(base).toHaveFocus();
+	expect(dialog.getByText("Enter a single Git revision.")).toBeVisible();
+	expect(dialog.getByText("Enter a Git revision.")).toBeVisible();
+	expect(selectedPath()).toBe("src/a.ts");
+	expect(requests).toEqual([]);
+
+	await user.clear(base);
+	await user.paste(`  ${range.base}  `);
+	await user.click(head);
+	await user.paste(range.head);
+	await user.click(dialog.getByText("Single commit", { exact: true }));
+	expect(dialog.getByRole("textbox", { name: "Commit" })).toHaveValue("HEAD~2");
+	await user.click(dialog.getByText("Range", { exact: true }));
+	expect(dialog.getByRole("textbox", { name: "Head" })).toHaveValue(range.head);
+	expect(repository).toHaveValue(range.repo);
+	await user.click(dialog.getByRole("button", { name: "Open comparison" }));
+
+	expect(await screen.findByText(/If Git objects are missing/)).toHaveTextContent(`${range.base} → ${range.head}`);
+	expect(screen.queryByText(/private operational detail/)).not.toBeInTheDocument();
+	expect(requests).toEqual([range]);
+	expect(selectedPath()).toBeNull();
+	const address = window.location.href;
+
+	const reopened = await open();
+	expect(reopened.getByRole("combobox", { name: "Repository" })).toHaveValue(range.repo);
+	expect(reopened.getByRole("textbox", { name: "Base" })).toHaveValue(range.base);
+	await user.clear(reopened.getByRole("textbox", { name: "Head" }));
+	await user.click(reopened.getByRole("button", { name: "Cancel" }));
+	expect(window.location.href).toBe(address);
+	expect(requests).toEqual([range]);
+
+	available = true;
+	await user.click(screen.getByRole("button", { name: "Retry changes" }));
+	expect(await details().findByText("There are no changed entries in this commit comparison.")).toBeVisible();
+	expect(requests).toEqual([range, range]);
+	expect(window.location.href).toBe(address);
+});
+
+it("restores a literal Range address through file navigation, history and reload", async () => {
+	const facts = {
+		...fixture(),
+		comparison: { kind: "git-commits", repository: ".", base: "base-oid", head: "head-oid" },
+	} satisfies WorkspaceAnalysis;
+	const network = serve(facts);
+	const range = { comparison: "git-commits", repo: ".", mode: "range", base: "0123", head: ":/fix: café .. #" };
+	const literalPath = `C:${special}`;
+	const observed: Record<string, string>[] = [];
+	const historical = { ...fixture([literalPath, "src/b.ts"]), comparison: facts.comparison };
+	network.use(
+		http.get("http://localhost/api/changes/analysis", () => Response.json(historical)),
+		http.get("http://localhost/api/changes/file", ({ request }) => {
+			const params = Object.fromEntries(new URL(request.url).searchParams);
+			observed.push(params);
+			return Response.json({ kind: "not_changed", comparison: facts.comparison, codebases: {} });
+		}),
+	);
+	window.history.replaceState({}, "", `/?${new URLSearchParams({ ...range, path: literalPath })}`);
+	const original = window.location.href;
+	const mounted = render(<App queryClient={suite.createQueryClient()} env="test" />);
+	const user = userEvent.setup();
+	await screen.findByRole("heading", { name: literalPath });
+	await details().findByText(/This entry is no longer changed/);
+	expect(observed).toEqual([{ ...range, path: literalPath, context: "3" }]);
+	await user.click(screen.getByRole("button", { name: "Select src/b.ts" }));
+	await screen.findByRole("heading", { name: "src/b.ts" });
+	await act(async () => window.history.back());
+	await screen.findByRole("heading", { name: literalPath });
+	expect(window.location.href).toBe(original);
+	await act(async () => window.history.forward());
+	await screen.findByRole("heading", { name: "src/b.ts" });
+	await act(async () => window.history.back());
+	await screen.findByRole("heading", { name: literalPath });
+	mounted.unmount();
+	render(<App queryClient={suite.createQueryClient()} env="test" />);
+	await screen.findByRole("heading", { name: literalPath });
+	expect(window.location.href).toBe(original);
+});
+
+it("retains a failed commit draft when its repository is missing and accepts an eligible replacement", async () => {
+	const network = serve();
+	const eligible = { ...identity, repositories: identity.repositories.filter(({ path }) => path !== ".") };
+	const unavailable = { comparison: "git-commits", repo: "missing", mode: "single", commit: "topic~1" };
+	const requests: Record<string, string>[] = [];
+	network.use(
+		http.get("http://localhost/api/workspace", () => Response.json(eligible)),
+		http.get("http://localhost/api/changes/analysis", ({ request }) => {
+			const search = Object.fromEntries(new URL(request.url).searchParams);
+			requests.push(search);
+			return search.repo === "missing"
+				? Response.json(
+						{ error: { code: "comparison_unavailable", message: "Repository unavailable" } },
+						{ status: 503 },
+					)
+				: Response.json(fixture([]));
+		}),
+	);
+	window.history.replaceState({}, "", `/?${new URLSearchParams(unavailable)}`);
+	const user = userEvent.setup();
+	render(<App queryClient={suite.createQueryClient()} env="test" />);
+	await screen.findByText(/If Git objects are missing/);
+	const picker = screen.getByRole("button", { name: "Change comparison" });
+	await user.click(picker);
+	await user.click(await screen.findByRole("menuitem", { name: "Commits" }));
+	const dialog = within(await screen.findByRole("dialog", { name: "Compare commits" }));
+	const repository = dialog.getByRole("combobox", { name: "Repository" });
+	const open = dialog.getByRole("button", { name: "Open comparison" });
+	expect(repository).toHaveValue("");
+	expect(open).toBeDisabled();
+	expect(dialog.getByText("Repository missing is unavailable.")).toBeVisible();
+	expect(dialog.getByRole("textbox", { name: "Commit" })).toHaveValue(unavailable.commit);
+	await user.selectOptions(repository, "repos/empty");
+	await user.click(open);
+	expect(await screen.findByText("There are no changed entries in this commit comparison.")).toBeVisible();
+	expect(requests).toEqual([unavailable, { ...unavailable, repo: "repos/empty" }]);
 });

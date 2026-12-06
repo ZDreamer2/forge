@@ -1,8 +1,9 @@
-import type { ChunkPlanCatalog, GitLabMrSelection } from "@forge/api-contract";
+import type { ChunkPlanCatalog, GitLabMrSelection, WorkspaceIdentity } from "@forge/api-contract";
 import { Button, Menu } from "@mantine/core";
 import { useRef, useState } from "react";
-import { type ComparisonSelection, mrLabel } from "../../Internal/comparisonSelection";
+import { type ComparisonSelection, comparisonLabel } from "../../Internal/comparisonSelection";
 import styles from "./ComparisonPicker.module.css";
+import { OpenCommits } from "./Components/OpenCommits/OpenCommits";
 import { OpenMergeRequest } from "./Components/OpenMergeRequest/OpenMergeRequest";
 export function ComparisonPicker({
 	selection,
@@ -15,7 +16,9 @@ export function ComparisonPicker({
 	address = "",
 	initialMrLink = "",
 	onOpenMr,
-	newDiff = false,
+	pinChanged = false,
+	workspace,
+	workspaceFailed = false,
 }: {
 	selection: ComparisonSelection;
 	invalid?: boolean;
@@ -27,27 +30,30 @@ export function ComparisonPicker({
 	address?: string | undefined;
 	initialMrLink?: string | undefined;
 	onOpenMr?: (selection: GitLabMrSelection, link: string) => void;
-	newDiff?: boolean;
+	pinChanged?: boolean;
+	workspace?: WorkspaceIdentity | undefined;
+	workspaceFailed?: boolean;
 }) {
 	const plans = catalog?.entries ?? [];
 	const touch = useRef(false);
 	const trigger = useRef<HTMLButtonElement>(null);
-	const [dialogAddress, setDialogAddress] = useState<string>();
-	if (dialogAddress !== undefined && dialogAddress !== address) setDialogAddress(undefined);
-	const dialogOpen = dialogAddress !== undefined && dialogAddress === address;
+	const [dialog, setDialog] = useState<{ address: string; kind: "mr" | "commits" }>();
+	if (dialog && dialog.address !== address) setDialog(undefined);
+	const activeDialog = dialog?.address === address ? dialog.kind : undefined;
+	const dialogOpen = activeDialog !== undefined;
 	function closeDialog() {
-		setDialogAddress(undefined);
+		setDialog(undefined);
 		trigger.current?.focus({ preventScroll: true });
 	}
-	const label = invalid
-		? "Invalid comparison"
-		: selection.kind === "gitlab-mr"
-			? mrLabel(selection)
-			: selection.kind === "chunk-plan"
-				? "ChunkPlan"
-				: "Working Changes";
+	const label = invalid ? "Invalid comparison" : comparisonLabel(selection);
+
 	const [opened, setOpened] = useState(false);
 	const [plansOpened, setPlansOpened] = useState(false);
+	function openDialog(kind: "mr" | "commits") {
+		setOpened(false);
+		setPlansOpened(false);
+		setDialog({ address, kind });
+	}
 	function select(value: ComparisonSelection) {
 		setOpened(false);
 		setPlansOpened(false);
@@ -157,29 +163,39 @@ export function ComparisonPicker({
 						</Menu.Sub.Dropdown>
 					</Menu.Sub>
 					<Menu.Item onClick={() => select({ kind: "working-changes" })}>Working Changes</Menu.Item>
-					<Menu.Item
-						onClick={() => {
-							setOpened(false);
-							setPlansOpened(false);
-							setDialogAddress(address);
-						}}
-					>
-						MR
-					</Menu.Item>
+					<Menu.Item onClick={() => openDialog("mr")}>MR</Menu.Item>
+					<Menu.Item onClick={() => openDialog("commits")}>Commits</Menu.Item>
 				</Menu.Dropdown>
 			</Menu>
-			{selection.kind === "gitlab-mr" && (
+			{(selection.kind === "gitlab-mr" || selection.kind === "git-commits") && (
 				<span className={styles.notice} aria-live="polite">
-					{newDiff && <span title="New saved diff">New saved diff</span>}
+					{pinChanged &&
+						(selection.kind === "gitlab-mr" ? (
+							<span title="New saved diff">New saved diff</span>
+						) : (
+							<span title="Refresh found a different commit comparison.">New commit pair</span>
+						))}
 				</span>
 			)}
-			{dialogOpen && (
+			{activeDialog === "mr" && (
 				<OpenMergeRequest
 					initialLink={initialMrLink}
 					onClose={closeDialog}
 					onAccept={(next, link) => {
 						closeDialog();
 						onOpenMr?.(next, link);
+					}}
+				/>
+			)}
+			{activeDialog === "commits" && (
+				<OpenCommits
+					initial={selection.kind === "git-commits" ? selection : undefined}
+					identity={workspace}
+					identityFailed={workspaceFailed}
+					onClose={closeDialog}
+					onAccept={(next) => {
+						closeDialog();
+						select(next);
 					}}
 				/>
 			)}
