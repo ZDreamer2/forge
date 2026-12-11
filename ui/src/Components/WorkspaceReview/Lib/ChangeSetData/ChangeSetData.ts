@@ -1,5 +1,6 @@
 import type {
 	ApiFailure,
+	GitCommitsSelection,
 	GitLabMrSelection,
 	HistoricalComparisonIdentity,
 	WorkspaceFileContent,
@@ -29,6 +30,21 @@ export async function resolveMergeRequest(
 	if (response.status === 400) return { kind: "invalid" };
 	if (response.status === 503) return { kind: "unavailable" };
 	if (!response.ok) throw new Error("Merge request resolution failed");
+	return response.json();
+}
+
+export async function resolveCommitLink(
+	link: string,
+	signal: AbortSignal,
+): Promise<Extract<GitCommitsSelection, { mode: "single" }> | { kind: "invalid" | "unavailable" }> {
+	const query = new URLSearchParams({ url: link });
+	const response = await fetch(new URL(`/api/changes/git-commits/resolve?${query}`, window.location.href), {
+		cache: "no-store",
+		signal,
+	});
+	if (response.status === 400) return { kind: "invalid" };
+	if (response.status === 503) return { kind: "unavailable" };
+	if (!response.ok) throw new Error("Commit link resolution failed");
 	return response.json();
 }
 

@@ -22,7 +22,10 @@ test("HTTP page and API operations have consistent routing failures", async (t) 
 	let collections = 0;
 	const mrLink = "https://gitlab.example/group/project/-/merge_requests/42";
 	const mrResolve = `/api/changes/gitlab-mr/resolve?${new URLSearchParams({ url: mrLink })}`;
+	const commitLink = "https://gitlab.example/group/project/-/commit/0123456789abcdef0123456789abcdef01234567";
+	const commitResolve = `/api/changes/git-commits/resolve?${new URLSearchParams({ url: commitLink })}`;
 	let resolutions = 0;
+	let commitResolutions = 0;
 	const app = createHttpApp({
 		prototypeDirectory,
 		listChunkPlans: async () => ({ status: "none", issue: null, stale: false, entries: [], defaultPlanPath: null }),
@@ -69,6 +72,16 @@ test("HTTP page and API operations have consistent routing failures", async (t) 
 			resolutions++;
 			assert.equal(url, mrLink);
 			return { kind: "gitlab-mr", repository: ".", iid: 42 };
+		},
+		resolveGitCommit: async (url) => {
+			commitResolutions++;
+			assert.equal(url, commitLink);
+			return {
+				kind: "git-commits",
+				repository: ".",
+				mode: "single",
+				commit: "0123456789abcdef0123456789abcdef01234567",
+			};
 		},
 		changesRequests: { run: (work) => work(new AbortController().signal, (pending) => pending) },
 	});
@@ -127,6 +140,7 @@ test("HTTP page and API operations have consistent routing failures", async (t) 
 		"/api/changes/analysis",
 		"/api/changes/file",
 		"/api/changes/gitlab-mr/resolve",
+		"/api/changes/git-commits/resolve",
 		"/api/server-hub/selection",
 	]) {
 		for (const method of ["POST", "PUT", "PATCH", "DELETE", "OPTIONS"]) {
@@ -140,11 +154,14 @@ test("HTTP page and API operations have consistent routing failures", async (t) 
 		}
 	}
 	for (const badHeaders of [{ host: "foreign:43210" }, { ...headers, origin: "http://foreign:43210" }]) {
-		const rejected = await app.request(mrResolve, { headers: badHeaders });
-		assert.equal(rejected.status, 403);
-		assert.deepEqual(await rejected.json(), { error: { code: "forbidden", message: "Request forbidden" } });
+		for (const path of [mrResolve, commitResolve]) {
+			const rejected = await app.request(path, { headers: badHeaders });
+			assert.equal(rejected.status, 403);
+			assert.deepEqual(await rejected.json(), { error: { code: "forbidden", message: "Request forbidden" } });
+		}
 	}
 	assert.equal(resolutions, 0);
+	assert.equal(commitResolutions, 0);
 	const mrSelection = await app.request(mrResolve, { headers });
 	assert.equal(mrSelection.status, 200);
 	assert.deepEqual(await mrSelection.json(), { kind: "gitlab-mr", repository: ".", iid: 42 });
@@ -152,6 +169,18 @@ test("HTTP page and API operations have consistent routing failures", async (t) 
 	assert.equal(mrHead.status, 200);
 	assert.equal(await mrHead.text(), "");
 	assert.equal(resolutions, 2);
+	const commitSelection = await app.request(commitResolve, { headers });
+	assert.equal(commitSelection.status, 200);
+	assert.deepEqual(await commitSelection.json(), {
+		kind: "git-commits",
+		repository: ".",
+		mode: "single",
+		commit: "0123456789abcdef0123456789abcdef01234567",
+	});
+	const commitHead = await app.request(commitResolve, { method: "HEAD", headers });
+	assert.equal(commitHead.status, 200);
+	assert.equal(await commitHead.text(), "");
+	assert.equal(commitResolutions, 2);
 	const foreignWrite = await app.request("/api/issues/current", {
 		method: "PUT",
 		headers: { ...headers, origin: "http://foreign:43210", "content-type": "application/json" },

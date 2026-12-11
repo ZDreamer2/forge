@@ -60,7 +60,10 @@ so their observations use only the captured sizes.
 ## Local Git acquisition
 
 A selection names one startup declaration and a single revision expression or
-two range endpoints. Discovery binds the declaration to the live Git root and
+two range endpoints. A pasted GitLab commit link can also resolve to a
+single-commit selection by matching the project against available declarations'
+effective fetch origins using the configured GitLab origin alone (no remote
+fetch or metadata token). Discovery binds the declaration to the live Git root and
 resolves the expressions using local objects. Single-commit discovery reads the
 first parent from the immutable commit header. A root commit uses the empty tree,
 while an unavailable first parent refuses the comparison. A range uses its

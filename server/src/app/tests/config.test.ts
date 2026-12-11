@@ -27,6 +27,7 @@ test("resolves selected workspace from invocation CWD, canonicalizes it and free
 		userConfigDirectory: join(homedir(), ".config/zd-forge"),
 		port: 12345,
 		developer: undefined,
+		gitLabOrigin: undefined,
 		gitLabMr: undefined,
 	});
 	assert.equal(Object.isFrozen(config), true);
@@ -34,6 +35,7 @@ test("resolves selected workspace from invocation CWD, canonicalizes it and free
 
 test("GitLab settings use workspace dotenv and process values take precedence individually", async (t) => {
 	const input = await fixture(t);
+	assert.equal((await loadConfig(input)).gitLabOrigin, undefined);
 	assert.equal((await loadConfig(input)).gitLabMr, undefined);
 	await writeFile(join(input.directory, ".env"), "ZD_AI_FORGE_GITLAB_ORIGIN=https://other.example\nGITLAB_TOKEN=other");
 	await writeFile(
@@ -41,6 +43,7 @@ test("GitLab settings use workspace dotenv and process values take precedence in
 		"ZD_AI_FORGE_GITLAB_ORIGIN='https://GitLab.example:8443/'\nGITLAB_TOKEN=file-token",
 	);
 	const config = await loadConfig(input);
+	assert.equal(config.gitLabOrigin, "https://gitlab.example:8443");
 	assert.deepEqual(config.gitLabMr, { origin: "https://gitlab.example:8443", token: "file-token" });
 	assert.equal(Object.isFrozen(config.gitLabMr), true);
 	assert.deepEqual((await loadConfig({ ...input, env: { ...input.env, GITLAB_TOKEN: "process-token" } })).gitLabMr, {
@@ -74,6 +77,7 @@ test("missing or invalid GitLab settings leave normal workspace startup configur
 			...input,
 			env: { ...input.env, ZD_AI_FORGE_GITLAB_ORIGIN: origin, GITLAB_TOKEN: "token" },
 		});
+		assert.equal(config.gitLabOrigin, undefined, origin);
 		assert.equal(config.gitLabMr, undefined, origin);
 		assert.equal(config.port, 43210);
 		assert.equal(config.root, input.root);
@@ -83,6 +87,7 @@ test("missing or invalid GitLab settings leave normal workspace startup configur
 			...input,
 			env: { ...input.env, ZD_AI_FORGE_GITLAB_ORIGIN: "https://gitlab.example", GITLAB_TOKEN: token },
 		});
+		assert.equal(config.gitLabOrigin, "https://gitlab.example");
 		assert.equal(config.gitLabMr, undefined);
 		assert.equal(config.port, 43210);
 	}

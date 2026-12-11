@@ -1,7 +1,12 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { GitCommitsIdentity, WorkspaceAnalysis, WorkspaceFileDiff } from "../../api-contract/index.ts";
-import { LocalGitComparisonError } from "../../comparison/index.ts";
+import type {
+	GitCommitsIdentity,
+	GitCommitsSelection,
+	WorkspaceAnalysis,
+	WorkspaceFileDiff,
+} from "../../api-contract/index.ts";
+import { InvalidComparisonSelectionError, LocalGitComparisonError } from "../../comparison/index.ts";
 import { createTreeAnalyzer } from "../../tree-analysis/index.ts";
 import { createWorkspaceTree } from "../../workspace-tree/index.ts";
 import { apiError, createWorkspaceRoutes, type WorkspaceRouteDeps } from "../index.ts";
@@ -162,5 +167,49 @@ test("local range forwards each expression and sanitizes comparison refusals and
 		const response = await api.request(url);
 		assert.equal(response.status, 503);
 		assert.deepEqual(await response.json(), apiError("comparison_unavailable"));
+	}
+});
+
+test("commit link resolution requires one URL, projects only selection and sanitizes refusals", async () => {
+	const resolvePath = "/changes/git-commits/resolve";
+	const link = "https://gitlab.example/group/project/-/commit/0123456789abcdef0123456789abcdef01234567";
+	const selection: Extract<GitCommitsSelection, { mode: "single" }> = {
+		kind: "git-commits",
+		repository: ".",
+		mode: "single",
+		commit: "0123456789abcdef0123456789abcdef01234567",
+	};
+	const resolveQuery = new URLSearchParams({ url: link });
+	const calls: { url: string; signal: AbortSignal }[] = [];
+	const api = routes({
+		resolveGitCommit: async (url, signal) => {
+			calls.push({ url, signal });
+			if (url === "malformed") throw new InvalidComparisonSelectionError("/private");
+			if (url !== link) throw new LocalGitComparisonError("multiple bindings in /private");
+			return { ...selection, privatePath: "/private" } as Extract<GitCommitsSelection, { mode: "single" }>;
+		},
+	});
+	for (const params of ["", "url=", "link=unused", `${resolveQuery}&url=duplicate`, `${resolveQuery}&repo=.`]) {
+		const response = await api.request(`${resolvePath}?${params}`);
+		assert.equal(response.status, 400);
+		assert.deepEqual(await response.json(), apiError("invalid_request"));
+	}
+	assert.equal(calls.length, 0);
+	const disabled = await routes().request(`${resolvePath}?${resolveQuery}`);
+	assert.equal(disabled.status, 503);
+	assert.deepEqual(await disabled.json(), apiError("comparison_unavailable"));
+	const response = await api.request(`${resolvePath}?${resolveQuery}`);
+	assert.equal(response.status, 200);
+	assert.equal(response.headers.get("cache-control"), "no-store");
+	assert.deepEqual(await response.json(), selection);
+	assert.equal(calls[0]?.url, link);
+	assert.equal(calls[0]?.signal.aborted, false);
+	for (const [url, status, code] of [
+		["malformed", 400, "invalid_request"],
+		["https://gitlab.example/group/ambiguous/-/commit/0123456", 503, "comparison_unavailable"],
+	] as const) {
+		const refusal = await api.request(`${resolvePath}?${new URLSearchParams({ url })}`);
+		assert.equal(refusal.status, status);
+		assert.deepEqual(await refusal.json(), apiError(code));
 	}
 });

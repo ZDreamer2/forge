@@ -27,6 +27,9 @@ export {
 	LocalGitComparisonError,
 } from "./internal/source-errors.ts";
 export { createChunkPlanComparison } from "./internal/sources/chunk-plan/index.ts";
-export { createGitCommitsComparisonFactory } from "./internal/sources/git-commits/index.ts";
+export {
+	createGitCommitLinkResolver,
+	createGitCommitsComparisonFactory,
+} from "./internal/sources/git-commits/index.ts";
 export { createGitLabMrAcquisition, createGitLabMrComparisonFactory } from "./internal/sources/gitlab-mr/index.ts";
 export { createWorkingComparison, SourceForbiddenError } from "./internal/sources/working-changes/index.ts";

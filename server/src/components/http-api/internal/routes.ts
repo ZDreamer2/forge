@@ -1,5 +1,5 @@
 import { Hono } from "hono";
-import type { GitLabMrSelection, WorkspaceGuidance } from "../../api-contract/index.ts";
+import type { GitCommitsSelection, GitLabMrSelection, WorkspaceGuidance } from "../../api-contract/index.ts";
 import {
 	type ComparisonSelection,
 	ComparisonUnavailableError,
@@ -26,6 +26,10 @@ export type WorkspaceRouteDeps = {
 	repositories: readonly RepositoryResolution[];
 	discoverComparison: (selection: ComparisonSelection, refresh?: boolean) => Promise<DiscoveredComparison>;
 	resolveGitLabMr?: (url: string, signal: AbortSignal) => Promise<Extract<ComparisonSelection, { kind: "gitlab-mr" }>>;
+	resolveGitCommit?: (
+		url: string,
+		signal: AbortSignal,
+	) => Promise<Extract<ComparisonSelection, { kind: "git-commits"; mode: "single" }>>;
 	changesRequests: WorkspaceRouteDeps["analysis"];
 	analysis: {
 		run: <T>(
@@ -52,6 +56,7 @@ export function createWorkspaceRoutes({
 	repositories,
 	discoverComparison,
 	resolveGitLabMr,
+	resolveGitCommit,
 	changesRequests,
 	analysis,
 	analyze,
@@ -138,6 +143,15 @@ export function createWorkspaceRoutes({
 		const { kind, repository, iid } = await resolveGitLabMr(url, context.req.raw.signal);
 		return context.json({ kind, repository, iid } satisfies GitLabMrSelection);
 	});
+	routes.get("/changes/git-commits/resolve", async (context) => {
+		context.header("Cache-Control", "no-store");
+		const query = new URL(context.req.url).searchParams;
+		const url = query.get("url");
+		if (query.size !== 1 || !url) return context.json(apiError("invalid_request"), 400);
+		if (!resolveGitCommit) return context.json(apiError("comparison_unavailable"), 503);
+		const { kind, repository, mode, commit } = await resolveGitCommit(url, context.req.raw.signal);
+		return context.json({ kind, repository, mode, commit } satisfies GitCommitsSelection);
+	});
 	for (const path of [
 		"/workspace",
 		"/changes",
@@ -145,6 +159,7 @@ export function createWorkspaceRoutes({
 		"/changes/file",
 		"/changes/file/content",
 		"/changes/gitlab-mr/resolve",
+		"/changes/git-commits/resolve",
 	]) {
 		routes.all(path, (context) => {
 			context.header("Allow", "GET, HEAD");

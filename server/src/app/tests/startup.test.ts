@@ -1548,3 +1548,45 @@ process.exit(result.status ?? 1);
 	assert.throws(() => git(input.directory, "cat-file", "-e", head));
 	assert.deepEqual(await fileSnapshot(input.directory), before);
 });
+
+test("GitLab commit link resolution works with origin only and opens local commit comparisons", async (t) => {
+	const input = await fixture(t);
+	const origin = "https://gitlab.example.test";
+	const project = "team/nested/extensions";
+	execFileSync("git", ["remote", "add", "origin", `git@gitlab.example.test:${project}.git`], { cwd: input.directory });
+	await writeFixtureFile(join(input.root, "notes.md"), "first\n");
+	execFileSync("git", ["add", "workspace/notes.md"], { cwd: input.directory });
+	execFileSync("git", ["-c", "user.name=Test", "-c", "user.email=test@example.test", "commit", "-m", "init"], {
+		cwd: input.directory,
+	});
+	await writeFixtureFile(join(input.root, "notes.md"), "first\nsecond\n");
+	execFileSync("git", ["add", "workspace/notes.md"], { cwd: input.directory });
+	execFileSync("git", ["-c", "user.name=Test", "-c", "user.email=test@example.test", "commit", "-m", "second"], {
+		cwd: input.directory,
+	});
+	const head = execFileSync("git", ["rev-parse", "HEAD"], { cwd: input.directory, encoding: "utf8" }).trim();
+	const server = await start({
+		...input.options,
+		env: { ...input.options.env, ZD_AI_FORGE_GITLAB_ORIGIN: origin },
+	});
+	t.after(server.close);
+
+	const commitLink = new URLSearchParams({ url: `${origin}/${project}/-/commit/${head}?merge_request_iid=15#diff-1` });
+	const resolved = await fetch(`${server.address}/api/changes/git-commits/resolve?${commitLink}`);
+	assert.equal(resolved.status, 200);
+	assert.equal(resolved.headers.get("cache-control"), "no-store");
+	assert.deepEqual(await resolved.json(), { kind: "git-commits", repository: ".", mode: "single", commit: head });
+
+	// Without GITLAB_TOKEN, MR link resolution stays disabled while commit links work locally.
+	const mrLink = new URLSearchParams({ url: `${origin}/${project}/-/merge_requests/15` });
+	const mrDisabled = await fetch(`${server.address}/api/changes/gitlab-mr/resolve?${mrLink}`);
+	assert.equal(mrDisabled.status, 503);
+
+	const query = new URLSearchParams({ comparison: "git-commits", repo: ".", mode: "single", commit: head });
+	const analysis = await fetch(`${server.address}/api/changes/analysis?${query}`);
+	assert.equal(analysis.status, 200);
+	const body = (await analysis.json()) as WorkspaceAnalysis;
+	assert.equal(body.comparison?.kind, "git-commits");
+	assert.equal(body.comparison?.head, head);
+	assert.equal(body.nodes["notes.md"]?.kind, "modified");
+});

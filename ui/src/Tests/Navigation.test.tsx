@@ -911,3 +911,94 @@ it("retains a failed commit draft when its repository is missing and accepts an 
 	expect(await screen.findByText("There are no changed entries in this commit comparison.")).toBeVisible();
 	expect(requests).toEqual([unavailable, { ...unavailable, repo: "repos/empty" }]);
 });
+
+it("resolves a pasted GitLab commit link in Single commit mode without requiring manual repository selection", async () => {
+	const sha = "0123456789abcdef0123456789abcdef01234567";
+	const projectUrl = "https://gitlab.example.test/team/nested/extensions";
+	const commitLink = `${projectUrl}/-/commit/${sha}?merge_request_iid=12#diff-1`;
+	const network = serve();
+	const pendingResolve = network.deferResponse();
+	const requests: Record<string, string>[] = [];
+	const resolvedUrls: string[] = [];
+	let resolveMode: "defer" | "invalid" | "unavailable" | "ok" = "invalid";
+	network.use(
+		http.get("http://localhost/api/workspace", () =>
+			Response.json({ workspace: identity.workspace, repositories: [{ path: "missing", status: "missing" }] }),
+		),
+		http.get("http://localhost/api/changes/git-commits/resolve", ({ request }) => {
+			const url = new URL(request.url).searchParams.get("url") ?? "";
+			resolvedUrls.push(url);
+			if (resolveMode === "defer") return pendingResolve.handle(request);
+			if (resolveMode === "invalid") {
+				return Response.json({ error: { code: "invalid_request", message: "Invalid link" } }, { status: 400 });
+			}
+			if (resolveMode === "unavailable") {
+				return Response.json(
+					{ error: { code: "comparison_unavailable", message: "Unmatched repository" } },
+					{ status: 503 },
+				);
+			}
+			return Response.json({ kind: "git-commits", repository: "tools/extensions", mode: "single", commit: sha });
+		}),
+		http.get("http://localhost/api/changes/analysis", ({ request }) => {
+			const search = Object.fromEntries(new URL(request.url).searchParams);
+			if (!search.comparison) return Response.json(fixture());
+			requests.push(search);
+			return Response.json(fixture([]));
+		}),
+	);
+	const user = observe("src/a.ts");
+	await screen.findByRole("heading", { name: "src/a.ts" });
+	const picker = screen.getByRole("button", { name: "Change comparison" });
+	async function open() {
+		await user.click(picker);
+		await user.click(await screen.findByRole("menuitem", { name: "Commits" }));
+		return within(await screen.findByRole("dialog", { name: "Compare commits" }));
+	}
+
+	const dialog = await open();
+	const repository = dialog.getByRole("combobox", { name: "Repository" });
+	const commit = dialog.getByRole("textbox", { name: "Commit" });
+	const submit = dialog.getByRole("button", { name: "Open comparison" });
+	expect(repository).toBeDisabled();
+	expect(submit).toBeDisabled();
+
+	await user.click(commit);
+	await user.paste(`${projectUrl}/-/merge_requests/12`);
+	expect(submit).toBeEnabled();
+	expect(dialog.getByText("Repository will be detected from the commit link.")).toBeVisible();
+	await user.click(submit);
+	expect(commit).toHaveFocus();
+	expect(dialog.getByText(/HTTPS link to a GitLab commit/)).toBeVisible();
+	expect(resolvedUrls).toEqual([]);
+
+	await user.clear(commit);
+	await user.paste(commitLink);
+	await user.click(submit);
+	expect(await dialog.findByText(/HTTPS link to a GitLab commit/)).toBeVisible();
+
+	resolveMode = "unavailable";
+	await user.click(submit);
+	expect(await dialog.findByText(/commit link is unavailable/)).toBeVisible();
+
+	resolveMode = "defer";
+	await user.click(submit);
+	expect(await dialog.findByText("Resolving commit link…")).toBeVisible();
+	expect(submit).toBeDisabled();
+	await user.click(dialog.getByRole("button", { name: "Cancel" }));
+	await waitFor(() => expect(screen.queryByRole("dialog", { name: "Compare commits" })).not.toBeInTheDocument());
+	expect(requests).toEqual([]);
+
+	resolveMode = "ok";
+	const reopened = await open();
+	const reopenedCommit = reopened.getByRole("textbox", { name: "Commit" });
+	await user.click(reopenedCommit);
+	await user.paste(`  ${commitLink}  `);
+	await user.click(reopened.getByRole("button", { name: "Open comparison" }));
+
+	expect(await details().findByText("There are no changed entries in this commit comparison.")).toBeVisible();
+	expect(requests).toEqual([{ comparison: "git-commits", repo: "tools/extensions", mode: "single", commit: sha }]);
+	expect(resolvedUrls).toEqual([commitLink, commitLink, commitLink, commitLink]);
+	expect(new URLSearchParams(window.location.search).get("repo")).toBe("tools/extensions");
+	expect(new URLSearchParams(window.location.search).get("commit")).toBe(sha);
+});

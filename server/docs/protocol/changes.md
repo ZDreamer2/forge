@@ -81,6 +81,15 @@ patch-size refusals use the file result variants below.
 
 ### Local Git commits
 
+`GET /changes/git-commits/resolve?url=<link>` and HEAD resolve a canonical
+`https://<configured authority>/<namespace>/<project>/-/commit/<sha>` URL
+(optional `?query` and `#fragment` are ignored) to one declared repository and
+single-commit selection `{kind: "git-commits", repository, mode: "single", commit}`
+with `Cache-Control: no-store`. Matching probes available declared repositories'
+effective fetch origins using only the configured GitLab origin (no metadata
+token or remote fetch). Invalid link spelling or origin returns 400; unconfigured
+origin or no unique matching declaration returns 503 `comparison_unavailable`.
+
 Select one available declared repository. Use `.` for the workspace participant.
 Each revision accepts one Git commit expression of up to 1024 UTF-8 bytes, including
 refs, SHAs, tags, ancestry, peeling and reflogs. Option-like inputs, NUL or line

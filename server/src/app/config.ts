@@ -9,6 +9,7 @@ export interface Config {
 	readonly userConfigDirectory: string;
 	readonly port: number;
 	readonly developer: string | undefined;
+	readonly gitLabOrigin: string | undefined;
 	readonly gitLabMr: Readonly<{ origin: string; token: string }> | undefined;
 }
 
@@ -37,6 +38,7 @@ export async function loadConfig({ workspace, cwd, env }: ConfigInput): Promise<
 	const xdg = env.XDG_CONFIG_HOME;
 	const userConfigDirectory = join(xdg && isAbsolute(xdg) ? xdg : join(env.HOME || homedir(), ".config"), "zd-forge");
 	const developer = env.BC_AI_AGENT_DEV_NAME || dotenv.BC_AI_AGENT_DEV_NAME;
+	const gitLabOrigin = gitLabOriginSetting(env.ZD_AI_FORGE_GITLAB_ORIGIN ?? dotenv.ZD_AI_FORGE_GITLAB_ORIGIN);
 	return Object.freeze({
 		root,
 		configPath,
@@ -44,19 +46,22 @@ export async function loadConfig({ workspace, cwd, env }: ConfigInput): Promise<
 		userConfigDirectory,
 		port: Number(value),
 		developer: developerFolder(developer),
-		gitLabMr: gitLabMrSettings(
-			env.ZD_AI_FORGE_GITLAB_ORIGIN ?? dotenv.ZD_AI_FORGE_GITLAB_ORIGIN,
-			env.GITLAB_TOKEN ?? dotenv.GITLAB_TOKEN,
-		),
+		gitLabOrigin,
+		gitLabMr: gitLabMrSettings(gitLabOrigin, env.GITLAB_TOKEN ?? dotenv.GITLAB_TOKEN),
 	});
+}
+
+function gitLabOriginSetting(origin: string | undefined): string | undefined {
+	if (!origin) return undefined;
+	// Validate the original spelling before URL normalizes path segments or separators.
+	if (!/^https:\/\/(?:[a-z0-9.-]+|\[[0-9a-f:]+\])(?::[0-9]+)?\/?$/i.test(origin)) return undefined;
+	const url = URL.parse(origin);
+	return url && url.port !== "0" ? url.origin : undefined;
 }
 
 function gitLabMrSettings(origin: string | undefined, token: string | undefined): Config["gitLabMr"] {
 	if (!origin || !token || !/^[!-~]+$/.test(token)) return undefined;
-	// Validate the original spelling before URL normalizes path segments or separators.
-	if (!/^https:\/\/(?:[a-z0-9.-]+|\[[0-9a-f:]+\])(?::[0-9]+)?\/?$/i.test(origin)) return undefined;
-	const url = URL.parse(origin);
-	return url && url.port !== "0" ? Object.freeze({ origin: url.origin, token }) : undefined;
+	return Object.freeze({ origin, token });
 }
 
 function developerFolder(value: string | undefined): string | undefined {

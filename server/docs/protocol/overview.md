@@ -25,7 +25,7 @@ Failures use `{ "error": { "code": "...", "message": "..." } }`:
 | 404 | `not_found` | Unknown operation. |
 | 405 | `method_not_allowed` | Unsupported method on a known operation; `Allow` lists supported methods. |
 | 500 | `internal_error` | Operation failure. |
-| 503 | `comparison_unavailable` | The GitLab MR link or selected comparison could not be resolved or opened. |
+| 503 | `comparison_unavailable` | The GitLab link or selected comparison could not be resolved or opened. |
 | 503 | `internal_error` | Hosted hub registrations initially unavailable. |
 
 Routing/middleware share this envelope. Messages omit stacks, environment values
@@ -333,6 +333,13 @@ fields, payload semantics and limits.
 `GET /changes/gitlab-mr/resolve?url=<link>` and HEAD map a pasted GitLab URL to
 one declared repository and MR IID. Follow the [GitLab MR contract](changes.md#gitlab-merge-requests)
 for link syntax, recoverable failures, exact pinned review and storage effects.
+
+#### Resolve a GitLab commit link
+
+`GET /changes/git-commits/resolve?url=<link>` and HEAD map a pasted GitLab commit
+URL to one declared repository and single-commit selection without fetching from
+remote. Follow the [local Git commit contract](changes.md#local-git-commits) for
+link syntax and recoverable failures.
 
 ## Future capabilities
 

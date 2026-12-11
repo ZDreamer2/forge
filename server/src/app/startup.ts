@@ -2,12 +2,14 @@ import { basename } from "node:path";
 import { createChunkPlans } from "../components/chunk-plans/index.ts";
 import {
 	createChunkPlanComparison,
+	createGitCommitLinkResolver,
 	createGitCommitsComparisonFactory,
 	createGitLabMrAcquisition,
 	createGitLabMrComparisonFactory,
 	createWorkingComparison,
 	type DiscoveredComparison,
 	GitLabMrError,
+	LocalGitComparisonError,
 } from "../components/comparison/index.ts";
 import { CurrentIssueTargetChangedError, createConfiguration } from "../components/configuration/index.ts";
 import { createIssueChoices, resolveCurrentIssue } from "../components/current-issue/index.ts";
@@ -58,6 +60,15 @@ export async function start(options: Options) {
 	const git = createGitProcess(options.env);
 	const repositories = await resolveRepositories(config.root, workspaceConfig.repositories, git);
 	const snapshot = Object.freeze({ root: config.root, name, workspaceConfig, repositories, guidance });
+	const resolveGitCommitLink =
+		config.gitLabOrigin !== undefined
+			? createGitCommitLinkResolver({
+					origin: config.gitLabOrigin,
+					workspaceRoot: config.root,
+					repositories,
+					git,
+				})
+			: undefined;
 	const acquisition =
 		config.gitLabMr &&
 		createGitLabMrAcquisition({
@@ -129,7 +140,7 @@ export async function start(options: Options) {
 	}
 	const catalogRequests = createRequestRuns({ operation: "ChunkPlan catalog" });
 	const changesRequests = createRequestRuns({ operation: "Workspace changes" });
-	const gitLabLinkRequests = createRequestRuns({ operation: "GitLab merge request link resolution" });
+	const gitLabLinkRequests = createRequestRuns({ operation: "GitLab link resolution" });
 	const collection = createCollection<DiscoveredComparison>({
 		collect: (signal, selection, previous, invalidatePrevious) =>
 			selectComparison(selection).discover(signal, previous, invalidatePrevious),
@@ -188,6 +199,14 @@ export async function start(options: Options) {
 						(signal, own) => own(acquisition.resolveLink(url, signal)),
 						clientSignal,
 						new GitLabMrError("GitLab merge request link resolution timed out"),
+					)),
+			resolveGitCommit:
+				resolveGitCommitLink &&
+				((url, clientSignal) =>
+					gitLabLinkRequests.run(
+						(signal, own) => own(resolveGitCommitLink(url, signal)),
+						clientSignal,
+						new LocalGitComparisonError("GitLab commit link resolution timed out"),
 					)),
 			changesRequests,
 			analysis,
