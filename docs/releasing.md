@@ -2,6 +2,14 @@
 
 ## Release notes
 
+- `0.4.1`: read full files in View mode, preview rendered or raw Markdown, and
+  see Markdown file sizes and size changes in KiB in the tree. Use Ctrl+` to
+  copy the selected path. Paste a GitLab commit URL into Single commit review
+  to open a commit already present in a declared local checkout. Existing
+  workspace, guide and hub settings are unchanged. GitLab commit links require
+  `ZD_AI_FORGE_GITLAB_ORIGIN` but do not require a GitLab token. The bundled
+  client and server ship together; API consumers of `characterDelta` must use
+  `markdownBytes` instead.
 - `0.4.0`: review current-issue ChunkPlans, pinned GitLab merge request diffs and
   local commits or commit ranges from the comparison picker. The header shows
   and can switch the current issue without closing the review. Working Changes
