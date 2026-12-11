@@ -14,8 +14,8 @@ import type { AnalysisNode, AnalysisResult } from "../../tree-analysis/index.ts"
 import type { RepositoryResolution } from "../../workspace-repositories/index.ts";
 import type { WorkspaceTree } from "../../workspace-tree/index.ts";
 import { parseComparisonQuery } from "./comparison-query.ts";
-import { parseFileQuery } from "./file-query.ts";
-import { workspaceFileDiff } from "./file-wire.ts";
+import { parseFileContentQuery, parseFileQuery } from "./file-query.ts";
+import { workspaceFileContent, workspaceFileDiff } from "./file-wire.ts";
 import { apiError, workspaceAnalysis, workspaceChanges, workspaceIdentity } from "./wire.ts";
 
 export type WorkspaceRouteDeps = {
@@ -83,7 +83,7 @@ export function createWorkspaceRoutes({
 				const discovery = await discoverComparison(selection, true);
 				signal.throwIfAborted();
 				const { tree, currentByteSize, diagnostics, comparison } = await own(
-					discovery.materialize({ signal, characterDeltas: true }),
+					discovery.materialize({ signal, markdownBytes: true }),
 				);
 				const analyzed = await analyze(tree, {
 					signal,
@@ -115,6 +115,20 @@ export function createWorkspaceRoutes({
 		);
 		return context.json(workspaceFileDiff(root, result));
 	});
+	routes.get("/changes/file/content", async (context) => {
+		const query = parseFileContentQuery(context.req.url);
+		if (!query) return context.json(apiError("invalid_request"), 400);
+		const result = await fileRequests.run(
+			async (signal, own) => {
+				const discovery = await discoverComparison(query.selection, false);
+				signal.throwIfAborted();
+				return own(discovery.fileContent({ path: query.path, signal }));
+			},
+			context.req.raw.signal,
+			comparisonTimeout(query.selection),
+		);
+		return context.json(workspaceFileContent(root, result));
+	});
 	routes.get("/changes/gitlab-mr/resolve", async (context) => {
 		context.header("Cache-Control", "no-store");
 		const query = new URL(context.req.url).searchParams;
@@ -124,7 +138,14 @@ export function createWorkspaceRoutes({
 		const { kind, repository, iid } = await resolveGitLabMr(url, context.req.raw.signal);
 		return context.json({ kind, repository, iid } satisfies GitLabMrSelection);
 	});
-	for (const path of ["/workspace", "/changes", "/changes/analysis", "/changes/file", "/changes/gitlab-mr/resolve"]) {
+	for (const path of [
+		"/workspace",
+		"/changes",
+		"/changes/analysis",
+		"/changes/file",
+		"/changes/file/content",
+		"/changes/gitlab-mr/resolve",
+	]) {
 		routes.all(path, (context) => {
 			context.header("Allow", "GET, HEAD");
 			return context.json(apiError("method_not_allowed"), 405);

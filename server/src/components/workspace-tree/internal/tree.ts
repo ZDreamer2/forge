@@ -90,16 +90,23 @@ export class WorkspaceTree {
 		) {
 			throw new TypeError("Line statistics must be nonnegative safe integers");
 		}
-		if (
-			entry.characterDelta !== undefined &&
-			entry.characterDelta !== null &&
-			!Number.isSafeInteger(entry.characterDelta)
-		) {
-			throw new TypeError("Character delta must be a signed safe integer or null");
+		if (entry.markdownBytes !== undefined && entry.markdownBytes !== null) {
+			const { base, current } = entry.markdownBytes;
+			const validByte = (value: number | null) => value === null || (Number.isSafeInteger(value) && value >= 0);
+			if (!validByte(base) || !validByte(current) || (base === null && current === null)) {
+				throw new TypeError("Markdown bytes must carry nonnegative safe integers (or null) with at least one side");
+			}
 		}
 		const node: StoredEntryNode = {
 			path: entry.path,
-			...(entry.characterDelta === undefined ? {} : { characterDelta: entry.characterDelta }),
+			...(entry.markdownBytes === undefined
+				? {}
+				: {
+						markdownBytes:
+							entry.markdownBytes === null
+								? null
+								: Object.freeze({ base: entry.markdownBytes.base, current: entry.markdownBytes.current }),
+					}),
 			repo: entry.repo,
 			...(entry.kind === undefined ? {} : { kind: entry.kind }),
 			...(entry.from === undefined ? {} : { from: entry.from }),

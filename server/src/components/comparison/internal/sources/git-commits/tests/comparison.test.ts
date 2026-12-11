@@ -180,14 +180,19 @@ test("reads a SHA-256 root commit without storing an empty tree or blob", async 
 		assert.ok(!before.has(`.git/objects/${oid.slice(0, 2)}/${oid.slice(2)}`));
 	}
 	const discovery = await (await f.source(single("HEAD"))).discover(signal());
-	const { comparison, tree } = await discovery.materialize({ signal: signal(), characterDeltas: true });
+	const { comparison, tree } = await discovery.materialize({ signal: signal(), markdownBytes: true });
 	assert.deepEqual(comparison, { kind: "git-commits", repository: ".", base: null, head });
-	assert.equal(tree.nodes.get("root.md")?.characterDelta, 7);
+	assert.deepEqual(tree.nodes.get("root.md")?.markdownBytes, { base: null, current: Buffer.byteLength("root ☃\n") });
 	const file = await discovery.fileDiff({ path: "root.md", context: "all", signal: signal() });
 	assert.equal(file.kind, "text");
 	assert.deepEqual(file.baseline, { kind: "empty-tree" });
 	assert.match(file.patch, /^\+root ☃$/m);
 	assert.deepEqual(file.comparison, comparison);
+	const content = await discovery.fileContent({ path: "root.md", signal: signal() });
+	assert.equal(content.kind, "text");
+	assert.equal(content.side, "current");
+	assert.equal(content.content, "root ☃\n");
+	assert.deepEqual(content.comparison, comparison);
 	assert.deepEqual(await discovery.fileDiff({ path: "missing.md", context: 3, signal: signal() }), {
 		kind: "not_changed",
 		comparison,
@@ -268,7 +273,7 @@ test("uses each finalized pair for literal paths, crossing renames, and director
 	await f.put(`scope/${unusual}`, "different working bytes\n");
 	const source = await f.source(range(base, head), f.git, [{ path: "." }, { path: "child" }]);
 	const discovery = await source.discover(signal());
-	const { tree, currentByteSize } = await discovery.materialize({ signal: signal(), characterDeltas: true });
+	const { tree, currentByteSize } = await discovery.materialize({ signal: signal(), markdownBytes: true });
 	assert.deepEqual(
 		tree.entries.map(({ path, kind }) => [path, kind]),
 		[
@@ -283,13 +288,27 @@ test("uses each finalized pair for literal paths, crossing renames, and director
 	);
 	const node = tree.nodes.get(unusual);
 	assert.ok(node);
-	assert.equal(node.characterDelta, 10);
+	assert.deepEqual(node.markdownBytes, {
+		base: Buffer.byteLength("old\n"),
+		current: Buffer.byteLength("pinned head ☃\n"),
+	});
 	assert.equal(await currentByteSize(node, signal()), Buffer.byteLength("pinned head ☃\n"));
 	assert.equal(node.current?.codebase?.id, "review");
 	assert.equal(tree.nodes.get("directory.md")?.current?.kind, "directory");
 	const binary = await discovery.fileDiff({ path: "binary.bin", context: 3, signal: signal() });
 	assert.equal(binary.kind, "unsupported");
 	assert.equal(binary.reason, "binary");
+	const binaryContent = await discovery.fileContent({ path: "binary.bin", signal: signal() });
+	assert.equal(binaryContent.kind, "unsupported");
+	assert.equal(binaryContent.reason, "binary");
+	const deletedContent = await discovery.fileContent({ path: "outgoing.txt", signal: signal() });
+	assert.equal(deletedContent.kind, "text");
+	assert.equal(deletedContent.side, "base");
+	assert.equal(deletedContent.content, "outgoing rename\n");
+	const unusualContent = await discovery.fileContent({ path: unusual, signal: signal() });
+	assert.equal(unusualContent.kind, "text");
+	assert.equal(unusualContent.side, "current");
+	assert.equal(unusualContent.content, "pinned head ☃\n");
 	assert.deepEqual(binary.statistics, { added: 0, removed: 0, binary: true });
 	assert.deepEqual(binary.statistics, tree.nodes.get("binary.bin")?.statistics);
 
@@ -337,7 +356,7 @@ test("ignores checkout and global attributes while preserving non-CR whitespace"
 	await f.put("scope/edited.md", "uncommitted\n");
 	const before = await snapshotFiles(f.checkout);
 	const discovery = await (await f.source(range(base, head))).discover(signal());
-	const { tree } = await discovery.materialize({ signal: signal(), characterDeltas: true });
+	const { tree } = await discovery.materialize({ signal: signal(), markdownBytes: true });
 	for (const context of [3, "all"] as const) {
 		const eol = await discovery.fileDiff({ path: "eol.md", context, signal: signal() });
 		assert.equal(eol.kind, "metadata_only");
@@ -353,8 +372,18 @@ test("ignores checkout and global attributes while preserving non-CR whitespace"
 			assert.match(file.patch, /\+new\n/);
 		}
 	}
-	assert.equal(tree.nodes.get("eol.md")?.characterDelta, 0);
-	assert.equal(tree.nodes.get("edited.md")?.characterDelta, -2);
+	assert.deepEqual(tree.nodes.get("eol.md")?.markdownBytes, {
+		base: Buffer.byteLength("one\r\nlast\r\n"),
+		current: Buffer.byteLength("one\nlast\n"),
+	});
+	assert.deepEqual(tree.nodes.get("edited.md")?.markdownBytes, {
+		base: Buffer.byteLength("unchanged\r\nline  \r\nlast\r\n"),
+		current: Buffer.byteLength("unchanged\nline \nlast\n"),
+	});
+	const eolContent = await discovery.fileContent({ path: "eol.md", signal: signal() });
+	assert.equal(eolContent.kind, "text");
+	assert.equal(eolContent.side, "current");
+	assert.equal(eolContent.content, "one\nlast\n");
 	assert.deepEqual(await snapshotFiles(f.checkout), before);
 	assert.deepEqual(await readdir(f.scratchRoot), []);
 });

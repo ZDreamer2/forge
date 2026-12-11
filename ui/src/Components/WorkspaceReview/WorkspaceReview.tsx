@@ -7,7 +7,7 @@ import { CurrentIssue } from "./Components/CurrentIssue/CurrentIssue";
 import { SelectionViewer, SelectionViewerScope } from "./Components/SelectionViewer/SelectionViewer";
 import { ServerSwitcher } from "./Components/ServerSwitcher/ServerSwitcher";
 import emblem from "./Internal/Assets/forge-emblem.svg";
-import { analyzeChanges, importanceOf, initialFilters } from "./Internal/changeAnalysis";
+import { analyzeChanges, importanceOf, initialFilters, resolveSelection } from "./Internal/changeAnalysis";
 import {
 	type ComparisonSelection,
 	comparisonIdentity,
@@ -169,6 +169,48 @@ export function WorkspaceReview({
 		})();
 	}
 
+	const copyPathRef = useRef(copyPath);
+	copyPathRef.current = copyPath;
+	let copyablePath = "";
+	if (!invalidSelection && changeAnalysis && selectedPath) {
+		const diagnostic = changeAnalysis.diagnostics?.find((entry) => "path" in entry && entry.path === selectedPath);
+		if (diagnostic && "path" in diagnostic) {
+			copyablePath = diagnostic.path;
+		} else {
+			const subject = resolveSelection(review, selectedPath);
+			const absentHistoricalPath =
+				!subject?.node &&
+				(comparison.kind === "git-commits" || (comparison.kind === "gitlab-mr" && selectedPath !== "."));
+			if (!absentHistoricalPath && subject) copyablePath = subject.path;
+		}
+	}
+
+	useEffect(() => {
+		const isEditable = (element: EventTarget | null): boolean => {
+			if (!(element instanceof HTMLElement)) return false;
+			const tag = element.tagName;
+			return tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || element.isContentEditable;
+		};
+		const onKeyDown = (event: KeyboardEvent) => {
+			if (
+				!event.ctrlKey ||
+				event.altKey ||
+				event.shiftKey ||
+				event.metaKey ||
+				!(event.code === "Backquote" || (!event.code && event.key === "`"))
+			) {
+				return;
+			}
+			if (document.querySelector('[role="dialog"][aria-modal="true"], dialog[open]')) return;
+			if (isEditable(event.target) || isEditable(document.activeElement)) return;
+			if (!copyablePath) return;
+			event.preventDefault();
+			copyPathRef.current(copyablePath);
+		};
+		window.addEventListener("keydown", onKeyDown);
+		return () => window.removeEventListener("keydown", onKeyDown);
+	}, [copyablePath]);
+
 	function openMr(selection: GitLabMrSelection, link: string) {
 		const next = comparisonIdentity(selection);
 		setResolvedLink({ identity: next, link });
@@ -215,6 +257,10 @@ export function WorkspaceReview({
 							<li>
 								<kbd>Ctrl+Click name</kbd>
 								<span>Select and copy path</span>
+							</li>
+							<li>
+								<kbd>Ctrl + `</kbd>
+								<span>Copy selected file or folder path</span>
 							</li>
 							<li>
 								<kbd>Ctrl+Click triangle</kbd>

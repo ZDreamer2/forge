@@ -1,4 +1,5 @@
 import { resolve } from "node:path";
+import { FILE_CONTENT_LIMIT } from "../../../../../../lib/git/index.ts";
 import type { RootedCodebase } from "../../../../../workspace-config/index.ts";
 import type { RepositoryResolution } from "../../../../../workspace-repositories/index.ts";
 import { createWorkspaceTree, type TreeNode } from "../../../../../workspace-tree/index.ts";
@@ -6,6 +7,8 @@ import type { ComparisonSource } from "../../../comparison-source.ts";
 import type {
 	ChunkPlanIdentity,
 	ComparisonDiagnostic,
+	FileContentMetadata,
+	FileContentResult,
 	FileDiffMetadata,
 	FileDiffResult,
 	FilePatchContext,
@@ -40,13 +43,10 @@ export function createChunkPlanComparison(deps: Deps): ComparisonSource {
 			entry.action === "CREATE"
 				? await local.absence(entry.path, signal)
 				: await local.read(entry.path, 8 * 1024 * 1024, signal);
-		const pair = syntheticPair(
-			entry,
-			"text" in content && typeof content.text === "string" ? content.text : "",
-			context,
-		);
+		const baselineText = "text" in content && typeof content.text === "string" ? content.text : "";
+		const pair = syntheticPair(entry, baselineText, context);
 		signal.throwIfAborted();
-		return { ...pair, repo: content.repo };
+		return { ...pair, baselineText, repo: content.repo };
 	}
 	function diagnostic(
 		entry: PlanEntry,
@@ -64,7 +64,7 @@ export function createChunkPlanComparison(deps: Deps): ComparisonSource {
 			const entries = parsePlan(document.text, deps.planPath);
 			signal.throwIfAborted();
 			return {
-				async materialize({ signal, characterDeltas }) {
+				async materialize({ signal, markdownBytes }) {
 					const tree = createWorkspaceTree(treeContext);
 					const sizes = new Map<TreeNode, number>();
 					const diagnostics: ComparisonDiagnostic[] = [];
@@ -88,7 +88,7 @@ export function createChunkPlanComparison(deps: Deps): ComparisonSource {
 								...(entry.action === "CREATE" ? {} : { base: { kind: "file" as const } }),
 								...(entry.action === "DELETE" ? {} : { current: { kind: "file" as const } }),
 								statistics: pair.statistics,
-								...(characterDeltas && /\.md$/i.test(entry.path) ? { characterDelta: pair.characterDelta } : {}),
+								...(markdownBytes && /\.md$/i.test(entry.path) ? { markdownBytes: pair.markdownBytes } : {}),
 							});
 							if (node.current?.kind === "file") sizes.set(node, pair.currentBytes);
 						} catch (error) {
@@ -148,6 +148,53 @@ export function createChunkPlanComparison(deps: Deps): ComparisonSource {
 					return pair.statistics.added || pair.statistics.removed
 						? { ...metadata, kind: "text", patch: pair.patch }
 						: { ...metadata, kind: "metadata_only" };
+				},
+				async fileContent({ path, signal }): Promise<FileContentResult> {
+					signal.throwIfAborted();
+					const entry = entries.find((entry): entry is PlanEntry => "path" in entry && entry.path === path);
+					if (!entry) return { kind: "not_changed" };
+					let pair: Awaited<ReturnType<typeof acquire>>;
+					try {
+						pair = await acquire(entry, 3, signal);
+					} catch (error) {
+						return { kind: "unavailable", path, baseline, diagnostic: diagnostic(entry, error, signal) };
+					}
+					const ownership = createWorkspaceTree(treeContext).insert({
+						repo: pair.repo,
+						path,
+						base: entry.action === "CREATE" ? undefined : { kind: "file" },
+						current: entry.action === "DELETE" ? undefined : { kind: "file" },
+					});
+					const metadata: FileContentMetadata = {
+						path,
+						repo: pair.repo,
+						baseline,
+						changeKind: entry.action === "CREATE" ? "added" : entry.action === "DELETE" ? "deleted" : "modified",
+						base: {
+							path,
+							kind: "file",
+							present: entry.action !== "CREATE",
+							...(ownership.base?.codebase ? { codebase: ownership.base.codebase } : {}),
+						},
+						current: {
+							path,
+							kind: "file",
+							present: entry.action !== "DELETE",
+							...(ownership.current?.codebase ? { codebase: ownership.current.codebase } : {}),
+						},
+						statistics: pair.statistics,
+					};
+					const side: "base" | "current" = entry.action === "DELETE" ? "base" : "current";
+					const content =
+						entry.action === "CREATE"
+							? entry.notes
+							: entry.action === "DELETE"
+								? pair.baselineText
+								: entry.notes + pair.baselineText;
+					if (Buffer.byteLength(content) > FILE_CONTENT_LIMIT) {
+						return { ...metadata, kind: "unsupported", reason: "too_large", limitBytes: FILE_CONTENT_LIMIT };
+					}
+					return { ...metadata, kind: "text", side, content };
 				},
 			};
 		},

@@ -30,6 +30,12 @@
 	outline: 2px solid #267553;
 	outline-offset: -2px;
 }
+@media (max-width: 600px) {
+	.mode button {
+		font-size: 10px;
+		padding: 2px 5px;
+	}
+}
 .canvas {
 	container-type: inline-size;
 	min-width: 0;
@@ -81,4 +87,67 @@
 		monospace;
 	white-space: pre-wrap;
 	overflow-wrap: anywhere;
+}
+.deletedNotice {
+	margin: 0 0 10px;
+	padding: 7px 12px;
+	border: 1px solid #eadbb6;
+	border-radius: 6px;
+	background: #fdf9ee;
+	color: #7c622c;
+	font-size: 11px;
+}
+.viewCard {
+	border: 1px solid #e3e8e4;
+	border-radius: 6px;
+	overflow: hidden;
+	min-width: 0;
+	background: #fff;
+}
+.viewToolbar {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 12px;
+	padding: 6px 12px;
+	border-bottom: 1px solid #e3e8e4;
+	background: #fafbf9;
+	font-size: 11px;
+	color: #78827c;
+}
+.viewToolbarLabel {
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+.compactMode {
+	margin: 0;
+	padding: 1px;
+	min-width: 0;
+	display: flex;
+	flex-shrink: 0;
+	border: 1px solid #e3e8e4;
+	border-radius: 5px;
+	overflow: hidden;
+	background: #fff;
+}
+.compactMode button {
+	font:
+		10px / 1.5 system-ui,
+		sans-serif;
+	border: 0;
+	background: #fff;
+	padding: 3px 9px;
+	color: #78877c;
+	cursor: pointer;
+	border-radius: 4px;
+}
+.compactMode button[aria-pressed="true"] {
+	color: #267553;
+	background: #edf4ed;
+}
+.compactMode button:focus-visible {
+	outline: 2px solid #267553;
+	outline-offset: -2px;
 }

@@ -2,37 +2,66 @@ import type {
 	AnalysisWireNode,
 	FileBaseline,
 	HistoricalComparisonIdentity,
+	WorkspaceFileContent,
 	WorkspaceFileDiff,
 } from "@forge/api-contract";
 import { Button } from "@mantine/core";
-import type { FileDiffMetadata, FileDiffOptions } from "@pierre/diffs";
-import { createContext, type ReactElement, type ReactNode, useContext, useEffect, useRef, useState } from "react";
+import type { FileDiffMetadata, FileDiffOptions, FileOptions } from "@pierre/diffs";
+import {
+	createContext,
+	type ReactElement,
+	type ReactNode,
+	useCallback,
+	useContext,
+	useEffect,
+	useRef,
+	useState,
+} from "react";
+import { reportUnexpectedError } from "../../../../../../Lib/Report/Report";
 import { type ComparisonSelection, sameHistoricalPin, workingChanges } from "../../../../Internal/comparisonSelection";
-import { useSelectedFile } from "../../../../Lib/ChangeSetData/ChangeSetData";
+import { useSelectedFile, useSelectedFileContent } from "../../../../Lib/ChangeSetData/ChangeSetData";
+import { MarkdownPreview } from "./Components/MarkdownPreview/MarkdownPreview";
 import styles from "./FileDiff.module.css";
 import type { TextObservation } from "./Internal/pierreAdapter";
-import { createRenderer, prepareHighlight } from "./Internal/pierreRenderer";
+import { createFileRenderer, createRenderer, prepareHighlight } from "./Internal/pierreRenderer";
 import { type ContextPresentation, type ContextRequest, useDiffPresentation } from "./Internal/useDiffPresentation";
 
-type Mode = "unified" | "split";
-const ModeContext = createContext<{ mode: Mode; setMode: (mode: Mode) => void }>({
+type DiffMode = "unified" | "split";
+type Mode = DiffMode | "view";
+type MarkdownMode = "rendered" | "raw";
+
+const ModeContext = createContext<{
+	mode: Mode;
+	setMode: (mode: Mode) => void;
+	markdownMode: MarkdownMode;
+	setMarkdownMode: (mode: MarkdownMode) => void;
+}>({
 	mode: "unified",
 	setMode: () => {},
+	markdownMode: "rendered",
+	setMarkdownMode: () => {},
 });
 
-/** Mount once for a review; selection and observations reset the diff, not its mode. */
+function isMarkdownPath(path: string) {
+	return /\.md$/i.test(path);
+}
+
+/** Mount once for a review; selection and observations reset the file session, not its mode preferences. */
 export function FileDiffScope({ children }: { children: ReactNode }) {
 	const [mode, setMode] = useState<Mode>("unified");
-	return <ModeContext.Provider value={{ mode, setMode }}>{children}</ModeContext.Provider>;
+	const [markdownMode, setMarkdownMode] = useState<MarkdownMode>("rendered");
+	return (
+		<ModeContext.Provider value={{ mode, setMode, markdownMode, setMarkdownMode }}>{children}</ModeContext.Provider>
+	);
 }
 
 export function FileDiffMode() {
 	const { mode, setMode } = useContext(ModeContext);
 	return (
-		<fieldset className={styles.mode} aria-label="Diff view">
-			{(["unified", "split"] as const).map((value) => (
+		<fieldset className={styles.mode} aria-label="File view mode">
+			{(["unified", "split", "view"] as const).map((value) => (
 				<button key={value} type="button" aria-pressed={mode === value} onClick={() => setMode(value)}>
-					{value === "unified" ? "Unified" : "Split"}
+					{value === "unified" ? "Unified" : value === "split" ? "Split" : "View"}
 				</button>
 			))}
 		</fieldset>
@@ -44,12 +73,36 @@ export function FileDiff({
 	summary,
 	comparison = workingChanges,
 	pin,
+	onNavigatePath,
 }: {
 	comparison?: ComparisonSelection;
 	pin?: HistoricalComparisonIdentity | undefined;
 	path: string;
 	summary: AnalysisWireNode;
 	onRefresh?: () => void;
+	onNavigatePath?: ((path: string) => void) | undefined;
+}) {
+	const { mode } = useContext(ModeContext);
+	if (mode === "view") {
+		return (
+			<FullFileView path={path} summary={summary} comparison={comparison} pin={pin} onNavigatePath={onNavigatePath} />
+		);
+	}
+	return <DiffView path={path} summary={summary} comparison={comparison} pin={pin} diffMode={mode} />;
+}
+
+function DiffView({
+	path,
+	summary,
+	comparison,
+	pin,
+	diffMode,
+}: {
+	comparison: ComparisonSelection;
+	pin?: HistoricalComparisonIdentity | undefined;
+	path: string;
+	summary: AnalysisWireNode;
+	diffMode: DiffMode;
 }) {
 	const data = useSelectedFile(path, comparison);
 	const { file, complete } = data;
@@ -81,6 +134,7 @@ export function FileDiff({
 						<TextDiff
 							key={data.observation}
 							observation={observation}
+							diffMode={diffMode}
 							complete={complete.data}
 							contextRequest={{
 								failed: complete.isError,
@@ -91,7 +145,7 @@ export function FileDiff({
 							reload={() => void data.reload()}
 						/>
 					) : (
-						<p>{explanation(observation)}</p>
+						<p>{diffExplanation(observation)}</p>
 					)}
 				</>
 			)}
@@ -99,7 +153,101 @@ export function FileDiff({
 	);
 }
 
-function explanation(observation: WorkspaceFileDiff) {
+function FullFileView({
+	path,
+	summary,
+	comparison,
+	pin,
+	onNavigatePath,
+}: {
+	comparison: ComparisonSelection;
+	pin?: HistoricalComparisonIdentity | undefined;
+	path: string;
+	summary: AnalysisWireNode;
+	onNavigatePath?: ((path: string) => void) | undefined;
+}) {
+	const data = useSelectedFileContent(path, comparison);
+	const { content } = data;
+	const { markdownMode, setMarkdownMode } = useContext(ModeContext);
+	const historical = comparison.kind === "gitlab-mr" || comparison.kind === "git-commits";
+	const mismatched =
+		content.data && historical && (pin?.kind !== comparison.kind || !sameHistoricalPin(content.data.comparison, pin));
+	const observation = mismatched ? undefined : content.data;
+	const markdown = isMarkdownPath(path);
+	return (
+		<section aria-label="File view" className={styles.diff}>
+			{content.isFetching && <p role="status">{content.data ? "Updating file…" : "Loading file…"}</p>}
+			{content.isError && !mismatched && (
+				<div role="alert">
+					{observation ? "File content is stale. " : ""}Could not load file.{" "}
+					<Button size="compact-xs" variant="subtle" onClick={() => void data.reload()} disabled={content.isFetching}>
+						Retry file
+					</Button>
+				</div>
+			)}
+			{mismatched && (
+				<p role="alert">
+					This file response does not match the {comparison.kind === "git-commits" ? "commit pair" : "saved diff"} in
+					the change summary. Use Refresh beside the comparison selector.
+				</p>
+			)}
+			{observation && (
+				<>
+					<ObservationFacts observation={observation} summary={summary} />
+					{observation.kind === "text" ? (
+						<>
+							{observation.side === "base" && (
+								<p className={styles.deletedNotice} role="status">
+									Deleted file — showing baseline content.
+								</p>
+							)}
+							<div className={styles.viewCard}>
+								{markdown && (
+									<div className={styles.viewToolbar}>
+										<span className={styles.viewToolbarLabel}>
+											{markdownMode === "rendered" ? "Markdown preview" : "Markdown source"}
+										</span>
+										<fieldset className={styles.compactMode} aria-label="Markdown view">
+											{(["rendered", "raw"] as const).map((value) => (
+												<button
+													key={value}
+													type="button"
+													aria-pressed={markdownMode === value}
+													onClick={() => setMarkdownMode(value)}
+												>
+													{value === "rendered" ? "Rendered" : "Markdown"}
+												</button>
+											))}
+										</fieldset>
+									</div>
+								)}
+								{markdown && markdownMode === "rendered" ? (
+									<MarkdownPreview
+										key={data.observation}
+										content={observation.content}
+										filePath={path}
+										onNavigatePath={onNavigatePath}
+									/>
+								) : (
+									<FullTextSurface
+										key={data.observation}
+										name={path}
+										contents={observation.content}
+										reload={() => void data.reload()}
+									/>
+								)}
+							</div>
+						</>
+					) : (
+						<p>{contentExplanation(observation)}</p>
+					)}
+				</>
+			)}
+		</section>
+	);
+}
+
+function diffExplanation(observation: WorkspaceFileDiff) {
 	if (observation.kind === "not_changed") return "This entry is no longer changed. Refresh the change summary.";
 	if (observation.kind === "unavailable")
 		return `${observation.diagnostic.action} ${observation.path}: ${observation.diagnostic.message}`;
@@ -109,6 +257,19 @@ function explanation(observation: WorkspaceFileDiff) {
 		if (observation.reason === "binary") return "Binary file. A text diff is unavailable.";
 		if (observation.reason === "encoding") return "This patch uses an unsupported text encoding.";
 		return `This patch exceeds the text size limit${observation.limitBytes ? ` (${observation.limitBytes} bytes)` : ""}.`;
+	}
+	return "";
+}
+
+function contentExplanation(observation: WorkspaceFileContent) {
+	if (observation.kind === "not_changed") return "This entry is no longer changed. Refresh the change summary.";
+	if (observation.kind === "unavailable")
+		return `${observation.diagnostic.action} ${observation.path}: ${observation.diagnostic.message}`;
+	if (observation.kind === "unsupported") {
+		if (observation.reason === "binary") return "Binary file. A text view is unavailable.";
+		if (observation.reason === "encoding") return "This file uses an unsupported text encoding.";
+		if (observation.reason === "non_text") return "This entry is not a viewable text file.";
+		return `This file exceeds the text size limit${observation.limitBytes ? ` (${observation.limitBytes} bytes)` : ""}.`;
 	}
 	return "";
 }
@@ -126,7 +287,9 @@ function baselineLabel(baseline: FileBaseline): string {
 	}
 }
 
-function observationLabel(observation: Exclude<WorkspaceFileDiff, { kind: "not_changed" | "unavailable" }>): string {
+type FileObservation = WorkspaceFileDiff | WorkspaceFileContent;
+
+function observationLabel(observation: Exclude<FileObservation, { kind: "not_changed" | "unavailable" }>): string {
 	const pin = observation.comparison;
 	if (pin?.kind === "gitlab-mr") return `Historical observation of saved diff ${pin.versionId}.`;
 	if (pin?.kind === "git-commits") return `Historical observation of commit ${pin.head}.`;
@@ -135,7 +298,7 @@ function observationLabel(observation: Exclude<WorkspaceFileDiff, { kind: "not_c
 		: "File responses are live observations.";
 }
 
-function ObservationFacts({ observation, summary }: { observation: WorkspaceFileDiff; summary: AnalysisWireNode }) {
+function ObservationFacts({ observation, summary }: { observation: FileObservation; summary: AnalysisWireNode }) {
 	if (observation.kind === "not_changed") return null;
 	if (observation.kind === "unavailable")
 		return <p className={styles.notice}>Synthetic preview · ChunkPlan {observation.baseline.planPath}</p>;
@@ -196,19 +359,20 @@ function ObservationFacts({ observation, summary }: { observation: WorkspaceFile
 
 function TextDiff({
 	observation,
+	diffMode,
 	complete,
 	contextRequest,
 	loadComplete,
 	reload,
 }: {
 	observation: TextObservation;
+	diffMode: DiffMode;
 	complete: WorkspaceFileDiff | undefined;
 	contextRequest: ContextRequest;
 	loadComplete: () => void;
 	reload: () => void;
 }) {
 	const presentation = useDiffPresentation({ observation, complete, request: contextRequest });
-	const { mode } = useContext(ModeContext);
 	if (presentation.kind === "failed")
 		return (
 			<>
@@ -231,7 +395,7 @@ function TextDiff({
 	return (
 		<>
 			<ContextControls context={presentation.context} loadComplete={loadComplete} reload={reload} />
-			<DiffCanvas model={presentation.model} mode={mode} onError={presentation.onRenderError} />
+			<DiffCanvas model={presentation.model} mode={diffMode} onError={presentation.onRenderError} />
 		</>
 	);
 }
@@ -287,6 +451,16 @@ function ContextControls({
 	}
 }
 
+const sharedPierreCss = `
+	:host { --diffs-font-family: "JetBrains Mono", Consolas, monospace; --diffs-font-size: 12px; --diffs-line-height: 20px; color-scheme: light; }
+	@container (max-width: 160px) {
+		[data-overflow="wrap"] [data-separator-content] { min-width: 0; }
+		[data-overflow="wrap"] [data-column-number],
+		[data-overflow="wrap"] [data-gutter-buffer] { padding-inline: 4px 0; }
+		[data-overflow="wrap"] [data-line] { padding-inline: 0; }
+	}
+`;
+
 const renderOptions: FileDiffOptions<undefined, undefined> = {
 	disableErrorHandling: true,
 	theme: "github-light",
@@ -299,16 +473,99 @@ const renderOptions: FileDiffOptions<undefined, undefined> = {
 	tokenizeMaxLength: 100000,
 	lineDiffType: "none",
 	// Compact spacing must still reserve Pierre's 4px change bar before the first digit.
-	unsafeCSS: `
-		:host { --diffs-font-family: "JetBrains Mono", Consolas, monospace; --diffs-font-size: 12px; --diffs-line-height: 20px; color-scheme: light; }
-		@container (max-width: 160px) {
-			[data-overflow="wrap"] [data-separator-content] { min-width: 0; }
-			[data-overflow="wrap"] [data-column-number],
-			[data-overflow="wrap"] [data-gutter-buffer] { padding-inline: 4px 0; }
-			[data-overflow="wrap"] [data-line] { padding-inline: 0; }
-		}
-	`,
+	unsafeCSS: sharedPierreCss,
 };
+
+const fileRenderOptions: FileOptions<undefined, undefined> = {
+	disableErrorHandling: true,
+	theme: "github-light",
+	themeType: "light",
+	preferredHighlighter: "shiki-js",
+	disableFileHeader: true,
+	overflow: "wrap",
+	tokenizeMaxLineLength: 1000,
+	tokenizeMaxLength: 100000,
+	unsafeCSS: sharedPierreCss,
+};
+
+function FullTextSurface({ name, contents, reload }: { name: string; contents: string; reload: () => void }) {
+	const [failed, setFailed] = useState<{ error: unknown; fallback: "message" | "plain" }>();
+	const reported = useRef<{ error: unknown } | undefined>(undefined);
+	useEffect(() => {
+		if (failed && (!reported.current || reported.current.error !== failed.error)) {
+			reported.current = { error: failed.error };
+			reportUnexpectedError(failed.error);
+		}
+	}, [failed]);
+
+	// memo-reason: FileCanvas retains its Pierre File instance across unrelated renders;
+	// its error callback must remain stable so it does not tear down the Shadow DOM view.
+	const onRenderError = useCallback((error: unknown) => {
+		setFailed((previous) => previous ?? { error, fallback: "message" });
+	}, []);
+
+	if (failed) {
+		return (
+			<>
+				<div role="alert">
+					The file could not be rendered.{" "}
+					<Button size="compact-xs" variant="subtle" onClick={reload}>
+						Reload file
+					</Button>
+					<Button
+						size="compact-xs"
+						variant="subtle"
+						onClick={() =>
+							setFailed((previous) =>
+								previous ? { ...previous, fallback: previous.fallback === "message" ? "plain" : "message" } : previous,
+							)
+						}
+					>
+						{failed.fallback === "plain" ? "Hide plain text" : "Show plain text"}
+					</Button>
+				</div>
+				{failed.fallback === "plain" && (
+					<section aria-label="Plain text file">
+						<pre className={styles.plainPatch}>{contents}</pre>
+					</section>
+				)}
+			</>
+		);
+	}
+	return <FileCanvas name={name} contents={contents} onError={onRenderError} />;
+}
+
+function FileCanvas({
+	name,
+	contents,
+	onError,
+}: {
+	name: string;
+	contents: string;
+	onError: (error: unknown) => void;
+}) {
+	const host = useRef<HTMLDivElement>(null);
+	useEffect(() => {
+		let active = true;
+		let renderer: ReturnType<typeof createFileRenderer> | undefined;
+		const fail = (error: unknown) => {
+			if (active) onError(error);
+		};
+
+		void prepareHighlight(name)
+			.then(() => {
+				if (!active || !host.current) return;
+				renderer = createFileRenderer(fileRenderOptions, fail);
+				renderer.render({ file: { name, contents }, containerWrapper: host.current });
+			})
+			.catch(fail);
+		return () => {
+			active = false;
+			renderer?.cleanUp();
+		};
+	}, [name, contents, onError]);
+	return <div className={styles.canvas} ref={host} />;
+}
 
 function DiffCanvas({
 	model,
@@ -316,7 +573,7 @@ function DiffCanvas({
 	onError,
 }: {
 	model: FileDiffMetadata;
-	mode: Mode;
+	mode: DiffMode;
 	onError: (error: unknown) => void;
 }) {
 	const host = useRef<HTMLDivElement>(null);

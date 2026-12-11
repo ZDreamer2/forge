@@ -63,6 +63,7 @@ test("HTTP page and API operations have consistent routing failures", async (t) 
 				};
 			},
 			fileDiff: async () => ({ kind: "not_changed" }),
+			fileContent: async () => ({ kind: "not_changed" }),
 		}),
 		resolveGitLabMr: async (url) => {
 			resolutions++;
@@ -245,6 +246,7 @@ test("access rejection precedes all paths and unexpected failures reveal no diag
 				throw new Error("secret subprocess and environment values");
 			},
 			fileDiff: async () => ({ kind: "not_changed" }),
+			fileContent: async () => ({ kind: "not_changed" }),
 		}),
 		changesRequests: { run: (work) => work(new AbortController().signal, (pending) => pending) },
 		reportError: (error) => reported.push(error),
@@ -268,6 +270,7 @@ test("access rejection precedes all paths and unexpected failures reveal no diag
 		"/api/issues/current/chunk-plans",
 		"/api/changes/analysis",
 		"/api/changes/file",
+		"/api/changes/file/content",
 		"/api/unknown",
 		"/api/server-hub/servers",
 		"/api/server-hub/selection",

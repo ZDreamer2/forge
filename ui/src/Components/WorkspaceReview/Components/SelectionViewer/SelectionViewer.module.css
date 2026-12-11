@@ -159,7 +159,11 @@
 }
 
 @media (max-width: 600px) {
-	.header,
+	.header {
+		gap: 6px;
+		padding-left: 8px;
+		padding-right: 8px;
+	}
 	.content {
 		padding-left: 12px;
 		padding-right: 12px;

@@ -25,7 +25,7 @@ URL is the only record of comparison and selected path. Plain `/` selects Workin
 | ComparisonPicker | Active source identity, current-issue catalog selection and the MR link dialog |
 | Owned LocalConfigurationData | Full local-configuration reload, per-concern reconciliation, and mutual exclusion with current-issue writes independent of comparison work |
 | CurrentIssue | Active server's selected directory, absent/unavailable/stale context and explicit issue-chooser interaction |
-| Owned ChangeSetData | MR link resolution, comparison analysis, short and complete patch reads, and coordinated Refresh |
+| Owned ChangeSetData | MR link resolution, comparison analysis, short/complete patch reads, full-file content reads, and coordinated Refresh |
 | ServerSwitcher | Configured destination navigation, responsive overflow and header-local hub feedback; owned ServerHubData reads the selected-hub inspection |
 | ChangesNavigator | Controlled filters, hierarchy presentation, private tree projection and expansion/reveal lifecycle |
 | SelectionViewer | Canonical selected-entry metadata, folder Context and Type-by-Importance matrix, path-prefix controls, signal details/disclosure and no-selection orientation, independently of navigator rows |
@@ -132,8 +132,8 @@ including when the short reload fails and leaves visibly stale usable content.
 Expansion resumes only after the short read recovers successfully.
 Refresh settles the analysis attempt before reloading the current short reader. The accepted analysis determines whether the path still represents a changed file, including after a file switch during Refresh. A failed analysis allows the patch retry against retained analysis. Workspace-context retry remains independent. Filters, signals and view mode do not change file request identity.
 
-FileDiff owns the unified/split preference for the mounted review, observation-local
-parser models, context compatibility, expansion and local recovery. Its private
+FileDiff owns the unified/split/view mode and Markdown rendered/raw preferences for the mounted review, observation-local
+parser models, context compatibility, expansion, full-file reading (Pierre `File` for code/raw Markdown and safe read-only `MarkdownPreview` using `react-markdown` + `remark-gfm` + `remark-frontmatter` with shared Shiki highlighting), and local recovery. Its private
 presentation session accepts complete observations once and keeps short, hydrated,
 incompatible, refused and failed context mutually exclusive. The view consumes the
 session's model and recovery action; it does not maintain parallel lifecycle flags.

@@ -39,17 +39,10 @@ function payload(prefix: string, { body, count, terminated }: ReturnType<typeof 
 	const lines = terminated ? body.slice(0, -1) : body;
 	return prefix + lines.replaceAll("\n", `\n${prefix}`) + (terminated ? "\n" : MISSING_NEWLINE);
 }
-function points(text: string): number {
-	let count = 0;
-	for (const _point of text) count++;
-	return count;
-}
-
 export function syntheticPair(entry: PlanEntry, baseline: string, context: FilePatchContext) {
+	const baseBytes = entry.action === "CREATE" ? 0 : Buffer.byteLength(baseline);
 	const currentBytes =
-		entry.action === "DELETE"
-			? 0
-			: Buffer.byteLength(entry.notes) + (entry.action === "UPDATE" ? Buffer.byteLength(baseline) : 0);
+		entry.action === "DELETE" ? 0 : Buffer.byteLength(entry.notes) + (entry.action === "UPDATE" ? baseBytes : 0);
 	if (currentBytes > 8 * 1024 * 1024)
 		throw new EntryRefusal("too_large", "Synthetic text exceeds the acquisition limit");
 	const deleting = entry.action === "DELETE";
@@ -76,7 +69,11 @@ export function syntheticPair(entry: PlanEntry, baseline: string, context: FileP
 	return {
 		patch: header + payload("+", notes) + payload(deleting ? "-" : " ", visible),
 		statistics,
+		baseBytes,
 		currentBytes,
-		characterDelta: deleting ? -points(baseline) : points(entry.notes),
+		markdownBytes: {
+			base: entry.action === "CREATE" ? null : baseBytes,
+			current: entry.action === "DELETE" ? null : currentBytes,
+		},
 	};
 }

@@ -20,7 +20,7 @@ A tree records its two sides, such as HEAD and the working copy or two commits. 
 
 Owners (repository and codebase) are resolved here per side from registered roots by the closest-root rule; clients never resolve membership. A rename across codebases belongs to both sides' codebases.
 
-Insertion accepts an optional source-owned `characterDelta` (signed safe integer or `null`). Analysis exposes it readonly and preserves zero, `null` and absence as distinct states. Line totals ignore it.
+Insertion accepts an optional source-owned `markdownBytes` (`{ base, current }` nonnegative safe integers with at least one present side, or `null`). Analysis exposes readonly copies and preserves present sizes, `null` and absence as distinct states. Line totals ignore it.
 
 ### Metadata
 

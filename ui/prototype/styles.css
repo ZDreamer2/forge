@@ -905,7 +905,7 @@ body:not(.show-folder-counters) .folder-row:not(.repository-row) > .line-counts 
 	padding-left: 14px;
 }
 .markdown-body {
-	max-width: 78ch;
+	max-width: 117ch;
 	padding: 22px 28px 28px;
 	color: #30343b;
 	font-size: 13.5px;

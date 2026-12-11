@@ -53,6 +53,9 @@ export interface FileDiffMetadata {
 	statistics: LineStatistics;
 }
 
+export type FileContentMetadata = Omit<FileDiffMetadata, "context">;
+export type FileContentUnsupportedReason = "binary" | "encoding" | "too_large" | "non_text";
+
 export type FileDiffResult = { readonly comparison?: HistoricalComparisonIdentity } & (
 	| { kind: "not_changed" }
 	| {
@@ -66,5 +69,20 @@ export type FileDiffResult = { readonly comparison?: HistoricalComparisonIdentit
 				| { kind: "text"; patch: string }
 				| { kind: "metadata_only" }
 				| { kind: "unsupported"; reason: "binary" | "encoding" | "too_large"; limitBytes?: number }
+			))
+);
+
+export type FileContentResult = { readonly comparison?: HistoricalComparisonIdentity } & (
+	| { kind: "not_changed" }
+	| {
+			kind: "unavailable";
+			path: string;
+			baseline: { kind: "synthetic"; planPath: string };
+			diagnostic: Extract<ComparisonDiagnostic, { path: string }>;
+	  }
+	| (FileContentMetadata &
+			(
+				| { kind: "text"; side: "base" | "current"; content: string }
+				| { kind: "unsupported"; reason: FileContentUnsupportedReason; limitBytes?: number }
 			))
 );

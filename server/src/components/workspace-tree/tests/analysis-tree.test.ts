@@ -205,32 +205,33 @@ test("classifier facts originate before annotation capabilities are attached", (
 	assert.throws(() => tree.classificationFacts({ ...node }), /this run/);
 });
 
-test("analysis copies readonly per-file character facts and never aggregates them", () => {
+test("analysis copies readonly per-file markdown byte facts and never aggregates them", () => {
 	const base = createWorkspaceTree({ root: "/workspace", codebases: [], repositories: [{ path: "." }] });
-	for (const [index, characterDelta] of [-4, 0, null].entries()) {
+	const samples = [{ base: 120, current: 300 }, { base: null, current: 0 }, null] as const;
+	for (const [index, markdownBytes] of samples.entries()) {
 		base.insert({
 			repo: ".",
 			path: `docs/${index}.md`,
 			current: { kind: "file" },
-			characterDelta,
+			markdownBytes,
 			statistics: { added: 1, removed: 0, binary: false },
 		});
 	}
 	const tree = createAnalysisTree(base, { currentHandler: () => ({ id: "test" }), checkActive: () => {} });
 	const final = finalizeAnalysis(tree);
-	for (const [index, expected] of [-4, 0, null].entries()) {
+	for (const [index, expected] of samples.entries()) {
 		const node = tree.nodes.get(`docs/${index}.md`);
 		assert.ok(node);
-		assert.equal(node.characterDelta, expected);
-		assert.equal(tree.classificationFacts(node).characterDelta, expected);
-		assert.equal(final.nodes.get(node.path)?.node.characterDelta, expected);
+		assert.deepEqual(node.markdownBytes, expected);
+		assert.deepEqual(tree.classificationFacts(node).markdownBytes, expected);
+		assert.deepEqual(final.nodes.get(node.path)?.node.markdownBytes, expected);
 	}
-	assert.equal("characterDelta" in tree.root, false);
-	assert.equal("characterDelta" in (tree.nodes.get("docs") ?? {}), false);
+	assert.equal("markdownBytes" in tree.root, false);
+	assert.equal("markdownBytes" in (tree.nodes.get("docs") ?? {}), false);
 	assert.deepEqual(final.nodes.get(".")?.rawTotals, { added: 3, removed: 0 });
 	function rejected(node: AnalysisNode) {
-		// @ts-expect-error Character facts are source owned.
-		node.characterDelta = 10;
+		// @ts-expect-error Markdown byte facts are source owned.
+		node.markdownBytes = null;
 	}
 	void rejected;
 });

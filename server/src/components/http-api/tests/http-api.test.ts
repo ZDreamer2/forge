@@ -35,6 +35,7 @@ test("identity snapshots repository declarations without collecting or exposing 
 				throw new Error("Identity must not collect");
 			},
 			fileDiff: async () => ({ kind: "not_changed" }),
+			fileContent: async () => ({ kind: "not_changed" }),
 		}),
 		changesRequests: { run: (work) => work(new AbortController().signal, (pending) => pending) },
 	});
@@ -86,6 +87,7 @@ test("flat projection uses present-side concrete roots, safe keys and response-l
 					return { tree: tree, currentByteSize: async () => 0 };
 				},
 				fileDiff: async () => ({ kind: "not_changed" }),
+				fileContent: async () => ({ kind: "not_changed" }),
 			};
 		},
 		changesRequests: { run: (work) => work(new AbortController().signal, (pending) => pending) },
@@ -124,7 +126,7 @@ test("analysis emits finalized adjacency, owners, annotations and totals with sa
 		kind: "added",
 		current: { kind: "file" },
 		statistics: { added: 4, removed: 2, binary: false },
-		characterDelta: -9,
+		markdownBytes: { base: 400, current: 250 },
 	});
 	const analyzer = createTreeAnalyzer({
 		config: {
@@ -165,8 +167,8 @@ test("analysis emits finalized adjacency, owners, annotations and totals with sa
 		name: "selected",
 		repositories: [],
 		discoverComparison: async () => ({
-			materialize: async ({ characterDeltas }) => {
-				supplementalRequests.push(characterDeltas);
+			materialize: async ({ markdownBytes }) => {
+				supplementalRequests.push(markdownBytes);
 				return {
 					tree: tree,
 					currentByteSize: async () => {
@@ -176,6 +178,7 @@ test("analysis emits finalized adjacency, owners, annotations and totals with sa
 				};
 			},
 			fileDiff: async () => ({ kind: "not_changed" }),
+			fileContent: async () => ({ kind: "not_changed" }),
 		}),
 		changesRequests: { run: (work) => work(new AbortController().signal, (pending) => pending) },
 		analysis: { run: (work) => work(new AbortController().signal, (pending) => pending) },
@@ -185,8 +188,8 @@ test("analysis emits finalized adjacency, owners, annotations and totals with sa
 	assert.equal(response.status, 200);
 	const result = (await response.json()) as WorkspaceAnalysis;
 	assert.equal(result.root, ".");
-	assert.equal(result.nodes["__proto__/tests/a.md"]?.characterDelta, -9);
-	assert.equal("characterDelta" in (result.nodes["."] ?? {}), false);
+	assert.deepEqual(result.nodes["__proto__/tests/a.md"]?.markdownBytes, { base: 400, current: 250 });
+	assert.equal("markdownBytes" in (result.nodes["."] ?? {}), false);
 	assert.deepEqual(result.nodes["."]?.children, ["__proto__"]);
 	assert.deepEqual(result.nodes["."]?.rawTotals, { added: 4, removed: 2 });
 	assert.deepEqual(result.nodes["."]?.attentionTotals, { added: 4, removed: 2 });
@@ -252,6 +255,11 @@ test("file queries decode once, validate context and preserve literal names", as
 				seen.push([path, context]);
 				return { kind: "not_changed" };
 			},
+			fileContent: async ({ path, signal }) => {
+				assert.ok(signal instanceof AbortSignal);
+				seen.push([path, "content"]);
+				return { kind: "not_changed" };
+			},
 		}),
 		changesRequests: { run: (work) => work(new AbortController().signal, (pending) => pending) },
 	});
@@ -282,12 +290,17 @@ test("file queries decode once, validate context and preserve literal names", as
 			assert.equal((await routes.request(`/changes/file?${query}`)).status, 200);
 			assert.deepEqual(seen.splice(0), [[path, context === "all" ? "all" : 3]]);
 		}
+		assert.equal((await routes.request(`/changes/file/content?${new URLSearchParams({ path })}`)).status, 200);
+		assert.deepEqual(seen.splice(0), [[path, "content"]]);
 	}
+	assert.equal((await routes.request("/changes/file/content?path=a&context=3")).status, 400);
 	assert.equal((await routes.request("/files/content?path=a&side=current")).status, 404);
 	for (const method of ["POST", "OPTIONS", "DELETE"]) {
-		const response = await routes.request("/changes/file", { method });
-		assert.equal(response.status, 405);
-		assert.equal(response.headers.get("allow"), "GET, HEAD");
+		for (const endpoint of ["/changes/file", "/changes/file/content"]) {
+			const response = await routes.request(endpoint, { method });
+			assert.equal(response.status, 405);
+			assert.equal(response.headers.get("allow"), "GET, HEAD");
+		}
 	}
 });
 
@@ -456,16 +469,17 @@ test("classification maps one canonical assignment while preserving rename sides
 	for (const entry of workspaceChanges(root, tree).changes) assert.equal("classification" in entry, false);
 });
 
-test("analysis wire preserves zero and null while light projection omits character facts", async () => {
+test("analysis wire preserves byte objects and null while light projection omits markdown byte facts", async () => {
 	const root = "/selected";
 	const tree = createWorkspaceTree({ root, repositories: [{ path: "." }], codebases: [] });
-	for (const [index, characterDelta] of [0, null, undefined].entries()) {
+	const samples = [{ base: null, current: 0 }, null, undefined] as const;
+	for (const [index, markdownBytes] of samples.entries()) {
 		tree.insert({
 			repo: ".",
 			path: `${index}.md`,
 			kind: "added",
 			current: { kind: "file" },
-			...(characterDelta === undefined ? {} : { characterDelta }),
+			...(markdownBytes === undefined ? {} : { markdownBytes }),
 		});
 	}
 	const analyzer = createTreeAnalyzer({
@@ -477,10 +491,10 @@ test("analysis wire preserves zero and null while light projection omits charact
 		await analyzer.analyze(tree, { signal: new AbortController().signal, currentByteSize: async () => 0 }),
 		{ workspace: [], codebases: {} },
 	);
-	assert.equal(result.nodes["0.md"]?.characterDelta, 0);
-	assert.equal(result.nodes["1.md"]?.characterDelta, null);
-	assert.equal("characterDelta" in (result.nodes["2.md"] ?? {}), false);
-	for (const entry of workspaceChanges(root, tree).changes) assert.equal("characterDelta" in entry, false);
+	assert.deepEqual(result.nodes["0.md"]?.markdownBytes, { base: null, current: 0 });
+	assert.equal(result.nodes["1.md"]?.markdownBytes, null);
+	assert.equal("markdownBytes" in (result.nodes["2.md"] ?? {}), false);
+	for (const entry of workspaceChanges(root, tree).changes) assert.equal("markdownBytes" in entry, false);
 });
 
 test("comparison query grammar is strict and preserves one-pass literal file identities", async () => {
@@ -553,9 +567,9 @@ test("selected file reads skip analysis while concurrent selections keep their o
 		if (selection.kind !== "chunk-plan") throw new Error("Expected a plan");
 		const name = selection.planPath.split("/")[1];
 		return {
-			materialize: async ({ characterDeltas }) => {
+			materialize: async ({ markdownBytes }) => {
 				materializations++;
-				assert.equal(characterDeltas, true);
+				assert.equal(markdownBytes, true);
 				if (materializations === 2) bothStarted.resolve();
 				await release.promise;
 				const tree = createWorkspaceTree({ root: "/selected", repositories: [{ path: "." }], codebases: [] });
@@ -575,6 +589,10 @@ test("selected file reads skip analysis while concurrent selections keep their o
 			fileDiff: async ({ path, context }) => {
 				assert.equal(path, `${name}.md`);
 				assert.equal(context, 3);
+				return { kind: "not_changed" };
+			},
+			fileContent: async ({ path }) => {
+				assert.equal(path, `${name}.md`);
 				return { kind: "not_changed" };
 			},
 		};
@@ -623,6 +641,10 @@ test("analysis and file routes project source refusal diagnostics", async () => 
 	const deps = comparisonRouteDeps(async () => ({
 		materialize: async () => ({ tree, diagnostics: [diagnostic], comparison, currentByteSize: async () => 7 }),
 		fileDiff: async ({ path }) =>
+			path === "missing.md"
+				? { kind: "unavailable", path, baseline: { kind: "synthetic", planPath: comparison.planPath }, diagnostic }
+				: { kind: "not_changed" },
+		fileContent: async ({ path }) =>
 			path === "missing.md"
 				? { kind: "unavailable", path, baseline: { kind: "synthetic", planPath: comparison.planPath }, diagnostic }
 				: { kind: "not_changed" },

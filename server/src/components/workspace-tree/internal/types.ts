@@ -6,6 +6,10 @@ export interface LineStatistics {
 	readonly removed: number;
 	readonly binary: boolean;
 }
+export interface MarkdownBytes {
+	readonly base: number | null;
+	readonly current: number | null;
+}
 export interface TreeEntry {
 	readonly repo: string;
 	readonly path: string;
@@ -15,7 +19,7 @@ export interface TreeEntry {
 	readonly base?: { readonly kind: NodeKind };
 	readonly current?: { readonly kind: NodeKind };
 	readonly statistics?: LineStatistics;
-	readonly characterDelta?: number | null;
+	readonly markdownBytes?: MarkdownBytes | null;
 }
 export interface TreeSide {
 	readonly path: string;
@@ -34,7 +38,7 @@ export interface TreeNode {
 	readonly base?: TreeSide;
 	readonly current?: TreeSide;
 	statistics?: LineStatistics;
-	readonly characterDelta?: number | null;
+	readonly markdownBytes?: MarkdownBytes | null;
 }
 export interface TreeEntryNode extends TreeNode {
 	readonly repo: string;

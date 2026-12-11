@@ -10,16 +10,18 @@ import {
 } from "../../../../../workspace-repositories/index.ts";
 import {
 	createWorkspaceTree,
+	type MarkdownBytes,
 	type TreeEntry,
 	type TreeNode,
 	type WorkspaceTree,
 } from "../../../../../workspace-tree/index.ts";
 import type { ComparisonSource } from "../../../comparison-source.ts";
-import { createCharacterDelta } from "./character-delta.ts";
 import { compare } from "./comparison.ts";
 import { line } from "./comparison-records.ts";
 import { createCurrentFileSize } from "./current-file-size.ts";
+import { createFileContent } from "./file-content.ts";
 import { createFileDiff } from "./file-diff.ts";
+import { createMarkdownBytes } from "./markdown-bytes.ts";
 import { materializeChange } from "./pair-statistics.ts";
 import type { Descriptor } from "./types.ts";
 
@@ -46,11 +48,12 @@ export function createWorkingComparison(deps: Deps): ComparisonSource {
 		async discover(signal) {
 			const discovery = await changes.discover(signal);
 			return {
-				async materialize({ signal, characterDeltas }) {
-					const tree = await changes.materialize(discovery, signal, { characterDeltas });
+				async materialize({ signal, markdownBytes }) {
+					const tree = await changes.materialize(discovery, signal, { markdownBytes });
 					return { tree, currentByteSize: (node, signal) => changes.currentByteSize(tree, node, signal) };
 				},
 				fileDiff: ({ path, signal, context }) => changes.fileDiff(discovery, path, signal, context),
+				fileContent: ({ path, signal }) => changes.fileContent(discovery, path, signal),
 			};
 		},
 	};
@@ -64,7 +67,8 @@ export function createWorkingChanges(deps: Deps) {
 	const discoveries = new WeakMap<WorkingChangesDiscovery, WorkspaceTree>();
 
 	const fileDiff = createFileDiff({ ...deps, root, repositories, descriptors });
-	const characterDelta = createCharacterDelta({ ...deps, root, repositories });
+	const fileContent = createFileContent({ ...deps, root, repositories, descriptors });
+	const markdownBytesFor = createMarkdownBytes({ ...deps, root, repositories });
 	const currentByteSize = createCurrentFileSize({ ...deps, root, repositories, collectedTrees });
 	async function discover(signal?: AbortSignal): Promise<WorkingChangesDiscovery> {
 		if ((await realpath(root)) !== root) throw new Error("Workspace location changed");
@@ -169,7 +173,7 @@ export function createWorkingChanges(deps: Deps) {
 	async function materialize(
 		discovery: WorkingChangesDiscovery,
 		signal?: AbortSignal,
-		options?: { readonly characterDeltas?: boolean },
+		options?: { readonly markdownBytes?: boolean },
 	): Promise<WorkspaceTree> {
 		const authority = discoveries.get(discovery);
 		if (!authority) throw new Error("Unknown source discovery");
@@ -177,7 +181,7 @@ export function createWorkingChanges(deps: Deps) {
 		if (!pending) throw new Error("Unknown source discovery");
 		const canonicalNodes = authority.nodes;
 		const completed = new Map<string, Descriptor>();
-		const characterDeltas = new Map<string, number | null>();
+		const markdownSizes = new Map<string, MarkdownBytes | null>();
 		const batches = repositories.map((repository) =>
 			[...pending].filter(([, item]) => item.repository.path === repository.path),
 		);
@@ -195,13 +199,13 @@ export function createWorkingChanges(deps: Deps) {
 						completed.set(path, { ...descriptor, change });
 						const node = canonicalNodes.get(path);
 						if (
-							options?.characterDeltas &&
+							options?.markdownBytes &&
 							node &&
 							/\.md$/i.test(node.path) &&
 							node.base?.kind !== "directory" &&
 							node.current?.kind !== "directory"
 						) {
-							characterDeltas.set(path, await characterDelta({ ...descriptor, change }, node, signal));
+							markdownSizes.set(path, await markdownBytesFor({ ...descriptor, change }, node, signal));
 						}
 					} catch (cause) {
 						const error = new Error(`Change collection failed for repository ${descriptor.repository.path}`, { cause });
@@ -229,7 +233,7 @@ export function createWorkingChanges(deps: Deps) {
 				base: entry.base,
 				current: entry.current,
 				statistics: descriptor.change.statistics,
-				...(characterDeltas.has(entry.path) ? { characterDelta: characterDeltas.get(entry.path) } : {}),
+				...(markdownSizes.has(entry.path) ? { markdownBytes: markdownSizes.get(entry.path) } : {}),
 			});
 		}
 		descriptors.set(tree, completed);
@@ -240,7 +244,7 @@ export function createWorkingChanges(deps: Deps) {
 		currentByteSize,
 		discover,
 		materialize,
-		async collect(signal?: AbortSignal, options?: { readonly characterDeltas?: boolean }): Promise<WorkspaceTree> {
+		async collect(signal?: AbortSignal, options?: { readonly markdownBytes?: boolean }): Promise<WorkspaceTree> {
 			return materialize(await discover(signal), signal, options);
 		},
 		async fileDiff(
@@ -252,6 +256,11 @@ export function createWorkingChanges(deps: Deps) {
 			const tree = "kind" in observation ? discoveries.get(observation) : observation;
 			if (!tree) throw new Error("Unknown source discovery");
 			return fileDiff(tree, path, signal, context);
+		},
+		async fileContent(observation: WorkingChangesDiscovery | WorkspaceTree, path: string, signal?: AbortSignal) {
+			const tree = "kind" in observation ? discoveries.get(observation) : observation;
+			if (!tree) throw new Error("Unknown source discovery");
+			return fileContent(tree, path, signal);
 		},
 	};
 }

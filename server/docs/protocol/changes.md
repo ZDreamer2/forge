@@ -244,8 +244,8 @@ Default `context=3` returns three unchanged lines around hunks; `all` returns co
 represented context around changed payloads for expansion. Working patches retain
 final reconciled sides, applicable attributes, trusted filters and diff algorithm.
 Git-backed patches preserve the context rows and missing-newline markers Git emits.
-A shared context row carries one payload for both sides. There
-is no separate full-file endpoint or renderer-specific model.
+A shared context row carries one payload for both sides. Full-file read-only text
+reads use `GET /changes/file/content` below.
 
 An unchanged/disappeared working selection returns `{kind: "not_changed", codebases: {}}`.
 A refused synthetic member returns the diagnostic-only `unavailable` result
@@ -262,6 +262,23 @@ Absence differs from an empty file.
 | `text` | Complete Git-style unified review `patch`, with quoted workspace-relative headers, change metadata and missing-newline markers. |
 | `metadata_only` | A retained entry with no text hunks, including Git entries with zero line counts. Complete context expands existing hunks only. |
 | `unsupported` | `reason`: `binary`, `encoding` or `too_large`; the latter includes `limitBytes`. No partial patch. |
+
+## Read full file content
+
+`GET /changes/file/content?path=<canonical-change-path>` returns read-only full-file
+text content scoped to the active comparison selection (same comparison query parameters
+and canonical path rules as `GET /changes/file`, rejecting `context`). It shares the
+request budget, discovery reuse, historical pin identity, `not_changed`, `unavailable`,
+ownership and read-only guarantees of `GET /changes/file`, bounded to 4 MiB of strict
+UTF-8 without NUL bytes.
+
+Represented results carry the shared `path`, `repo`, `baseline`, `changeKind`, optional
+`from`, `base`, `current`, `statistics`, `codebases` and optional historical `comparison`:
+
+| `kind` | Additional result |
+| --- | --- |
+| `text` | `side` (`"current"` for modified, added, renamed and metadata-only text entries; `"base"` for deleted text entries) and `content` (exact UTF-8 text; synthetic notes/text for ChunkPlan entries; target text for symlinks). |
+| `unsupported` | `reason`: `binary`, `encoding`, `too_large` (with `limitBytes`) or `non_text` (e.g. directory-only entries). |
 
 For working changes, never clean-filter HEAD blobs again. Whole additions follow
 applicable clean/EOL rules; raw disk-byte preservation is not promised. Preserve represented CR/LF, BOM

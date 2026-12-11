@@ -188,25 +188,38 @@ test("rejects duplicate or malformed insertions while preserving literal POSIX n
 	);
 });
 
-test("character facts preserve signed safe integers, zero and unavailable without line aggregation", () => {
+test("markdown byte facts preserve nonnegative safe integers, null sides and unavailable without line aggregation", () => {
 	const value = tree();
-	for (const [index, characterDelta] of [-12, 0, 25, null].entries()) {
+	const samples = [
+		{ base: 100, current: 240 },
+		{ base: null, current: 0 },
+		{ base: 512, current: null },
+		null,
+	] as const;
+	for (const [index, markdownBytes] of samples.entries()) {
 		const entry = value.insert({
 			repo: ".",
 			path: `docs/${index}.md`,
 			current: { kind: "file" },
-			characterDelta,
+			markdownBytes,
 			statistics: { added: 1, removed: 2, binary: false },
 		});
-		assert.equal(entry.characterDelta, characterDelta);
-		assert.equal(value.nodes.get(entry.path)?.characterDelta, characterDelta);
+		assert.deepEqual(entry.markdownBytes, markdownBytes);
+		assert.deepEqual(value.nodes.get(entry.path)?.markdownBytes, markdownBytes);
 	}
-	assert.equal("characterDelta" in (value.nodes.get("docs") ?? {}), false);
+	assert.equal("markdownBytes" in (value.nodes.get("docs") ?? {}), false);
 	assert.deepEqual(value.totals(), { added: 4, removed: 8 });
-	for (const characterDelta of [NaN, Infinity, 1.5, Number.MAX_SAFE_INTEGER + 1, Number.MIN_SAFE_INTEGER - 1]) {
+	for (const markdownBytes of [
+		{ base: null, current: null },
+		{ base: -1, current: 10 },
+		{ base: 1.5, current: 10 },
+		{ base: Number.NaN, current: 10 },
+		{ base: 10, current: Number.POSITIVE_INFINITY },
+		{ base: 10, current: Number.MAX_SAFE_INTEGER + 1 },
+	]) {
 		assert.throws(
-			() => value.insert({ repo: ".", path: "invalid.md", current: { kind: "file" }, characterDelta }),
-			/signed safe integer/,
+			() => value.insert({ repo: ".", path: "invalid.md", current: { kind: "file" }, markdownBytes }),
+			/nonnegative safe integers/,
 		);
 	}
 });

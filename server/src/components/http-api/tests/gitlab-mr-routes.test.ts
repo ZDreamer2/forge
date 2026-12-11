@@ -113,8 +113,8 @@ test("MR reads capture each source result's pin and preserve literal paths and t
 			assert.deepEqual(requested, { ...selection, repository });
 			refreshes.push(refresh);
 			return {
-				materialize: async ({ characterDeltas }) => {
-					assert.equal(characterDeltas, true);
+				materialize: async ({ markdownBytes }) => {
+					assert.equal(markdownBytes, true);
 					return { tree, comparison, currentByteSize: async () => 0 };
 				},
 				fileDiff: async ({ path: selected, context }) => {
@@ -122,6 +122,7 @@ test("MR reads capture each source result's pin and preserve literal paths and t
 					assert.equal(context, "all");
 					return fileResults.shift() ?? assert.fail("Unexpected file read");
 				},
+				fileContent: async () => ({ kind: "not_changed", comparison }),
 			};
 		},
 	});
@@ -169,6 +170,7 @@ test("MR discovery and file failures expose a stable recoverable envelope and al
 				return {
 					materialize: async () => ({ tree, currentByteSize: async () => 0 }),
 					fileDiff: async () => assert.fail("Unexpected working file read"),
+					fileContent: async () => assert.fail("Unexpected working file content read"),
 				};
 			}
 			assert.deepEqual(requested, selection);
@@ -176,6 +178,10 @@ test("MR discovery and file failures expose a stable recoverable envelope and al
 			return {
 				materialize: async () => ({ tree, comparison: pin, currentByteSize: async () => 0 }),
 				fileDiff: async () => {
+					if (fail) throw privateError;
+					return { kind: "not_changed", comparison: pin };
+				},
+				fileContent: async () => {
 					if (fail) throw privateError;
 					return { kind: "not_changed", comparison: pin };
 				},

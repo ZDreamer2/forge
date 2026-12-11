@@ -41,7 +41,7 @@ test("all actions preserve synthetic bytes, lines, Unicode and same-materializat
 			row("DELETE", "missing.md"),
 	);
 	const discovery = await f.source().discover(signal());
-	const result = await discovery.materialize({ signal: signal(), characterDeltas: true });
+	const result = await discovery.materialize({ signal: signal(), markdownBytes: true });
 	assert.deepEqual(
 		result.tree.entries.map((entry) => entry.path),
 		["new.md", "update.md", "delete.md", "empty.md"],
@@ -57,13 +57,18 @@ test("all actions preserve synthetic bytes, lines, Unicode and same-materializat
 	for (const path of ["new.md", "update.md"]) {
 		const node = result.tree.nodes.get(path);
 		assert.ok(node);
-		assert.equal(
-			await result.currentByteSize(node, signal()),
-			Buffer.byteLength(notes + (path === "update.md" ? "\uFEFFold\r\nlast\r" : "")),
-		);
-		assert.equal(node.characterDelta, Array.from(notes).length);
+		const expectedCurrent = Buffer.byteLength(notes + (path === "update.md" ? "\uFEFFold\r\nlast\r" : ""));
+		assert.equal(await result.currentByteSize(node, signal()), expectedCurrent);
+		assert.deepEqual(node.markdownBytes, {
+			base: path === "update.md" ? Buffer.byteLength("\uFEFFold\r\nlast\r") : null,
+			current: expectedCurrent,
+		});
 		await assert.rejects(result.currentByteSize({ ...node }, signal()));
 	}
+	assert.deepEqual(result.tree.nodes.get("delete.md")?.markdownBytes, {
+		base: Buffer.byteLength("gone\n😀"),
+		current: null,
+	});
 	await f.put("update.md", "new local bytes");
 	const updateNode = result.tree.nodes.get("update.md");
 	assert.ok(updateNode);
@@ -85,6 +90,34 @@ test("all actions preserve synthetic bytes, lines, Unicode and same-materializat
 		(await discovery.fileDiff({ path: "outside-membership.md", context: 3, signal: signal() })).kind,
 		"not_changed",
 	);
+
+	// Verify full-file synthetic content reads for CREATE, UPDATE, DELETE, empty DELETE, unavailable, and absent paths.
+	const createdContent = await discovery.fileContent({ path: "new.md", signal: signal() });
+	assert.equal(createdContent.kind, "text");
+	if (createdContent.kind === "text") {
+		assert.equal(createdContent.side, "current");
+		assert.equal(createdContent.content, notes);
+	}
+	const updatedContent = await discovery.fileContent({ path: "update.md", signal: signal() });
+	assert.equal(updatedContent.kind, "text");
+	if (updatedContent.kind === "text") {
+		assert.equal(updatedContent.side, "current");
+		assert.equal(updatedContent.content, `${notes}new local bytes`);
+	}
+	const deletedContent = await discovery.fileContent({ path: "delete.md", signal: signal() });
+	assert.equal(deletedContent.kind, "text");
+	if (deletedContent.kind === "text") {
+		assert.equal(deletedContent.side, "base");
+		assert.equal(deletedContent.content, "gone\n😀");
+	}
+	const emptyDeletedContent = await discovery.fileContent({ path: "empty.md", signal: signal() });
+	assert.equal(emptyDeletedContent.kind, "text");
+	if (emptyDeletedContent.kind === "text") {
+		assert.equal(emptyDeletedContent.side, "base");
+		assert.equal(emptyDeletedContent.content, "");
+	}
+	assert.equal((await discovery.fileContent({ path: "missing.md", signal: signal() })).kind, "unavailable");
+	assert.equal((await discovery.fileContent({ path: "outside-membership.md", signal: signal() })).kind, "not_changed");
 });
 
 test("literal notes and CRLF/BOM/EOF baselines produce bounded short/all prefix patches", async (t) => {
@@ -163,7 +196,7 @@ test("entry refusal keeps valid siblings and rejects collisions, missing baselin
 			row("CREATE", "dangling"),
 	);
 	const d = await f.source().discover(signal());
-	const result = await d.materialize({ signal: signal(), characterDeltas: true });
+	const result = await d.materialize({ signal: signal(), markdownBytes: true });
 	assert.deepEqual(
 		result.tree.entries.map((entry) => entry.path),
 		["valid.md"],

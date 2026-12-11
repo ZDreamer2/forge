@@ -1,3 +1,4 @@
+export { baselineBlobSize, FILE_CONTENT_LIMIT, readBaselineBlob } from "./internal/file-blob.ts";
 export type { FileComparison, FilePatchInput } from "./internal/file-patch.ts";
 export {
 	createFilePatch,

@@ -90,6 +90,7 @@
 		Consolas,
 		ui-monospace,
 		monospace;
+	font-variant-numeric: tabular-nums;
 	white-space: nowrap;
 }
 .disclosure {

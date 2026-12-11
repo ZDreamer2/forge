@@ -2,6 +2,7 @@ import type {
 	ApiFailure,
 	GitLabMrSelection,
 	HistoricalComparisonIdentity,
+	WorkspaceFileContent,
 	WorkspaceFileDiff,
 } from "@forge/api-contract";
 import { type QueryClient, queryOptions, useIsFetching, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -72,6 +73,9 @@ function selectionPrefix(selection: ComparisonSelection) {
 function fileKey(selection: ComparisonSelection, path: string, context: 3 | "all") {
 	return [...selectionPrefix(selection), path, context] as const;
 }
+function fileContentKey(selection: ComparisonSelection, path: string) {
+	return [...selectionPrefix(selection), path, "content"] as const;
+}
 
 async function retireComplete(queryClient: QueryClient, selection: ComparisonSelection, path?: string) {
 	const filter = {
@@ -100,6 +104,19 @@ function fileRead(queryClient: QueryClient, selection: ComparisonSelection, path
 	});
 }
 
+function fileContentRead(selection: ComparisonSelection, path: string) {
+	return queryOptions({
+		...readPolicy,
+		queryKey: fileContentKey(selection, path),
+		gcTime: 0,
+		queryFn: async ({ signal }) => {
+			const search = comparisonQuery(selection);
+			search.set("path", path);
+			return read<WorkspaceFileContent>(`/api/changes/file/content?${search}`, signal);
+		},
+	});
+}
+
 export function useChangeSetAnalysis(selection: ComparisonSelection = workingChanges, enabled = true) {
 	const queryClient = useQueryClient();
 	const analysisOptions = analysisRead(selection);
@@ -118,7 +135,7 @@ export function useChangeSetAnalysis(selection: ComparisonSelection = workingCha
 	}, [identity]);
 	const filesUpdating = useIsFetching({
 		queryKey: selectionPrefix(selection),
-		predicate: (query) => query.queryKey[4] === 3,
+		predicate: (query) => query.queryKey[4] === 3 || query.queryKey[4] === "content",
 	});
 	const observation = analysis.data?.comparison;
 	const accepted = observation?.kind === "chunk-plan" ? undefined : observation;
@@ -147,18 +164,18 @@ export function useChangeSetAnalysis(selection: ComparisonSelection = workingCha
 			}
 
 			const nodes = settled?.data?.nodes;
-			const activeShort = {
+			const activeSelected = {
 				queryKey: selectionPrefix(selection),
 				type: "active" as const,
 				predicate: ({ queryKey }: { queryKey: readonly unknown[] }) => {
 					const path = queryKey[3];
-					return queryKey[4] === 3 && typeof path === "string" && !!nodes?.[path]?.kind;
+					return (queryKey[4] === 3 || queryKey[4] === "content") && typeof path === "string" && !!nodes?.[path]?.kind;
 				},
 			};
 			// A file opened during analysis may still be reading the old discovery.
-			await queryClient.cancelQueries(activeShort);
+			await queryClient.cancelQueries(activeSelected);
 			if (lifetime.current !== scope) return;
-			await queryClient.refetchQueries(activeShort, { cancelRefetch: false });
+			await queryClient.refetchQueries(activeSelected, { cancelRefetch: false });
 		})().finally(() => {
 			delete scope.refresh;
 			if (lifetime.current === scope) setRefreshing(false);
@@ -200,5 +217,20 @@ export function useSelectedFile(path: string, selection: ComparisonSelection = w
 				return Promise.resolve(complete);
 			return complete.refetch({ cancelRefetch: false });
 		},
+	};
+}
+
+export function useSelectedFileContent(path: string, selection: ComparisonSelection = workingChanges) {
+	const queryClient = useQueryClient();
+	const content = useQuery({
+		...fileContentRead(selection, path),
+		refetchOnMount: "always",
+		// Observation identity also depends on Query state outside the tracked result fields.
+		notifyOnChangeProps: "all",
+	});
+	return {
+		content,
+		observation: queryClient.getQueryState(fileContentKey(selection, path))?.dataUpdateCount ?? 0,
+		reload: () => content.refetch({ cancelRefetch: false }),
 	};
 }

@@ -33,7 +33,7 @@ function sideFacts(side: TreeSide | undefined): AnalysisSide | undefined {
 	};
 }
 function nodeFacts(fact: TreeNode): ClassificationNode {
-	const { base, current, statistics, ...facts } = fact;
+	const { base, current, statistics, markdownBytes, ...facts } = fact;
 	const oldSide = sideFacts(base);
 	const newSide = sideFacts(current);
 	return {
@@ -41,6 +41,9 @@ function nodeFacts(fact: TreeNode): ClassificationNode {
 		...(oldSide ? { base: oldSide } : {}),
 		...(newSide ? { current: newSide } : {}),
 		...(statistics ? { statistics: { ...statistics } } : {}),
+		...(markdownBytes === undefined
+			? {}
+			: { markdownBytes: markdownBytes === null ? null : Object.freeze({ ...markdownBytes }) }),
 	};
 }
 export interface AnalysisTreeDeps {

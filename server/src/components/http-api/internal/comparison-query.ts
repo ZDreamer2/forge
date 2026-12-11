@@ -2,11 +2,11 @@ import { type ComparisonSelection, isChunkPlanPath, isGitRevision } from "../../
 import { validRepositoryPath } from "../../workspace-config/index.ts";
 
 /** URLSearchParams owns the only decoding pass, including literal percent signs in paths. */
-export function parseComparisonQuery(url: string, file = false): ComparisonSelection | undefined {
+export function parseComparisonQuery(url: string, extraKeys: readonly string[] = []): ComparisonSelection | undefined {
 	const query = new URL(url).searchParams;
 	const comparison = query.get("comparison");
 	const mode = query.get("mode");
-	const allowed = new Set(["comparison", ...(file ? ["path", "context"] : [])]);
+	const allowed = new Set(["comparison", ...extraKeys]);
 	if (comparison === "chunk-plan") allowed.add("planPath");
 	if (comparison === "gitlab-mr") {
 		allowed.add("repo");

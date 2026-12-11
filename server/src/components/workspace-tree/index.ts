@@ -18,6 +18,7 @@ export type {
 	FinalAnalysisTree,
 	LineStatistics,
 	LineTotals,
+	MarkdownBytes,
 	NodeKind,
 	SignalEmphasis,
 	SignalLocation,

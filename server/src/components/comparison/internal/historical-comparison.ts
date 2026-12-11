@@ -1,4 +1,5 @@
 import {
+	FILE_CONTENT_LIMIT,
 	FILE_PATCH_CAPTURE_LIMIT,
 	FILE_PATCH_LIMIT,
 	FILE_RAW_LIMIT,
@@ -9,14 +10,16 @@ import {
 import {
 	createWorkspaceTree,
 	type LineStatistics,
+	type MarkdownBytes,
 	type TreeContext,
 	type TreeEntry,
 	type TreeNode,
 	type TreeSide,
 } from "../../workspace-tree/index.ts";
-import { countCharacterDelta } from "./character-delta.ts";
 import type { DiscoveredComparison, MaterializedComparison } from "./comparison-source.ts";
 import type {
+	FileContentMetadata,
+	FileContentResult,
 	FileDiffMetadata,
 	FileDiffResult,
 	FilePatchContext,
@@ -29,6 +32,7 @@ import {
 	HistoricalInventoryError,
 	inventoryStatistics,
 } from "./historical-inventory.ts";
+import { decodeTextContent } from "./text-content.ts";
 
 const absentMode = "000000";
 
@@ -119,21 +123,63 @@ async function selectedFileDiff(
 	return /^@@ /m.test(patch) ? { ...metadata, kind: "text", patch } : { ...metadata, kind: "metadata_only" };
 }
 
-function eligibleMarkdown(change: HistoricalChange, characterDeltas?: boolean) {
-	return characterDeltas && !change.baseDirectory && !change.headDirectory && /\.md$/i.test(change.path);
+async function selectedFileContent(
+	scope: HistoricalRead,
+	change: HistoricalChange,
+	comparison: HistoricalComparisonIdentity,
+	treeContext: TreeContext,
+): Promise<FileContentResult> {
+	const node = createWorkspaceTree(treeContext).insert(treeEntry(comparison.repository, change));
+	const metadata: FileContentMetadata & { comparison: HistoricalComparisonIdentity } = {
+		comparison,
+		repo: comparison.repository,
+		path: change.path,
+		baseline: comparison.base === null ? { kind: "empty-tree" } : { kind: "commit", oid: comparison.base },
+		changeKind: change.kind,
+		...(node.from === undefined ? {} : { from: node.from }),
+		base: fileSide(change.path, node.base, change.base?.mode ?? absentMode),
+		current: fileSide(change.path, node.current, change.head?.mode ?? absentMode),
+		statistics: await changeStatistics(scope, change),
+	};
+	const side: "base" | "current" = change.kind === "deleted" ? "base" : "current";
+	const target = side === "base" ? change.base : change.head;
+	if (!target) return { ...metadata, kind: "unsupported", reason: "non_text" };
+	if (metadata.statistics.binary) return { ...metadata, kind: "unsupported", reason: "binary" };
+	const [blobSize] = await scope.blobSizes([target.oid]);
+	if (blobSize === undefined) throw new HistoricalInventoryError("The pinned Git blob size is unavailable");
+	if (blobSize > FILE_CONTENT_LIMIT) {
+		return { ...metadata, kind: "unsupported", reason: "too_large", limitBytes: FILE_CONTENT_LIMIT };
+	}
+	let bytes: Buffer;
+	try {
+		bytes = await scope.blobContent(target.oid, FILE_CONTENT_LIMIT);
+	} catch (error) {
+		if (error instanceof GitOutputLimitError) {
+			return { ...metadata, kind: "unsupported", reason: "too_large", limitBytes: FILE_CONTENT_LIMIT };
+		}
+		throw error;
+	}
+	const decoded = decodeTextContent(bytes);
+	return decoded.kind === "text"
+		? { ...metadata, kind: "text", side, content: decoded.content }
+		: { ...metadata, ...decoded };
 }
 
-async function headSizes(
+function eligibleMarkdown(change: HistoricalChange, markdownBytes?: boolean) {
+	return Boolean(markdownBytes && !change.baseDirectory && !change.headDirectory && /\.md$/i.test(change.path));
+}
+
+async function blobSizesForChanges(
 	scope: HistoricalRead,
 	changes: Iterable<HistoricalChange>,
 	signal: AbortSignal,
-	characterDeltas?: boolean,
+	markdownBytes?: boolean,
 ) {
 	const oids = new Set<string>();
 	for (const change of changes) {
-		if (change.head && (change.head.kind === "file" || eligibleMarkdown(change, characterDeltas))) {
-			oids.add(change.head.oid);
-		}
+		const markdown = eligibleMarkdown(change, markdownBytes);
+		if (change.head && (change.head.kind === "file" || markdown)) oids.add(change.head.oid);
+		if (change.base && markdown) oids.add(change.base.oid);
 	}
 	const sizes = new Map<string, number>();
 	const ids = [...oids];
@@ -150,20 +196,18 @@ async function headSizes(
 	return sizes;
 }
 
-async function characterDelta(
-	scope: HistoricalRead,
+function markdownBytesFor(
 	change: HistoricalChange,
 	stats: LineStatistics,
-	headSize: number,
-): Promise<number | null> {
-	if (change.base?.oid === change.head?.oid) return 0;
-	if (stats.binary || headSize > FILE_RAW_LIMIT) return null;
-	try {
-		return countCharacterDelta(await patchBytes(scope, change, 0));
-	} catch (error) {
-		if (error instanceof GitOutputLimitError) return null;
-		throw error;
-	}
+	sizes: ReadonlyMap<string, number>,
+): MarkdownBytes | null {
+	if (stats.binary) return null;
+	const base = change.base ? sizes.get(change.base.oid) : null;
+	const current = change.head ? sizes.get(change.head.oid) : null;
+	if (base === undefined || current === undefined) return null;
+	if ((base !== null && base > FILE_RAW_LIMIT) || (current !== null && current > FILE_RAW_LIMIT)) return null;
+	if (base === null && current === null) return null;
+	return { base, current };
 }
 
 async function materialize(
@@ -172,11 +216,11 @@ async function materialize(
 	comparison: HistoricalComparisonIdentity,
 	treeContext: TreeContext,
 	signal: AbortSignal,
-	characterDeltas?: boolean,
+	markdownBytes?: boolean,
 ): Promise<MaterializedComparison> {
 	const entries = [...changes];
 	const statistics = await inventoryStatistics(scope, entries, signal);
-	const sizes = await headSizes(scope, entries, signal, characterDeltas);
+	const sizes = await blobSizesForChanges(scope, entries, signal, markdownBytes);
 	const tree = createWorkspaceTree(treeContext);
 	const observations = new Map<TreeNode, number>();
 	for (const change of entries) {
@@ -184,13 +228,10 @@ async function materialize(
 		const stats = statistics.get(change.path);
 		if (!stats) throw new Error("Missing pinned change statistics");
 		const size = change.head && sizes.get(change.head.oid);
-		const delta = eligibleMarkdown(change, characterDeltas)
-			? await characterDelta(scope, change, stats, size ?? 0)
-			: undefined;
 		const node = tree.insert({
 			...treeEntry(comparison.repository, change),
 			statistics: stats,
-			characterDelta: delta,
+			...(eligibleMarkdown(change, markdownBytes) ? { markdownBytes: markdownBytesFor(change, stats, sizes) } : {}),
 		});
 		if (size !== undefined && node.current?.kind === "file") observations.set(node, size);
 	}
@@ -211,17 +252,23 @@ export function createHistoricalComparison(
 	comparison: HistoricalComparisonIdentity,
 	treeContext: TreeContext,
 	withinScope: <T>(signal: AbortSignal, use: (scope: HistoricalRead) => Promise<T>) => Promise<T>,
-): Pick<DiscoveredComparison, "materialize" | "fileDiff"> {
+): Pick<DiscoveredComparison, "materialize" | "fileDiff" | "fileContent"> {
 	return {
-		materialize: ({ signal, characterDeltas }) =>
+		materialize: ({ signal, markdownBytes }) =>
 			withinScope(signal, (scope) =>
-				materialize(scope, changes.values(), comparison, treeContext, signal, characterDeltas),
+				materialize(scope, changes.values(), comparison, treeContext, signal, markdownBytes),
 			),
 		fileDiff: ({ path, context, signal }) =>
 			withinScope(signal, async (scope) => {
 				const change = changes.get(path);
 				if (!change) return { kind: "not_changed", comparison };
 				return selectedFileDiff(scope, change, comparison, treeContext, context);
+			}),
+		fileContent: ({ path, signal }) =>
+			withinScope(signal, async (scope) => {
+				const change = changes.get(path);
+				if (!change) return { kind: "not_changed", comparison };
+				return selectedFileContent(scope, change, comparison, treeContext);
 			}),
 	};
 }

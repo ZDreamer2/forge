@@ -75,6 +75,7 @@ export type AnalysisSide = {
 	codebaseRoot?: string;
 };
 export type AnalysisSetting = { value: AnalysisEmphasis; reason?: string; handler: string };
+export type MarkdownBytes = { base: number | null; current: number | null };
 export type AnalysisWireNode = {
 	path: string;
 	classification: AnalysisClassification;
@@ -86,7 +87,7 @@ export type AnalysisWireNode = {
 	base?: AnalysisSide;
 	current?: AnalysisSide;
 	statistics?: { added: number; removed: number; binary: boolean };
-	characterDelta?: number | null;
+	markdownBytes?: MarkdownBytes | null;
 	emphasis?: AnalysisSetting;
 	signals: AnalysisSignal[];
 	effectiveEmphasis: { value: AnalysisEmphasis; reason?: string; handler?: string; origin?: string };
@@ -135,6 +136,7 @@ export type FileBaseline =
 	| { kind: "empty-tree" }
 	| { kind: "synthetic"; planPath: string };
 export type FileUnsupportedReason = "binary" | "encoding" | "too_large";
+export type FileContentUnsupportedReason = FileUnsupportedReason | "non_text";
 export type FileSide = {
 	path: string;
 	kind: "file" | "symlink" | "directory";
@@ -167,6 +169,31 @@ export type WorkspaceFileDiff = {
 			| { kind: "text"; patch: string }
 			| { kind: "metadata_only"; patch?: string }
 			| { kind: "unsupported"; reason: FileUnsupportedReason; limitBytes?: number }
+	  ))
+);
+export type WorkspaceFileContent = {
+	codebases: WorkspaceChanges["codebases"];
+	comparison?: HistoricalComparisonIdentity;
+} & (
+	| { kind: "not_changed" }
+	| {
+			kind: "unavailable";
+			path: string;
+			baseline: { kind: "synthetic"; planPath: string };
+			diagnostic: Extract<ComparisonDiagnostic, { path: string }>;
+	  }
+	| ({
+			path: string;
+			repo: string;
+			baseline: FileBaseline;
+			changeKind: "added" | "modified" | "deleted" | "renamed";
+			from?: string;
+			base: FileSide;
+			current: FileSide;
+			statistics: { added: number; removed: number; binary: boolean };
+	  } & (
+			| { kind: "text"; side: "base" | "current"; content: string }
+			| { kind: "unsupported"; reason: FileContentUnsupportedReason; limitBytes?: number }
 	  ))
 );
 

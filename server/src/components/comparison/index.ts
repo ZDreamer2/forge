@@ -7,6 +7,8 @@ export type {
 	Baseline,
 	ChunkPlanIdentity,
 	ComparisonDiagnostic,
+	FileContentResult,
+	FileContentUnsupportedReason,
 	FileDiffResult,
 	FilePatchContext,
 	FileSide,

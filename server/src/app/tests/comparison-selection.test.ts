@@ -33,6 +33,9 @@ test("comparison selection resolves typed inputs before opening a source", async
 						async fileDiff() {
 							return { kind: "not_changed" };
 						},
+						async fileContent() {
+							return { kind: "not_changed" };
+						},
 					};
 				},
 			};

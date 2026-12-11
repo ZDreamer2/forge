@@ -31,10 +31,11 @@ Its opaque token keeps comparison descriptors and a canonical ownership tree
 private. Bulk tracked numstat and exceptional comparisons needed for reconciliation
 remain discovery work; whole-addition/deletion statistics are deferred.
 
-`materialize()` acquires complete statistics into a new tree. With `characterDeltas`,
-it also measures eligible entries from canonical node paths and side kinds, including
-inferred directory sides. `fileDiff()` acquires only the selected final pair's missing
-statistics and patch. Both reuse the discovered comparison context without mutating
+`materialize()` acquires complete statistics into a new tree. With `markdownBytes`,
+it also measures eligible Markdown entries' base and current byte sizes from canonical
+node paths and side kinds, including inferred directory sides. `fileDiff()` and
+`fileContent()` acquire only the selected final pair's missing statistics and patch
+or full-file content. All reuse the discovered comparison context without mutating
 shared descriptors. Discovered facts and collected changes have
 distinct types; only complete trees become analysis inputs and authorize `currentByteSize`.
 
@@ -50,10 +51,10 @@ excludes their failures from a selected-file operation; the
 ## Historical reads
 
 Historical discovery normalizes each raw Git pair within workspace and declared
-repository boundaries. Counts and selected patches use those same pairs, with
-blob diffs for clipped renames and type changes. Analysis measures represented
-Markdown changes from bounded zero-context hunks and batches pinned regular-blob
-sizes into run-local numeric facts. The Git scope ends before guide hooks run
+repository boundaries. Counts, selected patches and full-file content reads use those
+same pairs, with blob diffs for clipped renames and type changes. Analysis batches pinned
+blob sizes into run-local numeric facts for both regular-file `currentByteSize` hooks and
+eligible Markdown `markdownBytes`. The Git scope ends before guide hooks run
 so their observations use only the captured sizes.
 
 ## Local Git acquisition
@@ -113,16 +114,12 @@ and recreated-source splitting discard rename-only facts when final entries beco
 additions or deletions.
 
 File reads validate the current reconciled leaf before statistics and before/after
-patch acquisition, using strict traversal and no-follow regular-file metadata.
+patch or content acquisition, using strict traversal and no-follow regular-file metadata.
 An absent collected side stays absent despite an ignored physical recreation.
-Character acquisition shares current-side validation and the bounded patch path,
-using zero context so unchanged payload need not be read into the counter. It runs
-serially within the existing repository lanes. After validating the current side,
-proven equal-blob renames can return zero without a patch; otherwise check the raw
-input limit and Git binary statistics before requesting forced-text output. Count
-only hunk payload; a missing-final-newline marker removes the synthetic LF, not a
-represented CR. Invalid framing fails acquisition rather than becoming `null`.
-The [analysis contract](../../../../docs/protocol/analysis.md#markdown-character-delta)
+Markdown byte acquisition runs serially within the existing repository lanes, reading
+baseline blob sizes via `ls-tree -l` and current regular-file or symlink-target sizes
+bounded by the raw input limit and Git binary classification.
+The [analysis contract](../../../../docs/protocol/analysis.md#markdown-byte-sizes)
 owns the public measurement and availability rules.
 
 ## Current-file size

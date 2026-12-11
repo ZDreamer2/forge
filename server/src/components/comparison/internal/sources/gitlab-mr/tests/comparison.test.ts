@@ -115,7 +115,7 @@ test("clips crossing renames and keeps exact names, side kinds, and pinned byte 
 	t.after(() => discovery.retire?.());
 	assert.equal(await source.discover(signal(), discovery), discovery);
 	assert.equal((await readdir(f.scratchRoot)).length, 1);
-	const materialized = await discovery.materialize({ signal: signal(), characterDeltas: true });
+	const materialized = await discovery.materialize({ signal: signal(), markdownBytes: true });
 	const { tree, comparison } = materialized;
 	assert.deepEqual(comparison, { kind: "gitlab-mr", repository: ".", iid: 42, versionId: 17, base, head });
 	assert.deepEqual(
@@ -137,8 +137,11 @@ test("clips crossing renames and keeps exact names, side kinds, and pinned byte 
 	assert.equal(await materialized.currentByteSize(historical, signal()), Buffer.byteLength("pinned head\n"));
 	assert.equal(historical.current?.codebase?.id, "review");
 	assert.equal(tree.nodes.get("dir.md")?.current?.kind, "directory");
-	assert.equal(tree.nodes.get("dir.md")?.characterDelta, undefined);
-	assert.equal(tree.nodes.get("transition.md")?.characterDelta, -1);
+	assert.equal(tree.nodes.get("dir.md")?.markdownBytes, undefined);
+	assert.deepEqual(tree.nodes.get("transition.md")?.markdownBytes, {
+		base: Buffer.byteLength("old target\n"),
+		current: Buffer.byteLength("new target"),
+	});
 
 	const inspect = (path: string, context: 3 | "all" = 3) => discovery.fileDiff({ path, context, signal: signal() });
 	const patch = await inspect(unusual);
@@ -222,17 +225,19 @@ test("uses one CR-at-EOL rule for counts and patches, preserving whitespace, bin
 	const source = await f.start(base, head);
 	const discovery = await source.discover(signal());
 	t.after(() => discovery.retire?.());
-	const result = await discovery.materialize({ signal: signal(), characterDeltas: true });
+	const result = await discovery.materialize({ signal: signal(), markdownBytes: true });
 	const inspect = (path: string, context: 3 | "all" = 3) => discovery.fileDiff({ path, context, signal: signal() });
 	for (const path of ["eol.md", "type.md", "run.sh"]) {
 		const file = await inspect(path);
 		assert.equal(file.kind, "metadata_only", path);
 		assert.deepEqual(file.statistics, { added: 0, removed: 0, binary: false });
 		assert.deepEqual(file.statistics, result.tree.nodes.get(path)?.statistics);
-		assert.equal(result.tree.nodes.get(path)?.characterDelta, path.endsWith(".md") ? 0 : undefined);
 		if (path === "run.sh") {
+			assert.equal(result.tree.nodes.get(path)?.markdownBytes, undefined);
 			assert.equal(file.base.mode, "100644");
 			assert.equal(file.current.mode, "100755");
+		} else {
+			assert.ok(result.tree.nodes.get(path)?.markdownBytes);
 		}
 	}
 	const edited = await inspect("edited.md", "all");
@@ -241,13 +246,19 @@ test("uses one CR-at-EOL rule for counts and patches, preserving whitespace, bin
 	assert.doesNotMatch(edited.patch, /^[-+]unchanged/m);
 	assert.deepEqual(edited.statistics, { added: 1, removed: 1, binary: false });
 	assert.deepEqual(edited.statistics, result.tree.nodes.get("edited.md")?.statistics);
-	assert.equal(result.tree.nodes.get("edited.md")?.characterDelta, -2);
+	assert.deepEqual(result.tree.nodes.get("edited.md")?.markdownBytes, {
+		base: Buffer.byteLength("unchanged\r\nline  \r\nlast\r\n"),
+		current: Buffer.byteLength("unchanged\nline \nlast\n"),
+	});
 	for (const reason of ["binary", "encoding"] as const) {
 		const file = await inspect(`${reason}.md`);
 		assert.equal(file.kind, "unsupported");
 		assert.equal(file.reason, reason);
-		assert.equal(result.tree.nodes.get(`${reason}.md`)?.characterDelta, null);
+		const content = await discovery.fileContent({ path: `${reason}.md`, signal: signal() });
+		assert.equal(content.kind, "unsupported");
+		assert.equal(content.reason, reason);
 	}
+	assert.equal(result.tree.nodes.get("binary.md")?.markdownBytes, null);
 	const shortRename = await inspect("after.md");
 	const fullRename = await inspect("after.md", "all");
 	assert.equal(shortRename.kind, "text");
@@ -261,7 +272,18 @@ test("uses one CR-at-EOL rule for counts and patches, preserving whitespace, bin
 	assert.deepEqual(shortRename.statistics, { added: 1, removed: 1, binary: false });
 	assert.deepEqual(fullRename.statistics, shortRename.statistics);
 	assert.deepEqual(result.tree.nodes.get("after.md")?.statistics, shortRename.statistics);
-	assert.equal(result.tree.nodes.get("after.md")?.characterDelta, 2);
+	assert.deepEqual(result.tree.nodes.get("after.md")?.markdownBytes, {
+		base: Buffer.byteLength(renamedLines),
+		current: Buffer.byteLength(renamedLines.replace("line 20\n", "line 20++\n")),
+	});
+	const renameContent = await discovery.fileContent({ path: "after.md", signal: signal() });
+	assert.equal(renameContent.kind, "text");
+	assert.equal(renameContent.side, "current");
+	assert.equal(renameContent.content, renamedLines.replace("line 20\n", "line 20++\n"));
+	const eolContent = await discovery.fileContent({ path: "eol.md", signal: signal() });
+	assert.equal(eolContent.kind, "text");
+	assert.equal(eolContent.side, "current");
+	assert.equal(eolContent.content, "one\nlast\n");
 
 	const short = await inspect("large.txt");
 	assert.equal(short.kind, "text");

@@ -12,6 +12,7 @@ type BlobStatistics = { added: number; removed: number; binary: boolean };
 
 export interface HistoricalRead {
 	blobSizes(oids: readonly string[]): Promise<readonly number[]>;
+	blobContent(oid: string, maxStdoutBytes?: number): Promise<Buffer>;
 	diff(
 		options: Omit<DiffOutput, "format"> & {
 			format: DiffOutput["format"] | "raw";
@@ -144,6 +145,11 @@ export function createHistoricalRead({
 				if (!Number.isSafeInteger(size)) throw objectFailure();
 				return size;
 			});
+		},
+		async blobContent(oid, maxStdoutBytes = gitInputLimit) {
+			signal.throwIfAborted();
+			if (!validOid.test(oid)) throw invalidBlobData("Invalid pinned Git blob ID");
+			return read(["cat-file", "blob", oid], { maxStdoutBytes });
 		},
 		diff: ({ paths = [], renames = true, ...options }) =>
 			pin.base === null

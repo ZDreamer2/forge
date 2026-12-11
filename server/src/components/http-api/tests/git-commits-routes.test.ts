@@ -83,8 +83,8 @@ test("local root analysis and both file contexts project the same pin and preser
 			assert.deepEqual(selection, { kind: "git-commits", repository: ".", mode: "single", commit });
 			refreshes.push(refresh);
 			return {
-				materialize: async ({ characterDeltas }) => {
-					assert.equal(characterDeltas, true);
+				materialize: async ({ markdownBytes }) => {
+					assert.equal(markdownBytes, true);
 					return { tree, comparison, currentByteSize: async () => 0 };
 				},
 				fileDiff: async ({ path: selected, context }) =>
@@ -100,6 +100,22 @@ test("local root analysis and both file contexts project the same pin and preser
 								current: { path, kind: "file", present: true, mode: "100644" },
 								statistics: { added: 1, removed: 0, binary: false },
 								patch: "@@ -0,0 +1 @@\n+root\n",
+								comparison,
+							}
+						: { kind: "not_changed", comparison },
+				fileContent: async ({ path: selected }) =>
+					selected === path
+						? {
+								kind: "text",
+								path,
+								repo: ".",
+								baseline: { kind: "empty-tree" },
+								changeKind: "added",
+								base: { path, kind: "file", present: false },
+								current: { path, kind: "file", present: true, mode: "100644" },
+								statistics: { added: 1, removed: 0, binary: false },
+								side: "current",
+								content: "root\n",
 								comparison,
 							}
 						: { kind: "not_changed", comparison },

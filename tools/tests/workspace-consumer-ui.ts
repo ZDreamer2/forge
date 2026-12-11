@@ -332,8 +332,11 @@ async function verifyInstalledChunkPlans(
 		const analysis = (await analysisResponse.json()) as WorkspaceAnalysis;
 		assert.ok(analysis.nodes[createPath] && analysis.nodes[updatePath] && analysis.nodes[deletePath]);
 		assert.equal(analysis.nodes[refusedPath], undefined);
-		assert.equal(analysis.nodes[createPath]?.characterDelta, [...notes].length);
-		assert.equal(analysis.nodes[updatePath]?.characterDelta, [...notes].length);
+		assert.deepEqual(analysis.nodes[createPath]?.markdownBytes, { base: null, current: Buffer.byteLength(notes) });
+		assert.deepEqual(analysis.nodes[updatePath]?.markdownBytes, {
+			base: Buffer.byteLength(baseline),
+			current: Buffer.byteLength(notes + baseline),
+		});
 		assert.ok(
 			analysis.nodes[createPath]?.signals.some(
 				(signal) => signal.message === `Represented bytes: ${Buffer.byteLength(notes)}`,
@@ -1282,36 +1285,50 @@ export async function verifyInstalledUi({ address, workspace, workspaceName, sou
 		const analysis = await refreshAnalysis(page);
 		await verifyInstalledMergeRequest(browser, address, analysis);
 		await verifyInstalledCommits(browser, address, run("git", ["rev-parse", "HEAD"], workspace).trim());
-		for (const [path, expected] of [
-			["app/readme.md", 13],
-			["app/character-shrink.MD", -14],
-			["app/character-zero.md", 0],
-			["app/character-unavailable.md", null],
-			[longMarkdown, Array.from("supplementary 🧪 and combining é\n").length],
+		const shrinkBase = Buffer.byteLength("before shrink 🧪\n");
+		const zeroBase = Buffer.byteLength("before\n");
+		for (const [path, expected, marker, description] of [
+			[
+				"app/readme.md",
+				{ base: null, current: Buffer.byteLength("browser docs\n") },
+				"0.0",
+				"Markdown size: 0.0 KiB (added)",
+			],
+			[
+				"app/character-shrink.MD",
+				{ base: shrinkBase, current: Buffer.byteLength("x\n") },
+				"0.0",
+				"Markdown size: 0.0 KiB (minor change)",
+			],
+			[
+				"app/character-zero.md",
+				{ base: zeroBase, current: Buffer.byteLength("after!\n") },
+				"0.0",
+				"Markdown size: 0.0 KiB (unchanged)",
+			],
+			["app/character-unavailable.md", null, "—", "Markdown size unavailable"],
+			[
+				longMarkdown,
+				{ base: null, current: Buffer.byteLength("supplementary 🧪 and combining é\n") },
+				"0.0",
+				"Markdown size: 0.0 KiB (added)",
+			],
 		] as const) {
-			assert.equal(analysis.nodes[path]?.characterDelta, expected);
+			assert.deepEqual(analysis.nodes[path]?.markdownBytes, expected);
 			const button = select(page, path);
 			await button.waitFor();
-			if (expected === 0) {
-				assert.equal(await button.getAttribute("aria-description"), null);
-			} else {
-				const marker = expected === null ? "—" : `${expected > 0 ? "+" : "−"}${Math.abs(expected)}`;
-				assert.equal(await button.evaluate((element) => element.nextElementSibling?.textContent), marker);
-				assert.equal(
-					await button.getAttribute("aria-description"),
-					expected === null ? "Net character change unavailable" : `Net character change: ${marker}`,
-				);
-			}
+			assert.equal(await button.evaluate((element) => element.nextElementSibling?.textContent), marker);
+			assert.equal(await button.getAttribute("aria-description"), description);
 		}
-		assert.equal(analysis.nodes.app?.characterDelta, undefined, "Character facts have no folder aggregate");
-		assert.equal(analysis.nodes["app/tracked.txt"]?.characterDelta, undefined);
+		assert.equal(analysis.nodes.app?.markdownBytes, undefined, "Markdown byte facts have no folder aggregate");
+		assert.equal(analysis.nodes["app/tracked.txt"]?.markdownBytes, undefined);
 		for (const width of [1100, 360]) {
 			await page.setViewportSize({ width, height: 800 });
 			const button = select(page, longMarkdown);
 			await button.scrollIntoViewIfNeeded();
 			const geometry = await button.evaluate((element) => {
 				const marker = element.nextElementSibling;
-				if (!marker) throw new Error("Missing character marker");
+				if (!marker) throw new Error("Missing Markdown size marker");
 				const name = element.getBoundingClientRect();
 				const count = marker.getBoundingClientRect();
 				const row = element.closest("[data-path]")?.getBoundingClientRect();
@@ -1327,11 +1344,11 @@ export async function verifyInstalledUi({ address, workspace, workspaceName, sou
 			assert.ok(geometry.truncated, "Long Markdown name truncates");
 			assert.ok(
 				geometry.markerLeft >= geometry.nameRight && geometry.markerLeft - geometry.nameRight <= 5,
-				"Character marker immediately follows the name",
+				"Markdown size marker immediately follows the name",
 			);
 			assert.ok(
 				geometry.markerWidth > 0 && geometry.markerRight <= geometry.rowRight,
-				"Character marker survives filename truncation",
+				"Markdown size marker survives filename truncation",
 			);
 			await page.screenshot({ path: join(screenshots, `characters-${width}.png`) });
 		}
@@ -1817,6 +1834,35 @@ export async function verifyInstalledUi({ address, workspace, workspaceName, sou
 			".",
 		);
 		await settled(page);
+		// Verify View mode (Rendered Markdown, raw Markdown, metadata-only rename) and Ctrl+` shortcut in Chromium.
+		await page.getByRole("button", { name: "Expand all", exact: true }).click();
+		await select(page, "app/readme.md").click();
+		await waitSelected(page, "app/readme.md");
+		await page.getByRole("button", { name: "View", exact: true }).click();
+		await page.getByRole("article", { name: "Rendered Markdown" }).getByText("browser docs").waitFor();
+		await page.getByRole("button", { name: "Markdown", exact: true }).click();
+		await page
+			.getByRole("region", { name: "File view" })
+			.locator("diffs-container [data-line]")
+			.filter({ hasText: "browser docs" })
+			.first()
+			.waitFor();
+		await select(page, "other/renamed.txt").click();
+		await waitSelected(page, "other/renamed.txt");
+		await page
+			.getByRole("region", { name: "File view" })
+			.locator("diffs-container [data-line]")
+			.filter({ hasText: "rename content" })
+			.first()
+			.waitFor();
+		await page.keyboard.press("Control+Backquote");
+		const readClipboard = () =>
+			page.locator("body").evaluate((element) => element.ownerDocument.defaultView.navigator.clipboard.readText());
+		for (let attempt = 0; attempt < 25 && (await readClipboard()) !== "other/renamed.txt"; attempt++) {
+			await new Promise((resolve) => setTimeout(resolve, 40));
+		}
+		assert.equal(await readClipboard(), "other/renamed.txt");
+		await page.getByRole("button", { name: "Unified", exact: true }).click();
 		await page.goto(`${address}/?path=${encodeURIComponent("nested")}`);
 		await waitSelected(page, "nested");
 		await settled(page);
@@ -2234,13 +2280,18 @@ export async function verifyInstalledUi({ address, workspace, workspaceName, sou
 			true,
 			"Bundled JetBrains Mono must load successfully",
 		);
-		assert.ok(apiRequests.includes("/api/workspace") && apiRequests.includes("/api/changes/analysis"));
+		assert.ok(
+			apiRequests.includes("/api/workspace") &&
+				apiRequests.includes("/api/changes/analysis") &&
+				apiRequests.includes("/api/changes/file/content"),
+		);
 		assert.ok(
 			apiRequests.every(
 				(path) =>
 					path === "/api/workspace" ||
 					path === "/api/changes/analysis" ||
 					path === "/api/changes/file" ||
+					path === "/api/changes/file/content" ||
 					path === "/api/server-hub/selection" ||
 					path === "/api/issues/current" ||
 					path === "/api/issues/current/chunk-plans" ||
@@ -2260,6 +2311,7 @@ export async function verifyInstalledUi({ address, workspace, workspaceName, sou
 					!(
 						request.error === "net::ERR_ABORTED" &&
 						(new URL(request.url).pathname === "/api/changes/file" ||
+							new URL(request.url).pathname === "/api/changes/file/content" ||
 							(new URL(request.url).pathname.startsWith("/assets/") &&
 								new URL(request.url).pathname.endsWith(".js") &&
 								assetResponses.some((asset) => asset.path === new URL(request.url).pathname && asset.status === 200)))

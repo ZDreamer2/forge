@@ -744,12 +744,15 @@ it("keeps resizing usable when storage access, reads or writes are blocked", asy
 	}
 });
 
-it("shows source character facts beside canonical Markdown files while retaining selection and line summaries", async () => {
+it("shows source Markdown KiB size indicators beside canonical Markdown files while retaining selection and line summaries", async () => {
 	const paths = [
-		"positive.md",
-		"negative.MD",
+		"growth.md",
+		"shrink.MD",
+		"added.md",
+		"deleted.md",
+		"unchanged.md",
+		"minor.md",
 		"unavailable.md",
-		"zero.md",
 		"unknown.md",
 		"renamed-in.md",
 		"renamed-out.txt",
@@ -763,19 +766,30 @@ it("shows source character facts beside canonical Markdown files while retaining
 			statistics: { added: 2, removed: 1, binary: false },
 		}),
 	);
-	const facts = analysis([node(".", { children: paths, characterDelta: 999 }), ...entries]);
-	Object.assign(facts.nodes["positive.md"] ?? {}, { characterDelta: 12 });
-	Object.assign(facts.nodes["negative.MD"] ?? {}, { characterDelta: -8 });
-	Object.assign(facts.nodes["unavailable.md"] ?? {}, { characterDelta: null });
-	Object.assign(facts.nodes["zero.md"] ?? {}, { characterDelta: 0 });
-	Object.assign(facts.nodes["renamed-in.md"] ?? {}, { kind: "renamed", from: "old.txt", characterDelta: 3 });
-	Object.assign(facts.nodes["renamed-out.txt"] ?? {}, { kind: "renamed", from: "old.md", characterDelta: 99 });
+	const facts = analysis([node(".", { children: paths, markdownBytes: { base: 1024, current: 2048 } }), ...entries]);
+	Object.assign(facts.nodes["growth.md"] ?? {}, { markdownBytes: { base: 23962, current: 24678 } });
+	Object.assign(facts.nodes["shrink.MD"] ?? {}, { markdownBytes: { base: 12902, current: 11059 } });
+	Object.assign(facts.nodes["added.md"] ?? {}, { kind: "added", markdownBytes: { base: null, current: 3277 } });
+	Object.assign(facts.nodes["deleted.md"] ?? {}, { kind: "deleted", markdownBytes: { base: 5120, current: null } });
+	Object.assign(facts.nodes["unchanged.md"] ?? {}, { markdownBytes: { base: 2048, current: 2048 } });
+	Object.assign(facts.nodes["minor.md"] ?? {}, { markdownBytes: { base: 2048, current: 2070 } });
+	Object.assign(facts.nodes["unavailable.md"] ?? {}, { markdownBytes: null });
+	Object.assign(facts.nodes["renamed-in.md"] ?? {}, {
+		kind: "renamed",
+		from: "old.txt",
+		markdownBytes: { base: 1024, current: 1331 },
+	});
+	Object.assign(facts.nodes["renamed-out.txt"] ?? {}, {
+		kind: "renamed",
+		from: "old.md",
+		markdownBytes: { base: 1024, current: 2048 },
+	});
 	Object.assign(facts.nodes["link.md"] ?? {}, {
-		characterDelta: -4,
+		markdownBytes: { base: 1024, current: 512 },
 		current: { path: "link.md", kind: "symlink", repository: "." },
 	});
 	Object.assign(facts.nodes["transition.md"] ?? {}, {
-		characterDelta: 100,
+		markdownBytes: { base: 1024, current: 2048 },
 		base: { path: "transition.md", kind: "file", repository: "." },
 		current: { path: "transition.md", kind: "directory", repository: "." },
 	});
@@ -794,7 +808,7 @@ it("shows source character facts beside canonical Markdown files while retaining
 					identity={identity}
 					filters={filters}
 					onFiltersChange={() => {}}
-					selectedPath="positive.md"
+					selectedPath="growth.md"
 					onSelect={onSelect}
 				/>
 				<SelectionViewer
@@ -806,37 +820,38 @@ it("shows source character facts beside canonical Markdown files while retaining
 		</QueryClientProvider>,
 	);
 	const navigation = screen.getByRole("navigation", { name: "Changed files" });
-	for (const [path, marker] of [
-		["positive.md", "+12"],
-		["negative.MD", "−8"],
-		["unavailable.md", "—"],
-		["renamed-in.md", "+3"],
-		["link.md", "−4"],
-	]) {
+	for (const [path, marker, description] of [
+		["growth.md", "23.4+0.7", "Markdown size: 23.4 KiB, +0.7 KiB"],
+		["shrink.MD", "12.6−1.8", "Markdown size: 12.6 KiB, -1.8 KiB"],
+		["added.md", "3.2", "Markdown size: 3.2 KiB (added)"],
+		["deleted.md", "5.0", "Markdown size: 5.0 KiB (deleted)"],
+		["unchanged.md", "2.0", "Markdown size: 2.0 KiB (unchanged)"],
+		["minor.md", "2.0", "Markdown size: 2.0 KiB (minor change)"],
+		["unavailable.md", "—", "Markdown size unavailable"],
+		["renamed-in.md", "1.0+0.3", "Markdown size: 1.0 KiB, +0.3 KiB"],
+		["link.md", "1.0−0.5", "Markdown size: 1.0 KiB, -0.5 KiB"],
+	] as const) {
 		const button = within(navigation).getByRole("button", { name: `Select ${path}` });
-		expect(button.nextElementSibling).toHaveTextContent(marker ?? "");
+		expect(button.nextElementSibling).toHaveTextContent(marker);
 		expect(button.nextElementSibling).toHaveAttribute("aria-hidden", "true");
-		expect(button).toHaveAccessibleDescription(
-			marker === "—" ? "Net character change unavailable" : `Net character change: ${marker}`,
-		);
+		expect(button).toHaveAccessibleDescription(description);
 	}
-	for (const path of [".", "zero.md", "unknown.md", "renamed-out.txt", "transition.md"]) {
+	for (const path of [".", "unknown.md", "renamed-out.txt", "transition.md"]) {
 		const button = within(navigation).getByRole("button", { name: `Select ${path}` });
 		expect(button).not.toHaveAttribute("aria-description");
 		expect(button.nextElementSibling).toBeNull();
 	}
-	expect(within(navigation).queryByText("+999")).not.toBeInTheDocument();
 	expect(
-		screen.getByRole("img", { name: "Shown changes: 9 changed files, 9 removed lines, 18 added lines" }),
+		screen.getByRole("img", { name: "Shown changes: 12 changed files, 12 removed lines, 24 added lines" }),
 	).toBeInTheDocument();
 	const details = screen.getByRole("region", { name: "Selection details" });
 	expect(within(details).getByRole("table", { name: "Matching changes by type and importance" })).toBeInTheDocument();
-	expect(details).not.toHaveTextContent("Net character change");
+	expect(details).not.toHaveTextContent("Markdown size");
 	const user = userEvent.setup();
-	await user.click(within(navigation).getByRole("button", { name: "Select positive.md", pressed: true }));
-	expect(onSelect).toHaveBeenLastCalledWith("positive.md", false);
+	await user.click(within(navigation).getByRole("button", { name: "Select growth.md", pressed: true }));
+	expect(onSelect).toHaveBeenLastCalledWith("growth.md", false);
 	await user.keyboard("{Control>}");
-	await user.click(within(navigation).getByRole("button", { name: "Select positive.md" }));
+	await user.click(within(navigation).getByRole("button", { name: "Select growth.md" }));
 	await user.keyboard("{/Control}");
-	expect(onSelect).toHaveBeenLastCalledWith("positive.md", true);
+	expect(onSelect).toHaveBeenLastCalledWith("growth.md", true);
 });

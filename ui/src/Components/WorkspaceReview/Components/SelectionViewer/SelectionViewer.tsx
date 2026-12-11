@@ -277,6 +277,9 @@ export function SelectionViewer({
 								key={`${comparisonIdentity(comparison)}:${node.path}`}
 								path={node.path}
 								summary={node}
+								onNavigatePath={(target) => {
+									if (review.subjects.has(target)) onFolderNavigate?.(target);
+								}}
 							/>
 						)}
 						{!node?.kind && !selected.total.files && (

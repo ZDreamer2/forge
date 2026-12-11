@@ -66,7 +66,7 @@ test("ignores CR at EOL in working counts and context while retaining other whit
 	await writeFile(join(root, "eol.txt"), "same\n");
 	await writeFile(join(root, "mixed.md"), after.join("") + distant.replace("nearby\r\n", "nearby\n") + "distant\n");
 
-	const tree = await source.collect(undefined, { characterDeltas: true });
+	const tree = await source.collect(undefined, { markdownBytes: true });
 	assert.deepEqual(
 		tree.entries.map(({ path }) => path),
 		["mixed.md"],
@@ -74,7 +74,10 @@ test("ignores CR at EOL in working counts and context while retaining other whit
 	assert.equal((await source.fileDiff(tree, "eol.txt")).kind, "not_changed");
 	const statistics = { added: 3, removed: 3, binary: false };
 	assert.deepEqual(tree.nodes.get("mixed.md")?.statistics, statistics);
-	assert.equal(tree.nodes.get("mixed.md")?.characterDelta, 1);
+	assert.deepEqual(tree.nodes.get("mixed.md")?.markdownBytes, {
+		base: Buffer.byteLength(before.join("") + distant + "distant\r\n"),
+		current: Buffer.byteLength(after.join("") + distant.replace("nearby\r\n", "nearby\n") + "distant\n"),
+	});
 	for (const context of [3, "all"] as const) {
 		const result = await source.fileDiff(tree, "mixed.md", undefined, context);
 		assert.equal(result.kind, "text");

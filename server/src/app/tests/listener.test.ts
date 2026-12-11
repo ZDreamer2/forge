@@ -113,6 +113,7 @@ test("real adapter preserves Host and Origin restrictions including spoofed forw
 						currentByteSize: async () => 0,
 					}),
 					fileDiff: async () => ({ kind: "not_changed" }),
+					fileContent: async () => ({ kind: "not_changed" }),
 				}),
 				changesRequests: { run: (work) => work(new AbortController().signal, (pending) => pending) },
 			}).fetch(incoming),

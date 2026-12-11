@@ -25,7 +25,7 @@ Every node, including hidden ones, has an entry in the path-indexed `nodes` tabl
 | `repo?`, `kind?`, `from?` | Change identity as defined by [change listing](overview.md#list-workspace-changes); directory ancestors need no own change. |
 | `renameContentChanged?` | Rename content identity differs, based on source-observed blobs rather than similarity/line counts. |
 | `statistics?` | Own `{added, removed, binary}` counts. |
-| `characterDelta?` | [Markdown character delta](#markdown-character-delta): signed safe integer (including known zero), `null` if unavailable, or omitted if ineligible. |
+| `markdownBytes?` | [Markdown byte sizes](#markdown-byte-sizes): `{base, current}` nonnegative UTF-8 byte lengths (`null` for an absent side), `null` if unavailable, or omitted if ineligible. |
 | `base?`, `current?` | Present-side `{path, kind, repository?, codebase?, repositoryRoot?, codebaseRoot?}`; kind is `directory`, `file` or `symlink`. |
 | `emphasis?` | Direct `{value, handler, reason?}` annotation. |
 | `classification` | Node-local `{value, reason?, handler?}`; value is `code`, `tests`, `docs`, `config` or `assets`. |
@@ -34,31 +34,25 @@ Every node, including hidden ones, has an entry in the path-indexed `nodes` tabl
 | `signalCounts` | Inclusive `{notice, warning}` counts. |
 | `rawTotals`, `attentionTotals` | Inclusive `{added, removed}` line totals. |
 
-## Markdown character delta
+## Markdown byte sizes
 
 Eligible nodes are changed files or symlinks with a canonical filename ending
 in `.md`, case-insensitively, and no directory side. For a rename, use the destination
 name; for a deletion, use the old name. Eligibility is independent of classification.
 This is an own-entry fact, not a total, and appears only in analysis.
 
-The signed delta is current minus baseline Unicode code points as represented by
-[selected comparison](changes.md#participation-and-comparison). Missing sides contribute
-zero; symlinks contribute target text. Count represented whitespace, BOM and line
-endings without Unicode normalization. For working changes, physical line endings
-may differ from represented text because of clean filters and EOL rules.
+`markdownBytes` reports `{base, current}` nonnegative safe integer byte sizes, with `null`
+for an absent side (added files have `base: null`; deleted files have `current: null`).
+Binary entries or sides exceeding the [per-file raw size limit](changes.md#patch-context-and-limits)
+yield `null`.
 
-For synthetic entries, count the literal represented notes/current and baseline
-code points; byte-size hooks observe the same materialization's synthetic right-side
-UTF-8 byte length. Admission refusal omits an entry with a diagnostic, rather than
-representing it with a null delta.
-
-Working and historical entries measure changed payload from checked zero-context
-hunks. For historical entries, byte-size hooks observe regular-file blobs from
-the pinned head. Binary classification, invalid UTF-8 or NUL in changed payload,
-or a refusal at the [per-file size limits](changes.md#patch-context-and-limits)
-yields `null`. Proven equal payloads can establish zero independently of those
-checks. A delta establishes only the change in represented payload. Acquisition
-shares the analysis deadline. Required source failures fail the request.
+- For synthetic ChunkPlan entries, `base` and `current` report the literal baseline and
+  synthetic UTF-8 byte lengths; admission refusal omits the entry with a diagnostic.
+- For historical comparisons (MR and Commits), sizes come from batched pinned Git blob
+  size observations (`cat-file --batch-check`).
+- For working changes, `base` comes from the pinned baseline Git blob size and `current`
+  from bounded regular-file metadata or symlink target UTF-8 byte length. Acquisition
+  shares the analysis deadline; required source failures fail the request.
 
 ## Guidance composition
 

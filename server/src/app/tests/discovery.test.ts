@@ -137,6 +137,7 @@ test("MR request deadlines return a recoverable error without cancelling shared 
 		discovered.resolve({
 			materialize: async () => assert.fail("Timed-out analysis resumed"),
 			fileDiff: async () => ({ kind: "not_changed", comparison }),
+			fileContent: async () => ({ kind: "not_changed", comparison }),
 		});
 	}
 	assert.equal((await service.request(filePath)).status, 200);
@@ -293,63 +294,77 @@ for (const operation of ["file", "analysis", "changes"] as const) {
 	});
 }
 
-test("analysis alone acquires character patches and supplemental failures leave light and selected reads usable", async (t) => {
-	let patches = 0;
+test("analysis alone acquires markdown byte sizes and supplemental failures leave light and selected reads usable", async (t) => {
+	let baselineReads = 0;
 	let fail = false;
 	const service = await fixture(t, (git) => async (root, args, options) => {
-		if (args.includes("--unified=0")) {
-			patches++;
-			if (fail) throw new Error("supplemental filter failed");
+		if (args[0] === "ls-tree" && args.includes("-l")) {
+			baselineReads++;
+			if (fail) throw new Error("supplemental baseline probe failed");
 		}
 		return git(root, args, options);
 	});
+	const git = (...args: string[]) => execFileSync("git", ["-C", service.root, ...args], { env });
+	await writeFile(join(service.root, "tracked.md"), "before\n");
+	git("add", "tracked.md");
+	git("commit", "-qm", "add tracked markdown");
+	await writeFile(join(service.root, "tracked.md"), "after updated\n");
 	await writeFile(join(service.root, "characters.MD"), "😀é\n");
 	await writeFile(join(service.root, "binary.md"), Buffer.from([0, 1, 2]));
-	await writeFile(join(service.root, "invalid.md"), Buffer.from([255, 10]));
 	const light = await service.request("");
 	assert.equal(light.status, 200);
 	const selected = await service.request("/file?path=selected.txt");
 	assert.equal(selected.status, 200);
-	assert.equal("characterDelta" in ((await selected.json()) as WorkspaceFileDiff), false);
-	assert.equal(patches, 0);
+	assert.equal("markdownBytes" in ((await selected.json()) as WorkspaceFileDiff), false);
+	assert.equal(baselineReads, 0);
 	const response = await service.request("/analysis");
 	assert.equal(response.status, 200);
 	const analysis = (await response.json()) as WorkspaceAnalysis;
-	assert.equal(analysis.nodes["characters.MD"]?.characterDelta, 4);
-	assert.equal(analysis.nodes["binary.md"]?.characterDelta, null);
-	assert.equal(analysis.nodes["invalid.md"]?.characterDelta, null);
-	assert.equal("characterDelta" in (analysis.nodes["selected.txt"] ?? {}), false);
-	assert.equal("characterDelta" in (analysis.nodes["."] ?? {}), false);
-	assert.ok(patches > 0);
+	assert.deepEqual(analysis.nodes["tracked.md"]?.markdownBytes, {
+		base: Buffer.byteLength("before\n"),
+		current: Buffer.byteLength("after updated\n"),
+	});
+	assert.deepEqual(analysis.nodes["characters.MD"]?.markdownBytes, {
+		base: null,
+		current: Buffer.byteLength("😀é\n"),
+	});
+	assert.equal(analysis.nodes["binary.md"]?.markdownBytes, null);
+	assert.equal("markdownBytes" in (analysis.nodes["selected.txt"] ?? {}), false);
+	assert.equal("markdownBytes" in (analysis.nodes["."] ?? {}), false);
+	assert.ok(baselineReads > 0);
 	fail = true;
 	const failed = await service.request("/analysis");
 	assert.equal(failed.status, 500);
 	assert.deepEqual(await failed.json(), { error: { code: "internal_error", message: "Internal server error" } });
-	const previous = patches;
+	const previous = baselineReads;
 	const listing = await service.request("");
 	assert.equal(listing.status, 200);
 	for (const entry of ((await listing.json()) as { changes: object[] }).changes)
-		assert.equal("characterDelta" in entry, false);
+		assert.equal("markdownBytes" in entry, false);
 	assert.equal((await service.request("/file?path=selected.txt")).status, 200);
-	assert.equal(patches, previous);
+	assert.equal(baselineReads, previous);
 });
 
-test("aborted analysis retains ownership until supplemental character acquisition drains", async (t) => {
+test("aborted analysis retains ownership until supplemental markdown byte acquisition drains", async (t) => {
 	const started = Promise.withResolvers<void>();
 	const aborted = Promise.withResolvers<void>();
 	const reaped = Promise.withResolvers<void>();
 	t.after(() => reaped.resolve());
-	let patchSignal: AbortSignal | undefined;
+	let probeSignal: AbortSignal | undefined;
 	const service = await fixture(t, (git) => async (root, args, options) => {
-		if (args.includes("--unified=0")) {
-			patchSignal = options?.signal;
-			patchSignal?.addEventListener("abort", () => aborted.resolve(), { once: true });
+		if (args[0] === "ls-tree" && args.includes("-l")) {
+			probeSignal = options?.signal;
+			probeSignal?.addEventListener("abort", () => aborted.resolve(), { once: true });
 			started.resolve();
 			await reaped.promise;
-			patchSignal?.throwIfAborted();
+			probeSignal?.throwIfAborted();
 		}
 		return git(root, args, options);
 	});
+	const git = (...args: string[]) => execFileSync("git", ["-C", service.root, ...args], { env });
+	await writeFile(join(service.root, "blocked.md"), "before\n");
+	git("add", "blocked.md");
+	git("commit", "-qm", "add blocked markdown");
 	await writeFile(join(service.root, "blocked.md"), "blocked\n");
 	const client = new AbortController();
 	let settled = false;
@@ -362,7 +377,7 @@ test("aborted analysis retains ownership until supplemental character acquisitio
 	assert.equal((await service.request("/file?path=selected.txt")).status, 200);
 	client.abort(new Error("disconnected"));
 	await aborted.promise;
-	assert.equal(patchSignal?.aborted, true);
+	assert.equal(probeSignal?.aborted, true);
 	let closed = false;
 	const closing = service.close().then(() => {
 		closed = true;
