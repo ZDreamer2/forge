@@ -832,8 +832,11 @@ it("shows source Markdown KiB size indicators beside canonical Markdown files wh
 		["link.md", "1.0−0.5", "Markdown size: 1.0 KiB, -0.5 KiB"],
 	] as const) {
 		const button = within(navigation).getByRole("button", { name: `Select ${path}` });
-		expect(button.nextElementSibling).toHaveTextContent(marker);
-		expect(button.nextElementSibling).toHaveAttribute("aria-hidden", "true");
+		const indicator = button.nextElementSibling;
+		expect(indicator?.textContent).toBe(marker);
+		const delta = marker.split(/[+−]/)[1];
+		expect(indicator?.firstElementChild?.textContent).toBe(delta);
+		expect(indicator).toHaveAttribute("aria-hidden", "true");
 		expect(button).toHaveAccessibleDescription(description);
 	}
 	for (const path of [".", "unknown.md", "renamed-out.txt", "transition.md"]) {

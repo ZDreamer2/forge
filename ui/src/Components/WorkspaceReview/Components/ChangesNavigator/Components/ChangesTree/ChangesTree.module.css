@@ -1,7 +1,8 @@
 .row {
 	--tree-indent: 17px;
 	position: relative;
-	--name-color: #45594b;
+	--row-color: #45594b;
+	--name-color: var(--row-color);
 	--quiet-name-color: #849087;
 	--change-count-weight: 700;
 	display: flex;
@@ -10,7 +11,7 @@
 	height: 25px;
 	padding: 0 10px 0 calc(16px + var(--depth) * var(--tree-indent));
 	border-left: 3px solid transparent;
-	color: #45594b;
+	color: var(--row-color);
 	min-width: 0;
 }
 .rowCounters {
@@ -92,6 +93,9 @@
 		monospace;
 	font-variant-numeric: tabular-nums;
 	white-space: nowrap;
+}
+.characterMarkerDelta {
+	color: var(--row-color);
 }
 .disclosure {
 	position: absolute;

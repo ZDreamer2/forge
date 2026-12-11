@@ -98,7 +98,7 @@
 		}
 		const sign = deltaBytes > 0 ? "+" : "−";
 		const spokenSign = deltaBytes > 0 ? "+" : "-";
-		return `<span class="character-marker" aria-label="Markdown size: ${baseFormatted} KiB, ${spokenSign}${deltaFormatted} KiB">${baseFormatted}${sign}${deltaFormatted}</span>`;
+		return `<span class="character-marker" aria-label="Markdown size: ${baseFormatted} KiB, ${spokenSign}${deltaFormatted} KiB">${baseFormatted}${sign}<span class="character-marker-delta">${deltaFormatted}</span></span>`;
 	}
 	function resolveRelativePath(basePath, target) {
 		const parts = basePath.split("/");
@@ -311,6 +311,11 @@
 			? '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 2 19 18H1z"/><path d="M10 7v5m0 3v.2"/></svg>'
 			: '<svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="8"/><path d="M10 9v5m0-8v.2"/></svg>';
 	}
+	function signalMessage({ message, messageEmphasis }) {
+		if (!messageEmphasis) return escapeHtml(message);
+		const { start, end } = messageEmphasis;
+		return `${escapeHtml(message.slice(0, start))}<strong>${escapeHtml(message.slice(start, end))}</strong>${escapeHtml(message.slice(end))}`;
+	}
 	function signalTable(records, interactive = false) {
 		const visible = new Set(visibleFiles().map((file) => file.path));
 		return `<table class="signal-table"><colgroup><col class="signal-severity-column"><col class="signal-path-column"><col></colgroup><thead><tr><th scope="col" aria-label="Severity"></th><th scope="col">Path</th><th scope="col">Message</th></tr></thead><tbody>${records
@@ -324,7 +329,7 @@
 				const metadata = interactive
 					? `<div class="signal-meta"><span>${escapeHtml(record.handler)}</span>${record.location ? `<span>${record.location.side === "base" ? "Base" : "Current"} · line ${record.location.line}${record.location.column ? `:${record.location.column}` : ""}</span>` : ""}${hidden ? `<button class="text-button" data-reveal-signal="${escapeHtml(record.path)}">Reveal file</button>` : ""}</div>`
 					: "";
-				return `<tr class="signal-${record.severity}"><td class="signal-severity"><span class="signal-severity-icon" role="img" aria-label="${record.severity === "warning" ? "Warning" : "Notice"}" title="${record.severity === "warning" ? "Warning" : "Notice"}">${signalIcon(record.severity)}</span></td><td class="signal-path">${pathLabel}${hidden ? '<span class="signal-filtered">Filtered out</span>' : ""}</td><td class="signal-message-cell">${escapeHtml(record.message)}${metadata}</td></tr>`;
+				return `<tr class="signal-${record.severity}"><td class="signal-severity"><span class="signal-severity-icon" role="img" aria-label="${record.severity === "warning" ? "Warning" : "Notice"}" title="${record.severity === "warning" ? "Warning" : "Notice"}">${signalIcon(record.severity)}</span></td><td class="signal-path">${pathLabel}${hidden ? '<span class="signal-filtered">Filtered out</span>' : ""}</td><td class="signal-message-cell">${signalMessage(record)}${metadata}</td></tr>`;
 			})
 			.join("")}</tbody></table>`;
 	}

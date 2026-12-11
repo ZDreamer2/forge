@@ -108,7 +108,8 @@ export function ChangesTree({
 						</button>
 						{markdownSize && (
 							<span className={styles.characterMarker} aria-hidden="true">
-								{markdownSize.text}
+								{markdownSize.leadingText}
+								{markdownSize.delta && <span className={styles.characterMarkerDelta}>{markdownSize.delta}</span>}
 							</span>
 						)}
 						{boundaries.length > 0 && (

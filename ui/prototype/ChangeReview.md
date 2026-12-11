@@ -46,7 +46,7 @@ This presentation-only preference does not affect filtering, expansion, Shown, o
 
 Show a quiet KiB size indicator immediately after eligible Markdown filenames (`.md`, case-insensitively), formatted to one decimal place (UTF-8 bytes divided by 1024):
 
-- For modified or renamed files with a change that rounds to at least `0.1` KiB, show baseline size plus signed change (`23.4+0.7` or `12.6−1.8`).
+- For modified or renamed files with a change that rounds to at least `0.1` KiB, show the baseline size and signed change without spaces (`23.4+0.7` or `12.6−1.8`).
 - For added files, deleted files, unchanged files, and modifications whose change rounds to `0.0` KiB, show the single KiB size (`3.2`) — using the current size for additions and the baseline size for deletions or unchanged/minor-change files. Change color already distinguishes added, deleted, and renamed entries.
 - Show `—` when size is unavailable.
 

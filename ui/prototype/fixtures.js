@@ -310,6 +310,8 @@ window.forgeFixtures.find((file) => file.path.startsWith("plans/")).signals = [
 		location: { side: "current", line: 20 },
 	},
 ];
+const markdownWarningPrefix = "Markdown file exceeds 20 KiB, currently ";
+const markdownWarningSize = "24.1 KiB";
 window.forgeFixtures.push(
 	{
 		repo: "BiCo",
@@ -324,7 +326,11 @@ window.forgeFixtures.push(
 		signals: [
 			{
 				severity: "warning",
-				message: "Markdown file exceeds 20 KiB (24,678 bytes). Consider splitting it into focused documents.",
+				message: `${markdownWarningPrefix}${markdownWarningSize}. Consider splitting it into focused documents.`,
+				messageEmphasis: {
+					start: markdownWarningPrefix.length,
+					end: markdownWarningPrefix.length + markdownWarningSize.length,
+				},
 				handler: "builtin:large-markdown",
 			},
 		],
