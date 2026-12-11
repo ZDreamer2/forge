@@ -10,6 +10,7 @@
 	const feedback = window.forgeFeedback;
 	let selected = "";
 	let mode = "unified";
+	let mdViewMode = "rendered";
 	let expandedContext = false;
 	const closed = new Set();
 	const initializedFolders = new Set();
@@ -68,12 +69,227 @@
 		const count = totals(entries);
 		return `<span class="line-counts" aria-label="${count.removed} removed lines, ${count.added} added lines"><span class="removed">${count.removed ? `−${count.removed}` : ""}</span><span class="added">${count.added ? `+${count.added}` : ""}</span></span>`;
 	}
+	const isMarkdown = (path) => /\.md$/i.test(path);
+	const formatKiB = (bytes) => (bytes / 1024).toFixed(1);
 	function characterMarker(file) {
-		if (!/\.md$/i.test(file.path) || file.characters === 0) return "";
-		const delta = file.characters;
-		const value =
-			delta == null ? "—" : `${delta > 0 ? "+" : delta < 0 ? "−" : ""}${Math.abs(delta).toLocaleString("en-US")}`;
-		return `<span class="character-marker" aria-label="${delta == null ? "Character change unavailable" : `Net character change: ${delta}`}">${value}</span>`;
+		if (!isMarkdown(file.path)) return "";
+		const size = file.markdownBytes;
+		if (size == null) {
+			return '<span class="character-marker" aria-label="Markdown size unavailable">—</span>';
+		}
+		const { base, current } = size;
+		if (base == null && current != null) {
+			const formatted = formatKiB(current);
+			return `<span class="character-marker" aria-label="Markdown size: ${formatted} KiB (added)">${formatted}</span>`;
+		}
+		if (base != null && current == null) {
+			const formatted = formatKiB(base);
+			return `<span class="character-marker" aria-label="Markdown size: ${formatted} KiB (deleted)">${formatted}</span>`;
+		}
+		if (base == null && current == null) {
+			return '<span class="character-marker" aria-label="Markdown size unavailable">—</span>';
+		}
+		const baseFormatted = formatKiB(base);
+		const deltaBytes = current - base;
+		const deltaFormatted = formatKiB(Math.abs(deltaBytes));
+		if (deltaBytes === 0 || deltaFormatted === "0.0") {
+			const note = deltaBytes === 0 ? "unchanged" : "minor change";
+			return `<span class="character-marker" aria-label="Markdown size: ${baseFormatted} KiB (${note})">${baseFormatted}</span>`;
+		}
+		const sign = deltaBytes > 0 ? "+" : "−";
+		const spokenSign = deltaBytes > 0 ? "+" : "-";
+		return `<span class="character-marker" aria-label="Markdown size: ${baseFormatted} KiB, ${spokenSign}${deltaFormatted} KiB">${baseFormatted}${sign}${deltaFormatted}</span>`;
+	}
+	function resolveRelativePath(basePath, target) {
+		const parts = basePath.split("/");
+		parts.pop();
+		for (const segment of target.split("/")) {
+			if (!segment || segment === ".") continue;
+			if (segment === "..") parts.pop();
+			else parts.push(segment);
+		}
+		return parts.join("/");
+	}
+	function renderInlineMarkdown(text, filePath) {
+		const tokens = [];
+		const hold = (html) => {
+			tokens.push(html);
+			return `@@FORGE_MD_${tokens.length - 1}@@`;
+		};
+		let out = escapeHtml(text);
+		out = out.replace(/``([\s\S]+?)``/g, (_, code) => hold(`<code>${code.trim()}</code>`));
+		out = out.replace(/`([^`]+)`/g, (_, code) => hold(`<code>${code}</code>`));
+		out = out.replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (_, label, href) => {
+			if (/^https?:\/\//i.test(href)) {
+				return hold(`<a href="${href}" target="_blank" rel="noopener noreferrer">${label}</a>`);
+			}
+			const resolved = resolveRelativePath(filePath, href.split("#")[0]);
+			return hold(`<a href="#" data-md-link="${escapeHtml(resolved)}">${label}</a>`);
+		});
+		out = out.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
+		out = out.replace(/\*([^*]+)\*/g, "<em>$1</em>");
+		return out.replace(/@@FORGE_MD_(\d+)@@/g, (_, index) => tokens[Number(index)]);
+	}
+	function renderMarkdownHtml(source, filePath) {
+		const lines = source.replace(/\r\n?/g, "\n").split("\n");
+		let index = 0;
+		const parts = [];
+		if (lines[0] === "---") {
+			const end = lines.indexOf("---", 1);
+			if (end > 0) {
+				const entries = lines
+					.slice(1, end)
+					.map((line) => line.match(/^([^:]+):\s*(.*)$/))
+					.filter(Boolean);
+				if (entries.length) {
+					parts.push(
+						`<section class="md-frontmatter" aria-label="Document frontmatter"><div class="md-frontmatter-title">Frontmatter</div><dl>${entries
+							.map(([, key, value]) => `<dt>${escapeHtml(key.trim())}</dt><dd>${escapeHtml(value.trim())}</dd>`)
+							.join("")}</dl></section>`,
+					);
+				}
+				index = end + 1;
+			}
+		}
+		while (index < lines.length) {
+			const line = lines[index];
+			if (!line.trim()) {
+				index++;
+				continue;
+			}
+			const fence = line.match(/^```(\S*)\s*$/);
+			if (fence) {
+				const lang = fence[1];
+				const codeLines = [];
+				index++;
+				while (index < lines.length && !/^```\s*$/.test(lines[index])) {
+					codeLines.push(lines[index]);
+					index++;
+				}
+				if (index < lines.length) index++;
+				parts.push(
+					`<pre>${lang ? `<div class="md-code-lang">${escapeHtml(lang)}</div>` : ""}<code>${escapeHtml(codeLines.join("\n"))}</code></pre>`,
+				);
+				continue;
+			}
+			const heading = line.match(/^(#{1,4})\s+(.+)$/);
+			if (heading) {
+				const level = heading[1].length;
+				parts.push(`<h${level}>${renderInlineMarkdown(heading[2], filePath)}</h${level}>`);
+				index++;
+				continue;
+			}
+			if (/^---+$/.test(line.trim())) {
+				parts.push("<hr>");
+				index++;
+				continue;
+			}
+			if (line.startsWith(">")) {
+				const quoteLines = [];
+				while (index < lines.length && lines[index].startsWith(">")) {
+					quoteLines.push(lines[index].replace(/^>\s?/, ""));
+					index++;
+				}
+				const alert = quoteLines[0]?.match(/^\[!(NOTE|WARNING|TIP|IMPORTANT|CAUTION)\]$/i);
+				if (alert) {
+					const kind = alert[1].toLowerCase();
+					const body = quoteLines
+						.slice(1)
+						.filter(Boolean)
+						.map((entry) => `<p>${renderInlineMarkdown(entry, filePath)}</p>`)
+						.join("");
+					parts.push(
+						`<blockquote class="md-alert md-alert-${kind}"><div class="md-alert-title">${escapeHtml(alert[1].toUpperCase())}</div>${body}</blockquote>`,
+					);
+				} else {
+					parts.push(`<blockquote><p>${renderInlineMarkdown(quoteLines.join(" "), filePath)}</p></blockquote>`);
+				}
+				continue;
+			}
+			if (
+				line.includes("|") &&
+				index + 1 < lines.length &&
+				/^\s*\|?(\s*:?-{3,}:?\s*\|)+\s*:?-{3,}:?\s*\|?\s*$/.test(lines[index + 1])
+			) {
+				const parseCells = (raw) =>
+					raw
+						.trim()
+						.replace(/^\||\|$/g, "")
+						.split("|")
+						.map((cell) => cell.trim());
+				const headerCells = parseCells(line);
+				index += 2;
+				const bodyRows = [];
+				while (index < lines.length && lines[index].includes("|") && lines[index].trim()) {
+					bodyRows.push(parseCells(lines[index]));
+					index++;
+				}
+				parts.push(
+					`<table><thead><tr>${headerCells.map((cell) => `<th>${renderInlineMarkdown(cell, filePath)}</th>`).join("")}</tr></thead><tbody>${bodyRows
+						.map(
+							(cells) => `<tr>${cells.map((cell) => `<td>${renderInlineMarkdown(cell, filePath)}</td>`).join("")}</tr>`,
+						)
+						.join("")}</tbody></table>`,
+				);
+				continue;
+			}
+			if (/^\s*[-*]\s+/.test(line)) {
+				const items = [];
+				let isTaskList = false;
+				while (index < lines.length && /^\s*[-*]\s+/.test(lines[index])) {
+					const itemText = lines[index].replace(/^\s*[-*]\s+/, "");
+					const task = itemText.match(/^\[([ xX])\]\s+(.+)$/);
+					if (task) {
+						isTaskList = true;
+						items.push(
+							`<li class="md-task-item"><input type="checkbox" disabled${task[1].toLowerCase() === "x" ? " checked" : ""}><span>${renderInlineMarkdown(task[2], filePath)}</span></li>`,
+						);
+					} else {
+						items.push(`<li>${renderInlineMarkdown(itemText, filePath)}</li>`);
+					}
+					index++;
+				}
+				parts.push(`<ul${isTaskList ? ' class="md-task-list"' : ""}>${items.join("")}</ul>`);
+				continue;
+			}
+			if (/^\s*\d+\.\s+/.test(line)) {
+				const items = [];
+				while (index < lines.length && /^\s*\d+\.\s+/.test(lines[index])) {
+					items.push(`<li>${renderInlineMarkdown(lines[index].replace(/^\s*\d+\.\s+/, ""), filePath)}</li>`);
+					index++;
+				}
+				parts.push(`<ol>${items.join("")}</ol>`);
+				continue;
+			}
+			const paragraph = [];
+			while (
+				index < lines.length &&
+				lines[index].trim() &&
+				!/^(```|#{1,4}\s|>|\s*[-*]\s+|\s*\d+\.\s+|---+$)/.test(lines[index])
+			) {
+				paragraph.push(lines[index]);
+				index++;
+			}
+			parts.push(`<p>${renderInlineMarkdown(paragraph.join(" "), filePath)}</p>`);
+		}
+		return parts.join("");
+	}
+	function fileViewText(file) {
+		if (typeof file.content === "string") return file.content;
+		if (!file.lines?.length) return null;
+		const visibleLines =
+			file.kind === "D" ? file.lines.filter(([sign]) => sign !== "+") : file.lines.filter(([sign]) => sign !== "-");
+		return visibleLines.map(([, code]) => code).join("\n");
+	}
+	function renderCodeLines(text) {
+		return text
+			.replace(/\r\n?/g, "\n")
+			.split("\n")
+			.map(
+				(line, index) =>
+					`<div class="file-view-row"><span class="num">${index + 1}</span><span class="code">${escapeHtml(line)}</span></div>`,
+			)
+			.join("");
 	}
 	const within = (path, scope) => !scope || scope === "." || path === scope || path.startsWith(`${scope}/`);
 	const directSignals = (entry, folder = false) =>
@@ -376,10 +592,31 @@
 		const renameNote = file.from
 			? `<div class="rename-note">Renamed from <code>${escapeHtml(file.from)}</code></div>`
 			: "";
+		const viewText = fileViewText(file);
+		const canToggleMode = !file.message || viewText !== null;
 		$("file-header").innerHTML =
-			`<div class="selected-file-bar">${pathHeader(file.path)}${synthetic}<div class="segments" aria-label="Diff layout"><button data-mode="unified" class="${mode === "unified" ? "active" : ""}" aria-pressed="${mode === "unified"}">Unified</button><button data-mode="split" class="${mode === "split" ? "active" : ""}" aria-pressed="${mode === "split"}">Split</button></div></div>`;
+			`<div class="selected-file-bar">${pathHeader(file.path)}${synthetic}${canToggleMode ? `<div class="segments" aria-label="File view mode"><button data-mode="unified" class="${mode === "unified" ? "active" : ""}" aria-pressed="${mode === "unified"}">Unified</button><button data-mode="split" class="${mode === "split" ? "active" : ""}" aria-pressed="${mode === "split"}">Split</button><button data-mode="view" class="${mode === "view" ? "active" : ""}" aria-pressed="${mode === "view"}">View</button></div>` : ""}</div>`;
+		if (mode === "view") {
+			if (viewText === null) {
+				$("diff").innerHTML =
+					`${renameNote}<div class="empty"><strong>${synthetic ? "Preview unavailable" : `${kind} file`}</strong>${escapeHtml(file.message || "File content is unavailable.")}</div>`;
+				return;
+			}
+			const deletedNotice =
+				file.kind === "D" ? '<p class="view-notice">Deleted file — showing baseline content.</p>' : "";
+			if (isMarkdown(file.path)) {
+				const toolbar = `<div class="view-toolbar"><span class="view-toolbar-label">${mdViewMode === "rendered" ? "Markdown preview" : "Markdown source"}</span><div class="segments segments-compact" aria-label="Markdown view"><button data-md-mode="rendered" class="${mdViewMode === "rendered" ? "active" : ""}" aria-pressed="${mdViewMode === "rendered"}">Rendered</button><button data-md-mode="raw" class="${mdViewMode === "raw" ? "active" : ""}" aria-pressed="${mdViewMode === "raw"}">Markdown</button></div></div>`;
+				const body =
+					mdViewMode === "rendered"
+						? `<article class="markdown-body">${renderMarkdownHtml(viewText, file.path)}</article>`
+						: renderCodeLines(viewText);
+				$("diff").innerHTML = `${renameNote}${deletedNotice}<div class="view-card">${toolbar}${body}</div>`;
+				return;
+			}
+			$("diff").innerHTML = `${renameNote}${deletedNotice}<div class="view-card">${renderCodeLines(viewText)}</div>`;
+			return;
+		}
 		if (file.message) {
-			$("file-header").querySelector(".segments").remove();
 			$("diff").innerHTML =
 				`${renameNote}<div class="empty"><strong>${synthetic ? "Preview unavailable" : `${kind} file`}</strong>${escapeHtml(file.message)}</div>`;
 			return;
@@ -513,6 +750,26 @@
 		}
 	}
 	document.addEventListener("keydown", (event) => {
+		if (
+			event.ctrlKey &&
+			!event.altKey &&
+			!event.shiftKey &&
+			!event.metaKey &&
+			(event.code === "Backquote" || (!event.code && event.key === "`"))
+		) {
+			if (document.querySelector("dialog[open]")) return;
+			const tag = event.target?.tagName;
+			if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || event.target?.isContentEditable) return;
+			const targetPath = selectedFolder
+				? selectedFolder.path
+				: files().some((entry) => entry.path === selected)
+					? selected
+					: "";
+			if (!targetPath) return;
+			event.preventDefault();
+			void copyPath(targetPath);
+			return;
+		}
 		const segment = event.target.closest("[data-copy-prefix]");
 		if (segment && (event.key === "Enter" || event.key === " ")) {
 			event.preventDefault();
@@ -578,6 +835,18 @@
 		if (layout) {
 			mode = layout.dataset.mode;
 			renderFile();
+		}
+		const mdMode = event.target.closest("[data-md-mode]");
+		if (mdMode) {
+			mdViewMode = mdMode.dataset.mdMode;
+			renderFile();
+		}
+		const mdLink = event.target.closest("[data-md-link]");
+		if (mdLink) {
+			event.preventDefault();
+			const target = mdLink.dataset.mdLink;
+			if (files().some((entry) => entry.path === target)) select(target, null, true);
+			else feedback.show({ id: "md-link", text: `Linked file “${target}” is not in this comparison.` });
 		}
 		if (event.target.id === "context") {
 			expandedContext = true;

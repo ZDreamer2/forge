@@ -42,9 +42,15 @@ A right-aligned folder-with-plus/minus toggle in the second filter row controls 
 
 This presentation-only preference does not affect filtering, expansion, Shown, or folder-detail totals. Stronger file and Shown counters distinguish file changes from subdued folder aggregates. Signal tooltips, control help, and the Shown explanation remain available.
 
-### Character-size change
+### Markdown size indicator
 
-Show the [source-provided Markdown character delta](../../server/docs/protocol/analysis.md#markdown-character-delta) immediately after the filename as a quiet signed number (`+12` or `-12`), representing net growth or shrinkage rather than edit volume. Show `—` when unavailable and omit it for zero or absence. Keep it visible when the name truncates and expose it separately to assistive technology without changing the selection name. Only file rows have this marker; folder counters and summaries remain line-based.
+Show a quiet KiB size indicator immediately after eligible Markdown filenames (`.md`, case-insensitively), formatted to one decimal place (UTF-8 bytes divided by 1024):
+
+- For modified or renamed files with a change that rounds to at least `0.1` KiB, show baseline size plus signed change (`23.4+0.7` or `12.6−1.8`).
+- For added files, deleted files, unchanged files, and modifications whose change rounds to `0.0` KiB, show the single KiB size (`3.2`) — using the current size for additions and the baseline size for deletions or unchanged/minor-change files. Change color already distinguishes added, deleted, and renamed entries.
+- Show `—` when size is unavailable.
+
+Keep the indicator visible when long filenames truncate and expose the full KiB meaning separately to assistive technology without changing the selection name. Only file rows carry this indicator; folder counters and summaries remain line-based.
 
 ### Folder overview
 
@@ -87,9 +93,16 @@ At most one tree item is selected. Clicking a name selects it; clicking again cl
 
 Disclosure arrows control expansion independently. Ctrl+Click expands that folder and all matching descendant folders, even when already open, without selecting or copying; ordinary click toggles one level. On first encounter, collapse folders whose matching subtree contains only Low/None importance and expand those with Medium/High descendants, including nested repositories. Later filter changes preserve established choices; newly encountered folders receive defaults. Collapse all and Expand all sit beside Changes and affect every matching folder, including descendants of collapsed branches. Revealing a signal expands all ancestors, including newly exposed Low/None branches.
 
-Ctrl+Click selects and copies the workspace-relative path without deselecting an already selected item. Repository roots copy their workspace-relative root, including `.`. Successful copies are silent and stable in layout; clipboard failures remain visible. Keyboard help pairs implemented gestures with actions and targets, including recursive disclosure and focused-divider resizing.
+Ctrl+Click selects and copies the workspace-relative path without deselecting an already selected item. Pressing ``Ctrl + ` `` (bound to the physical Backquote key so it works across keyboard layouts, including non-Latin layouts) copies the workspace-relative path of the currently selected file or folder without opening dialogs or moving focus; it is ignored while a modal dialog or text input is active and does nothing when nothing is selected. Repository roots copy their workspace-relative root, including `.`. Successful copies are silent and stable in layout; clipboard failures remain visible. Keyboard help pairs implemented gestures with actions and targets, including ``Ctrl + ` ``, recursive disclosure, and focused-divider resizing.
 
-Workspace-relative paths provide identity across nested repositories, copied references, and signals. The single-line file header emphasizes the filename and contains the unified/split switch, without counters or repeated repository labels. Rename-source and binary/metadata explanations belong below it.
+Workspace-relative paths provide identity across nested repositories, copied references, and signals. The single-line file header emphasizes the filename and contains the three-mode switch (`Unified`, `Split`, `View`), without counters or repeated repository labels. Rename-source, deleted-baseline, and binary/metadata explanations belong below it.
+
+`View` displays the full file content rather than a diff:
+
+- For modified, added, and renamed text files (including metadata-only renames with no diff hunks), `View` shows the current file content.
+- For deleted text files, `View` shows the baseline content with an explicit notice explaining that the file was deleted.
+- For Markdown files (`.md`), `View` provides a secondary `Rendered` / `Markdown` toggle, defaulting to `Rendered` (formatted read-only Markdown supporting GFM and frontmatter) while allowing a one-click switch to raw `Markdown` source. The chosen primary mode and Markdown sub-mode persist across file selections within the review session.
+- Binary or otherwise unavailable files retain their explicit non-text explanation.
 
 Each header path segment copies the workspace-relative prefix through that segment on click or Enter/Space, without navigating. Dragging selects text normally rather than copying. Use a text-selection cursor, restrained hover emphasis, and compact hover/focus help showing the copied prefix plus short Click / Drag instructions. Long paths scroll horizontally without hiding selectable segments.
 
@@ -99,6 +112,6 @@ Filtering retains a meaningful selection even when hidden from the tree, with an
 
 ## Rendering and prototype boundaries
 
-The intended renderer provides unified/split diffs and on-demand omitted context through the accepted patch API and Pierre, with explicit explanations for binary, metadata-only, and other nontext changes. The prototype illustrates only part of this behavior. Initial-load, retry, context-expansion failure, and refresh reconciliation remain application requirements whose full interaction design is not established by demo scenario switches.
+The intended renderer provides unified/split diffs through Pierre (`FileDiff`), full-file code and raw Markdown viewing through Pierre (`File`), and rendered Markdown preview through a safe read-only Markdown renderer (`react-markdown` with GFM and frontmatter support), with explicit explanations for binary, metadata-only, and other nontext changes. Full-file viewing remains read-only; in-browser editing is outside this design. The prototype illustrates only part of this behavior. Initial-load, retry, context-expansion failure, full-file loading, and refresh reconciliation remain application requirements whose full interaction design is not established by demo scenario switches.
 
 Category filters and tree navigation provide selection. File/directory transitions retain one canonical entry: count its own change and descendants once while preserving both-side ownership and selectable identity.

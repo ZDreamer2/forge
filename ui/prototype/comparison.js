@@ -3,7 +3,7 @@
 	const picker = $("comparison-picker");
 	const trigger = $("comparison-trigger");
 	const currentIssue = $("current-issue").textContent;
-	const entry = (path, kind, lines, message) => ({
+	const entry = (path, kind, lines, message, extra = {}) => ({
 		path,
 		kind,
 		lines,
@@ -14,6 +14,19 @@
 		repo: "Bico",
 		added: lines.filter(([sign]) => sign === "+").length,
 		removed: lines.filter(([sign]) => sign === "-").length,
+		...(path.endsWith(".md")
+			? {
+					markdownBytes:
+						message != null
+							? null
+							: kind === "A"
+								? { base: null, current: 1434 }
+								: kind === "D"
+									? { base: 2048, current: null }
+									: { base: 4301, current: 4608 },
+				}
+			: {}),
+		...extra,
 	});
 	const plans = [
 		{

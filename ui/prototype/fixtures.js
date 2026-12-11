@@ -126,6 +126,25 @@ window.forgeFixtures = [
 		added: 0,
 		removed: 0,
 		message: "This file was renamed without content changes.",
+		content: [
+			"---",
+			"owner: tender-search",
+			"---",
+			"",
+			"# Tender search",
+			"",
+			"Search queries filter active procurement listings by region, category, and submission deadline.",
+			"",
+			"## Query parameters",
+			"",
+			"| Parameter | Meaning |",
+			"| --- | --- |",
+			"| `region` | One or more normalized region codes |",
+			"| `category` | Procurement category slug |",
+			"| `deadline` | ISO-8601 cutoff date |",
+			"",
+			"Renamed from `docs/search.md` without content edits. Switch to **View** to read the full document.",
+		].join("\n"),
 	},
 	{
 		repo: "BiCo",
@@ -238,6 +257,20 @@ window.forgeFixtures.push(
 			["+", ""],
 			["+", "Explore independent type and importance filters."],
 		],
+		content: [
+			"# Viewer design notes",
+			"",
+			"Explore independent type and importance filters without adding permanent workspace totals to the header.",
+			"",
+			"## Checklist",
+			"",
+			"- [x] Keep `Unified`, `Split`, and `View` in a single compact header control",
+			"- [x] Default Markdown `View` to **Rendered**, with a quick switch to **Markdown** source",
+			"- [ ] Confirm KiB size formatting on added, deleted, and unchanged `.md` files",
+			"",
+			"> [!NOTE]",
+			"> These notes live under `plans/` and start hidden until the **None** importance filter is enabled.",
+		].join("\n"),
 	},
 	{
 		repo: "Forge",
@@ -277,30 +310,118 @@ window.forgeFixtures.find((file) => file.path.startsWith("plans/")).signals = [
 		location: { side: "current", line: 20 },
 	},
 ];
-window.forgeFixtures.push({
-	repo: "BiCo",
-	root: ".",
-	codebase: "Documentation",
-	path: "docs/architecture/WorkspaceReviewGuide.md",
-	type: "doc",
-	importance: "medium",
-	kind: "M",
-	added: 16,
-	removed: 5,
-	signals: [
-		{
-			severity: "warning",
-			message: "Markdown file exceeds 20 KiB (24,576 bytes). Consider splitting it into focused documents.",
-			handler: "builtin:large-markdown",
-		},
-	],
-	lines: [
-		[" ", "# Workspace review guide"],
-		[" ", ""],
-		["-", "Review each repository separately."],
-		["+", "Review coordinated workspace changes together."],
-	],
-});
+window.forgeFixtures.push(
+	{
+		repo: "BiCo",
+		root: ".",
+		codebase: "Documentation",
+		path: "docs/architecture/WorkspaceReviewGuide.md",
+		type: "doc",
+		importance: "medium",
+		kind: "M",
+		added: 16,
+		removed: 5,
+		signals: [
+			{
+				severity: "warning",
+				message: "Markdown file exceeds 20 KiB (24,678 bytes). Consider splitting it into focused documents.",
+				handler: "builtin:large-markdown",
+			},
+		],
+		lines: [
+			[" ", "# Workspace review guide"],
+			[" ", ""],
+			["-", "Review each repository separately."],
+			["+", "Review coordinated workspace changes together."],
+		],
+		content: [
+			"---",
+			"edit-only-context: AI_DOC_PLUGIN/Formats/BaseDoc/BaseDoc.format.md",
+			"scope: workspace-review",
+			"---",
+			"",
+			"# Workspace review guide",
+			"",
+			"Review coordinated workspace changes together across the main repository and declared nested repositories.",
+			"",
+			"> [!WARNING]",
+			"> This guide exceeds 20 KiB. Keep reference contracts split into focused documents so reviewers and agents can load only what they need.",
+			"",
+			"## Review modes",
+			"",
+			"| Mode | Purpose |",
+			"| --- | --- |",
+			"| **Unified** | Compact single-column diff with inline context |",
+			"| **Split** | Side-by-side baseline and current comparison |",
+			"| **View** | Full-file reading (Rendered or Markdown source for `.md` files) |",
+			"",
+			"## Keyboard shortcuts",
+			"",
+			"- Press ``Ctrl + ` `` to copy the selected file or folder path.",
+			"- Use `Ctrl + Click` on a tree row to select and copy its path.",
+			"- See [Tender search](../tender-search.md) for search filter conventions.",
+			"",
+			"```ts",
+			"export function formatMarkdownSize(base: number | null, current: number | null): string {",
+			"  if (base == null && current != null) return (current / 1024).toFixed(1);",
+			"  if (base != null && current == null) return (base / 1024).toFixed(1);",
+			"  // Modified files show baseline KiB plus signed delta",
+			'  return [(base! / 1024).toFixed(1), "+", ((current! - base!) / 1024).toFixed(1)].join("");',
+			"}",
+			"```",
+		].join("\n"),
+	},
+	{
+		repo: "BiCo",
+		root: ".",
+		codebase: "Documentation",
+		path: "docs/review-checklist.md",
+		type: "doc",
+		importance: "medium",
+		kind: "M",
+		added: 3,
+		removed: 19,
+		lines: [
+			[" ", "# Review checklist"],
+			[" ", ""],
+			["-", "Legacy manual verification steps removed after automation."],
+			["+", "Focus on changed contracts, signals, and high-importance code paths."],
+		],
+		content: [
+			"# Review checklist",
+			"",
+			"Focus on changed contracts, signals, and high-importance code paths.",
+			"",
+			"1. Scan **High** importance files first.",
+			"2. Inspect amber warnings and blue-gray notices.",
+			"3. Switch to **View** when reading whole documentation files.",
+		].join("\n"),
+	},
+	{
+		repo: "BiCo",
+		root: ".",
+		codebase: "Documentation",
+		path: "docs/legacy-workflow.md",
+		type: "doc",
+		importance: "low",
+		kind: "D",
+		added: 0,
+		removed: 28,
+		lines: [
+			["-", "# Legacy review workflow"],
+			["-", ""],
+			["-", "Inspect each repository in a separate terminal window."],
+		],
+		content: [
+			"# Legacy review workflow",
+			"",
+			"Inspect each repository in a separate terminal window and compare patches manually.",
+			"",
+			"> [!NOTE]",
+			"> Retired in favor of the unified workspace review tree.",
+		].join("\n"),
+	},
+);
 window.forgeFolderSignals = [
 	{
 		repo: "Forge",
@@ -478,14 +599,16 @@ window.forgeFixtures.push(
 	},
 );
 
-// Authored current-minus-baseline character deltas, independent of excerpt/line counts.
-const markdownDeltas = {
-	"docs/tender-search.md": 0,
-	"plans/forge-viewer/DesignNotes.md": 1280,
-	"docs/architecture/WorkspaceReviewGuide.md": 842,
+// Authored Markdown byte sizes (baseline and current), independent of excerpt/line counts.
+const markdownSizes = {
+	"docs/tender-search.md": { base: 6554, current: 6554 },
+	"plans/forge-viewer/DesignNotes.md": { base: null, current: 3277 },
+	"docs/architecture/WorkspaceReviewGuide.md": { base: 23962, current: 24678 },
+	"docs/review-checklist.md": { base: 12902, current: 11059 },
+	"docs/legacy-workflow.md": { base: 8704, current: null },
 };
 window.forgeFixtures.forEach((file) => {
-	if (/\.md$/i.test(file.path)) file.characters = markdownDeltas[file.path];
+	if (/\.md$/i.test(file.path)) file.markdownBytes = markdownSizes[file.path] ?? null;
 });
 
 // A bounded 100-file design example, not a suggested review batch size.
@@ -502,6 +625,18 @@ for (let index = 0; window.forgeLargeFixtures.length < 100; index++) {
 	const folder = forge
 		? `library/tools/forge/ui/src/Components/Review/${moduleName}/Details`
 		: `src/Modules/${moduleName}/Components/Management/Preferences/Details`;
+	const markdownBytes =
+		type !== "doc"
+			? undefined
+			: index === 9
+				? null
+				: kind === "D"
+					? { base: (4 + (index % 9)) * 1024 + 307, current: null }
+					: kind === "A"
+						? { base: null, current: (2 + (index % 7)) * 1024 + 205 }
+						: index % 12 === 3
+							? { base: 3277, current: 3301 }
+							: { base: (10 + (index % 15)) * 1024 + 410, current: (10 + (index % 15)) * 1024 - 819 };
 	window.forgeLargeFixtures.push({
 		repo: forge ? "Forge" : "BiCo",
 		root: forge ? "library/tools/forge" : ".",
@@ -513,9 +648,7 @@ for (let index = 0; window.forgeLargeFixtures.length < 100; index++) {
 		...(kind === "R" ? { from: `${folder}/Previous${filename}` } : {}),
 		added: kind === "D" || type === "assets" ? 0 : 4 + (index % 27),
 		removed: kind === "A" || type === "assets" ? 0 : 1 + (index % 13),
-		...(type === "doc"
-			? { characters: index === 9 ? null : kind === "D" ? -(120 + index) : kind === "A" ? 240 + index : -42 }
-			: {}),
+		...(type === "doc" ? { markdownBytes } : {}),
 		...(type === "assets"
 			? { message: "Binary image file." }
 			: {
