@@ -2,6 +2,9 @@
 
 ## Release notes
 
+- `0.5.0`: click a diff hunk separator to load and expand omitted unchanged
+  lines in one step. The separate “Load omitted context” button is gone. No
+  changes to installed workspace, guide or hub settings are required.
 - `0.4.1`: read full files in View mode, preview rendered or raw Markdown, and
   see Markdown file sizes and size changes in KiB in the tree. Use Ctrl+` to
   copy the selected path. Paste a GitLab commit URL into Single commit review
