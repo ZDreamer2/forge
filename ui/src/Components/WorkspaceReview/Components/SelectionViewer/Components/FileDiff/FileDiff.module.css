@@ -70,16 +70,6 @@
 	background: none;
 	cursor: pointer;
 }
-.context {
-	margin-bottom: 8px;
-	max-width: 100%;
-	height: auto;
-	min-height: var(--button-height);
-}
-.contextLabel {
-	white-space: normal;
-}
-
 .plainPatch {
 	font:
 		12px / 20px "JetBrains Mono",

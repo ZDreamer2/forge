@@ -392,10 +392,20 @@ function TextDiff({
 				)}
 			</>
 		);
+	const expandable =
+		presentation.context.kind === "inline" || presentation.context.kind === "retry"
+			? presentation.context.expandable
+			: false;
 	return (
 		<>
 			<ContextControls context={presentation.context} loadComplete={loadComplete} reload={reload} />
-			<DiffCanvas model={presentation.model} mode={diffMode} onError={presentation.onRenderError} />
+			<DiffCanvas
+				model={presentation.model}
+				mode={diffMode}
+				expandable={expandable}
+				onRequestContext={loadComplete}
+				onError={presentation.onRenderError}
+			/>
 		</>
 	);
 }
@@ -435,19 +445,8 @@ function ContextControls({
 					</Button>
 				</p>
 			);
-		case "load":
-			return (
-				<Button
-					className={styles.context}
-					classNames={{ label: styles.contextLabel }}
-					variant="subtle"
-					size="compact-xs"
-					disabled={context.disabled}
-					onClick={loadComplete}
-				>
-					{context.pending ? "Loading omitted context…" : "Load omitted context"}
-				</Button>
-			);
+		case "inline":
+			return context.pending ? <p role="status">Loading omitted context…</p> : null;
 	}
 }
 
@@ -570,20 +569,21 @@ function FileCanvas({
 function DiffCanvas({
 	model,
 	mode,
+	expandable,
+	onRequestContext,
 	onError,
 }: {
 	model: FileDiffMetadata;
 	mode: DiffMode;
+	expandable: boolean;
+	onRequestContext: () => void;
 	onError: (error: unknown) => void;
 }) {
 	const host = useRef<HTMLDivElement>(null);
 	const instance = useRef<ReturnType<typeof createRenderer> | undefined>(undefined);
-	const currentMode = useRef(mode);
-	useEffect(() => {
-		currentMode.current = mode;
-		instance.current?.setOptions({ ...renderOptions, diffStyle: mode });
-		instance.current?.rerender();
-	}, [mode]);
+	const latest = useRef({ model, mode, expandable, onRequestContext });
+	latest.current = { model, mode, expandable, onRequestContext };
+
 	useEffect(() => {
 		let active = true;
 		let renderer: ReturnType<typeof createRenderer> | undefined;
@@ -594,9 +594,15 @@ function DiffCanvas({
 		void prepareHighlight(model.name)
 			.then(() => {
 				if (!active || !host.current) return;
-				renderer = createRenderer({ ...renderOptions, diffStyle: currentMode.current }, fail);
+				const current = latest.current;
+				renderer = createRenderer(
+					{ ...renderOptions, diffStyle: current.mode },
+					fail,
+					() => latest.current.onRequestContext(),
+					current.expandable,
+				);
 				instance.current = renderer;
-				renderer.render({ fileDiff: model, containerWrapper: host.current });
+				renderer.render({ fileDiff: current.model, containerWrapper: host.current });
 			})
 			.catch(fail);
 		return () => {
@@ -604,6 +610,15 @@ function DiffCanvas({
 			renderer?.cleanUp();
 			if (instance.current === renderer) instance.current = undefined;
 		};
-	}, [model, onError]);
+	}, [model.name, onError]);
+
+	useEffect(() => {
+		const renderer = instance.current;
+		if (!renderer || !host.current) return;
+		if (model.isPartial && !expandable) renderer.resetExpansion();
+		renderer.setPresentation({ ...renderOptions, diffStyle: mode }, expandable);
+		renderer.render({ fileDiff: model, containerWrapper: host.current, forceRender: true });
+	}, [model, mode, expandable]);
+
 	return <div className={styles.canvas} ref={host} />;
 }

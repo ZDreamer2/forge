@@ -114,18 +114,48 @@ export function rendererBoundary() {
 	return {
 		prepareHighlight: async () => {},
 		highlightCodeTokens: async () => null,
-		createRenderer: () => ({
-			render({ fileDiff, containerWrapper }: { fileDiff: FileDiffMetadata; containerWrapper: HTMLElement }) {
+		createRenderer: (
+			_options?: unknown,
+			_fail?: (error: unknown) => void,
+			onRequestContext?: () => void,
+			initialExpandable = false,
+		) => {
+			let expandable = initialExpandable;
+			let lastDiff: FileDiffMetadata | undefined;
+			let lastContainer: HTMLElement | undefined;
+			const paint = () => {
+				if (!lastDiff || !lastContainer) return;
+				const nodes: HTMLElement[] = [];
+				if (lastDiff.isPartial && expandable) {
+					const button = document.createElement("button");
+					button.type = "button";
+					button.dataset.expandButton = "";
+					button.textContent = "Expand omitted context";
+					button.addEventListener("click", () => onRequestContext?.());
+					nodes.push(button);
+				}
 				const content = document.createElement("pre");
 				content.setAttribute("aria-label", "Rendered diff text");
-				content.textContent = fileDiff.deletionLines.join("") + fileDiff.additionLines.join("");
-				containerWrapper.replaceChildren(content);
-				return true;
-			},
-			setOptions() {},
-			rerender() {},
-			cleanUp() {},
-		}),
+				content.textContent = lastDiff.deletionLines.join("") + lastDiff.additionLines.join("");
+				nodes.push(content);
+				lastContainer.replaceChildren(...nodes);
+			};
+			return {
+				render({ fileDiff, containerWrapper }: { fileDiff: FileDiffMetadata; containerWrapper: HTMLElement }) {
+					lastDiff = fileDiff;
+					lastContainer = containerWrapper;
+					paint();
+					return true;
+				},
+				setPresentation(_nextOptions: unknown, nextExpandable: boolean) {
+					expandable = nextExpandable;
+				},
+				resetExpansion() {},
+				cleanUp() {
+					lastContainer?.replaceChildren();
+				},
+			};
+		},
 		createFileRenderer: () => ({
 			render({ file, containerWrapper }: { file: FileContents; containerWrapper: HTMLElement }) {
 				const content = document.createElement("pre");

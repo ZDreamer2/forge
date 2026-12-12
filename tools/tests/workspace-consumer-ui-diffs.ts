@@ -436,6 +436,12 @@ export async function verifyInstalledDiffs({ page, address, workspace, screensho
 		await screenshot("diff-split.png");
 
 		// Operational failures are injected only at HTTP; the UI and Pierre renderer stay real.
+		assert.equal(
+			await page.getByRole("button", { name: "Load omitted context", exact: true }).count(),
+			0,
+			"Inline hunk separators replace the standalone context button",
+		);
+		await diff().locator("diffs-container [data-expand-button]").first().waitFor();
 		route = async (request) => {
 			const url = new URL(request.request().url());
 			if (url.searchParams.get("context") === "all")
@@ -443,20 +449,20 @@ export async function verifyInstalledDiffs({ page, address, workspace, screensho
 			else await request.continue();
 		};
 		await page.route("**/api/changes/file?**", route);
-		await page.getByRole("button", { name: "Load omitted context", exact: true }).click();
+		await diff().locator("diffs-container [data-expand-button]").first().click();
 		await diff().getByRole("alert").waitFor();
 		await text("line30 = 300");
 		await page.unroute("**/api/changes/file?**", route);
 		route = undefined;
 		await page.getByRole("button", { name: "Retry context", exact: true }).click();
-		await diff().locator("diffs-container [data-expand-button]").first().waitFor();
+		// Retrying hydrates and immediately expands the originally clicked leading hunk.
+		await text("line1 = 1;");
 		for (
 			let attempt = 0;
 			attempt < 30 && (await diff().locator("diffs-container [data-expand-button]").count());
 			attempt++
 		)
 			await diff().locator("diffs-container [data-expand-button]").first().click();
-		await text("line1 = 1;");
 		await text("line70 = 70;");
 		await text("line160 = 160;");
 		await screenshot("diff-expanded.png");
@@ -476,8 +482,13 @@ export async function verifyInstalledDiffs({ page, address, workspace, screensho
 			join(workspace, contextPath),
 			context.replace("line30 = 30", "line30 = 301").replace("line100 = 100", "line100 = 1000"),
 		);
-		await page.getByRole("button", { name: "Load omitted context", exact: true }).click();
+		await diff().locator("diffs-container [data-expand-button]").first().click();
 		await diff().getByRole("alert").filter({ hasText: "older observation" }).waitFor();
+		assert.equal(
+			await diff().locator("diffs-container [data-expand-button]").count(),
+			0,
+			"Incompatible observations disable inline expand controls until reload",
+		);
 		await text("line30 = 300");
 		assert.equal(
 			await code().filter({ hasText: "line30 = 301" }).count(),
@@ -518,13 +529,13 @@ export async function verifyInstalledDiffs({ page, address, workspace, screensho
 			} else await request.continue();
 		};
 		await page.route("**/api/changes/file?**", route);
-		await page.getByRole("button", { name: "Load omitted context", exact: true }).click();
+		await diff().locator("diffs-container [data-expand-button]").first().click();
 		await diff().getByRole("alert").filter({ hasText: "Complete context exceeds" }).waitFor();
 		await text("line30 = 300");
 		await page.unroute("**/api/changes/file?**", route);
 		route = undefined;
 		await page.getByRole("button", { name: "Retry context", exact: true }).click();
-		await diff().locator("diffs-container [data-expand-button]").first().waitFor();
+		await text("line1 = 1;");
 		await selected("app/diff-add.ts");
 		await text("export const added = true;");
 		const lateResponse = await fetch(

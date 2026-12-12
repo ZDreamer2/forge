@@ -126,8 +126,8 @@ requirements for Context, the matrix and path controls.
 
 ChangeSetData owns complete comparison/path/context query identity and the shared manual/offline read
 policy. Selection acquires a fresh short observation; leaving cancels its reads
-and releases inactive patch data. Explicit expansion alone acquires complete
-context. Every new short request and coordinated Refresh retires complete context,
+and releases inactive patch data. Clicking an inline hunk-separator expand control alone acquires complete
+context, hydrating the active renderer session so the requested hunk expands immediately without a separate pre-load button. Every new short request and coordinated Refresh retires complete context,
 including when the short reload fails and leaves visibly stale usable content.
 Expansion resumes only after the short read recovers successfully.
 Refresh settles the analysis attempt before reloading the current short reader. The accepted analysis determines whether the path still represents a changed file, including after a file switch during Refresh. A failed analysis allows the patch retry against retained analysis. Workspace-context retry remains independent. Filters, signals and view mode do not change file request identity.

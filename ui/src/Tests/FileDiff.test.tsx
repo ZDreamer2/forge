@@ -233,8 +233,10 @@ it("retains short content through context failure and incompatible observations,
 				: Response.json(observation("a.ts"));
 		}),
 	);
-	await user.click(file().getByRole("button", { name: "Load omitted context" }));
+	expect(file().queryByRole("button", { name: "Load omitted context" })).not.toBeInTheDocument();
+	await user.click(file().getByRole("button", { name: "Expand omitted context" }));
 	await waitFor(() => expect(pending.request).toBeDefined());
+	expect(file().getByRole("status")).toHaveTextContent("Loading omitted context…");
 	expect(text()).toHaveTextContent("new a.ts");
 	expect(text()).not.toHaveTextContent("context 1\n");
 	await act(async () => pending.release(new Response("failed", { status: 503 })));
@@ -254,6 +256,7 @@ it("retains short content through context failure and incompatible observations,
 	expect(await file().findByRole("alert")).toHaveTextContent("older observation");
 	expect(text()).toHaveTextContent("new a.ts");
 	expect(text()).not.toHaveTextContent("newer a.ts");
+	expect(file().queryByRole("button", { name: "Expand omitted context" })).not.toBeInTheDocument();
 	let blockedReads = 0;
 	network.use(
 		http.get("http://localhost/api/changes/file", ({ request }) => {
@@ -271,7 +274,7 @@ it("retains short content through context failure and incompatible observations,
 	);
 	expect(file().getByText(/This is an older observation/)).toBeInTheDocument();
 	expect(text()).toHaveTextContent("new a.ts");
-	expect(file().queryByRole("button", { name: "Load omitted context" })).not.toBeInTheDocument();
+	expect(file().queryByRole("button", { name: "Expand omitted context" })).not.toBeInTheDocument();
 	expect(blockedReads).toBe(0);
 	network.use(
 		http.get("http://localhost/api/changes/file", ({ request }) =>
@@ -280,9 +283,9 @@ it("retains short content through context failure and incompatible observations,
 	);
 	await user.click(file().getByRole("button", { name: "Retry file" }));
 	await waitFor(() => expect(file().queryByRole("alert")).not.toBeInTheDocument());
-	await user.click(file().getByRole("button", { name: "Load omitted context" }));
+	await user.click(await file().findByRole("button", { name: "Expand omitted context" }));
 	await waitFor(() => expect(text().textContent).toContain("context 1\n"));
-	expect(file().queryByRole("button", { name: "Load omitted context" })).not.toBeInTheDocument();
+	expect(file().queryByRole("button", { name: "Expand omitted context" })).not.toBeInTheDocument();
 });
 
 it("cancels obsolete selection work and retains a disappeared subject address for recovery", async () => {
@@ -321,7 +324,7 @@ it("retires complete context during Refresh and waits for the selected file befo
 	const { network } = serve();
 	const user = start();
 	await loaded();
-	await user.click(file().getByRole("button", { name: "Load omitted context" }));
+	await user.click(file().getByRole("button", { name: "Expand omitted context" }));
 	await waitFor(() => expect(text().textContent).toContain("context 1\n"));
 	const pending = network.deferResponse();
 	network.use(http.get("http://localhost/api/changes/file", ({ request }) => pending.handle(request)));
@@ -334,7 +337,7 @@ it("retires complete context during Refresh and waits for the selected file befo
 	expect(await file().findByRole("alert")).toHaveTextContent("File diff is stale");
 	expect(screen.getByRole("button", { name: "Refresh workspace" })).toBeEnabled();
 	expect(text().textContent).not.toContain("context 1\n");
-	expect(file().getByRole("button", { name: "Load omitted context" })).toBeDisabled();
+	expect(file().queryByRole("button", { name: "Expand omitted context" })).not.toBeInTheDocument();
 	let completeReads = 0;
 	network.use(
 		http.get("http://localhost/api/changes/file", ({ request }) => {
@@ -346,7 +349,7 @@ it("retires complete context during Refresh and waits for the selected file befo
 	await user.click(file().getByRole("button", { name: "Retry file" }));
 	await waitFor(() => expect(file().queryByRole("alert")).not.toBeInTheDocument());
 	expect(text().textContent).not.toContain("context 1\n");
-	await user.click(file().getByRole("button", { name: "Load omitted context" }));
+	await user.click(await file().findByRole("button", { name: "Expand omitted context" }));
 	await waitFor(() => expect(text().textContent).toContain("context 1\n"));
 	expect(completeReads).toBe(1);
 });
@@ -487,7 +490,7 @@ it("keeps one context recovery action as refusal and request failure replace eac
 			return Response.json({ ...all, kind: "unsupported", reason: "too_large", limitBytes: 4194304 });
 		}),
 	);
-	await user.click(file().getByRole("button", { name: "Load omitted context" }));
+	await user.click(file().getByRole("button", { name: "Expand omitted context" }));
 	expect(await file().findByRole("alert")).toHaveTextContent("Complete context exceeds the text size limit");
 	expect(file().getAllByRole("button", { name: "Retry context" })).toHaveLength(1);
 	expect(text()).toHaveTextContent("new a.ts");
@@ -527,7 +530,7 @@ it("retains a synthetic short patch through same-plan context refusals, but reje
 		);
 	}
 	refuse("too_large", "Synthetic patch exceeds the acquisition limit");
-	await user.click(file().getByRole("button", { name: "Load omitted context" }));
+	await user.click(file().getByRole("button", { name: "Expand omitted context" }));
 	expect(await file().findByRole("alert")).toHaveTextContent("Complete context exceeds the text size limit");
 	expect(text()).toHaveTextContent("new a.ts");
 	expect(file().queryByText(/file changed since/)).not.toBeInTheDocument();
@@ -545,9 +548,9 @@ it("retains a synthetic short patch through same-plan context refusals, but reje
 	expect(text()).toHaveTextContent("new a.ts");
 	network.use(http.get("http://localhost/api/changes/file", () => Response.json({ ...short, baseline })));
 	await user.click(file().getByRole("button", { name: "Reload file" }));
-	await file().findByRole("button", { name: "Load omitted context" });
+	await file().findByRole("button", { name: "Expand omitted context" });
 	network.use(http.get("http://localhost/api/changes/file", () => Response.json({ ...complete, baseline })));
-	await user.click(file().getByRole("button", { name: "Load omitted context" }));
+	await user.click(file().getByRole("button", { name: "Expand omitted context" }));
 	await waitFor(() => expect(text().textContent).toContain("context 1\n"));
 	expect(file().queryByRole("alert")).not.toBeInTheDocument();
 });
@@ -569,7 +572,7 @@ it("keeps a complete-patch parser failure in context recovery and reports once a
 				});
 			}),
 		);
-		await user.click(file().getByRole("button", { name: "Load omitted context" }));
+		await user.click(file().getByRole("button", { name: "Expand omitted context" }));
 		expect(await file().findByRole("alert")).toHaveTextContent("Could not load omitted context");
 		expect(text()).toHaveTextContent("new a.ts");
 		expect(report).toHaveBeenCalledExactlyOnceWith("Unexpected Forge failure", expect.any(Error));
@@ -740,11 +743,11 @@ it("checks short variants and complete context against the MR commits even with 
 	short = mrFile("a.ts", savedPin);
 	await user.click(refresh());
 	await loaded();
-	await user.click(file().getByRole("button", { name: "Load omitted context" }));
+	await user.click(file().getByRole("button", { name: "Expand omitted context" }));
 	expect(await file().findByText(/The file changed since this short diff/)).toBeVisible();
 	expect(text()).not.toHaveTextContent("context 1\n");
 	await user.click(file().getByRole("button", { name: "Reload file" }));
-	const load = await file().findByRole("button", { name: "Load omitted context" });
+	const load = await file().findByRole("button", { name: "Expand omitted context" });
 	const compatible = mrFile("a.ts", savedPin, "all");
 	await waitFor(() => expect(load).toBeEnabled());
 	complete = compatible;
@@ -787,7 +790,7 @@ it("keeps local short context when the resolved head moves and hydrates after re
 	);
 	const user = startLocal();
 	await loaded();
-	await user.click(file().getByRole("button", { name: "Load omitted context" }));
+	await user.click(file().getByRole("button", { name: "Expand omitted context" }));
 	expect(await file().findByRole("alert")).toHaveTextContent("The file changed since this short diff");
 	expect(text()).toHaveTextContent("new a.ts");
 	expect(text().textContent).not.toContain("context 1\n");
@@ -800,7 +803,7 @@ it("keeps local short context when the resolved head moves and hydrates after re
 	);
 	await user.click(screen.getByRole("button", { name: "Refresh workspace" }));
 	await loaded();
-	const load = await file().findByRole("button", { name: "Load omitted context" });
+	const load = await file().findByRole("button", { name: "Expand omitted context" });
 	await user.click(load);
 	await waitFor(() => expect(text().textContent).toContain("context 1\n"));
 	expect(file().queryByRole("alert")).not.toBeInTheDocument();

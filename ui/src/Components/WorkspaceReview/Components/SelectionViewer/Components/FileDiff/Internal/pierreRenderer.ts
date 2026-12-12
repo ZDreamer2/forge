@@ -11,13 +11,37 @@ import {
 	type ThemedToken,
 } from "@pierre/diffs";
 
+// Placeholder loader passed to Pierre so DiffHunksRenderer renders inline expand
+// controls on partial diffs; ContainedDiff intercepts loadFilesIfNecessary so
+// React/Query owns fetching, verification, and error recovery without mutating
+// the short model in place.
+const inlineContextLoader: NonNullable<FileDiffOptions<undefined, undefined>["loadDiffFiles"]> = () =>
+	new Promise(() => {});
+
+function toPierreDiffOptions(
+	options: FileDiffOptions<undefined, undefined>,
+	expandable: boolean,
+): FileDiffOptions<undefined, undefined> {
+	const { loadDiffFiles: _, ...rest } = options;
+	return expandable
+		? { ...rest, disableErrorHandling: true, loadDiffFiles: inlineContextLoader }
+		: { ...rest, disableErrorHandling: true };
+}
+
 // The React wrapper does not expose the released renderer's asynchronous error
 // callback. Keep that callback and queued render failures inside this file view.
 class ContainedDiff extends PierreFileDiff {
 	private readonly fail: (error: unknown) => void;
-	constructor(options: FileDiffOptions<undefined, undefined>, fail: (error: unknown) => void) {
-		super({ ...options, disableErrorHandling: true });
+	private readonly onRequestContext: () => void;
+	constructor(
+		options: FileDiffOptions<undefined, undefined>,
+		fail: (error: unknown) => void,
+		onRequestContext: () => void,
+		expandable: boolean,
+	) {
+		super(toPierreDiffOptions(options, expandable));
 		this.fail = fail;
+		this.onRequestContext = onRequestContext;
 		this.hunksRenderer.onHighlightError = fail;
 	}
 	override render(input: FileDiffRenderProps<undefined>): boolean {
@@ -27,6 +51,15 @@ class ContainedDiff extends PierreFileDiff {
 			this.fail(error);
 			return false;
 		}
+	}
+	override loadFilesIfNecessary(): void {
+		if (this.getInputDiff()?.isPartial) this.onRequestContext();
+	}
+	setPresentation(options: FileDiffOptions<undefined, undefined>, expandable: boolean): void {
+		this.setOptions(toPierreDiffOptions(options, expandable));
+	}
+	resetExpansion(): void {
+		this.hunksRenderer.setExpandedHunksMap(new Map());
 	}
 }
 
@@ -55,8 +88,13 @@ export async function prepareHighlight(name: string) {
 	});
 }
 
-export function createRenderer(options: FileDiffOptions<undefined, undefined>, fail: (error: unknown) => void) {
-	return new ContainedDiff(options, fail);
+export function createRenderer(
+	options: FileDiffOptions<undefined, undefined>,
+	fail: (error: unknown) => void,
+	onRequestContext: () => void,
+	expandable: boolean,
+) {
+	return new ContainedDiff(options, fail, onRequestContext, expandable);
 }
 
 export function createFileRenderer(options: FileOptions<undefined, undefined>, fail: (error: unknown) => void) {

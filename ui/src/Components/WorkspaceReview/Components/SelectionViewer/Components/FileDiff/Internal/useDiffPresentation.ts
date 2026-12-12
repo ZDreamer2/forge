@@ -20,9 +20,9 @@ export type ContextRequest = {
 export type ContextPresentation =
 	| { kind: "none" }
 	| { kind: "changed" }
-	| { kind: "load"; pending: boolean; disabled: boolean }
-	| { kind: "retry"; reason: "size" | "request"; disabled: boolean }
-	| { kind: "retry"; reason: "unavailable"; message: string; disabled: boolean };
+	| { kind: "inline"; pending: boolean; expandable: boolean }
+	| { kind: "retry"; reason: "size" | "request"; disabled: boolean; expandable: boolean }
+	| { kind: "retry"; reason: "unavailable"; message: string; disabled: boolean; expandable: boolean };
 
 type ContextModel =
 	| { kind: "short" }
@@ -151,19 +151,23 @@ function acceptContext(
 
 function presentContext(session: ReadySession, request: ContextRequest): ContextPresentation {
 	const disabled = request.pending || request.blocked;
-	if (session.context.kind !== "changed" && request.failed) return { kind: "retry", reason: "request", disabled };
+	const expandable = !request.blocked;
+	if (session.context.kind !== "changed" && request.failed)
+		return { kind: "retry", reason: "request", disabled, expandable };
 	switch (session.context.kind) {
 		case "changed":
 			return { kind: "changed" };
 		case "refused":
-			return { kind: "retry", reason: "size", disabled };
+			return { kind: "retry", reason: "size", disabled, expandable };
 		case "unavailable":
-			return { kind: "retry", reason: "unavailable", message: session.context.message, disabled };
+			return { kind: "retry", reason: "unavailable", message: session.context.message, disabled, expandable };
 		case "failed":
-			return { kind: "retry", reason: "request", disabled };
+			return { kind: "retry", reason: "request", disabled, expandable };
 		case "complete":
 			return { kind: "none" };
 		case "short":
-			return hasOmittedContext(session.short) ? { kind: "load", pending: request.pending, disabled } : { kind: "none" };
+			return hasOmittedContext(session.short)
+				? { kind: "inline", pending: request.pending, expandable }
+				: { kind: "none" };
 	}
 }
