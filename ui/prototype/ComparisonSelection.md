@@ -4,11 +4,11 @@ This contract applies the shared [UiSpec](UiSpec.md) invariants to comparison so
 
 ## Source selection
 
-The navigator identifies the active change set; the viewer identifies the file or folder within it. Align their headers and keep the source visible without repeating it in every patch. Put both filter rows below the navigator header. Keep workspace and current-issue context separate from comparison selection.
+Workspace navigation identifies the active comparison; the viewer identifies the selected file or folder. Start the change navigator with filters rather than repeating the source selector. Keep the specific plan, MR or commit identity visible during review, independent of the current issue.
 
-The comparison control opens on pointer hover and remains usable by keyboard and touch. List ChunkPlan, Working Changes, MR, and Commits in that order. Sources needing input open a dialog.
+Provide direct access to ChunkPlan and Changes. Offer MR, Commits and the full plan catalog under More, accessible by pointer, keyboard and touch. Sources needing input open a dialog.
 
-- ChunkPlan opens the current issue's highest-numbered chunk plan directly. Sort numeric chunk directory numbers descending across digit widths, then ascending exact workspace-relative path; ignore filesystem modification time. Hover, keyboard focus, or touch tap reveals all plans in that issue for selection. Explain an unavailable issue or plan catalog. Issue and chunk are labels; exact workspace-relative path identifies the selection. Menu scope does not invalidate an open or directly linked comparison. Mark plan patches synthetic so their hunks and counts cannot be mistaken for implementation changes.
+- ChunkPlan opens the current issue's highest-numbered chunk plan directly. Sort numeric chunk directory numbers descending across digit widths, then ascending exact workspace-relative path; ignore filesystem modification time. All ChunkPlans lists the plans in the current issue for explicit selection. Explain an unavailable issue or plan catalog. Issue and chunk are labels; exact workspace-relative path identifies the selection. Menu scope does not invalidate an open or directly linked comparison. Mark plan patches synthetic so their hunks and counts cannot be mistaken for implementation changes.
 - Working Changes is the input-free default; returning from another source takes one action.
 - MR accepts a GitLab merge request link, not separate project and number inputs. Resolve it to a declared repository and repository-scoped MR number, which together identify the active MR. Focus the link field on open; Enter submits and Escape dismisses. Escape, Cancel, and successful submission return focus to the selector, which retains focus as the new comparison opens. Changing the review address dismisses a pending dialog.
 - Commits reviews committed changes in one repository without touching the working tree or using a remote service. Offer only available declared repositories from the server, defaulting to `.` when available, otherwise the first. Explain when none are available. Keep the repository selected when changing modes.
@@ -20,7 +20,7 @@ The comparison control opens on pointer hover and remains usable by keyboard and
 
 ## URL and loading
 
-The URL identifies the active comparison and selected path. Explicit switches open an overview with no file selected; Back, Forward, reload, and direct links restore URL state. Never show previous-comparison data under a new label. If a selected file leaves the comparison, keep the comparison active and explain the absence in the viewer.
+The URL identifies the active comparison and selected path. Opening a new comparison starts at its overview. Returning to Changes or to the same latest ChunkPlan resumes that view's selected file. If the latest plan changed, opening it starts a new comparison; do not carry a file over from a different plan. Back, Forward, reload and direct links restore URL state. Never show previous-comparison data under a new label. If a selected file leaves the comparison, keep the comparison active and explain the absence in the viewer.
 
 Keep initial load failure and recovery in the affected pane: retain the requested comparison, offer Retry and Change comparison, and never fall back silently. A missing ChunkPlan baseline is a file-level preview failure, not an empty patch or comparison-wide failure.
 

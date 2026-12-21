@@ -134,6 +134,27 @@
 		const lines = source.replace(/\r\n?/g, "\n").split("\n");
 		let index = 0;
 		const parts = [];
+		function bulletList(indent) {
+			const items = [];
+			let isTaskList = false;
+			while (index < lines.length) {
+				const bullet = lines[index].match(/^(\s*)[-*]\s+(.*)$/);
+				if (!bullet || bullet[1].length < indent) break;
+				if (bullet[1].length > indent) {
+					items[items.length - 1] += bulletList(bullet[1].length);
+					continue;
+				}
+				index++;
+				const task = bullet[2].match(/^\[([ xX])\]\s+(.+)$/);
+				if (task) {
+					isTaskList = true;
+					items.push(
+						`<li class="md-task-item"><input type="checkbox" disabled${task[1].toLowerCase() === "x" ? " checked" : ""}><span>${renderInlineMarkdown(task[2], filePath)}</span>`,
+					);
+				} else items.push(`<li>${renderInlineMarkdown(bullet[2], filePath)}`);
+			}
+			return `<ul${isTaskList ? ' class="md-task-list"' : ""}>${items.map((item) => `${item}</li>`).join("")}</ul>`;
+		}
 		if (lines[0] === "---") {
 			const end = lines.indexOf("---", 1);
 			if (end > 0) {
@@ -233,23 +254,9 @@
 				);
 				continue;
 			}
-			if (/^\s*[-*]\s+/.test(line)) {
-				const items = [];
-				let isTaskList = false;
-				while (index < lines.length && /^\s*[-*]\s+/.test(lines[index])) {
-					const itemText = lines[index].replace(/^\s*[-*]\s+/, "");
-					const task = itemText.match(/^\[([ xX])\]\s+(.+)$/);
-					if (task) {
-						isTaskList = true;
-						items.push(
-							`<li class="md-task-item"><input type="checkbox" disabled${task[1].toLowerCase() === "x" ? " checked" : ""}><span>${renderInlineMarkdown(task[2], filePath)}</span></li>`,
-						);
-					} else {
-						items.push(`<li>${renderInlineMarkdown(itemText, filePath)}</li>`);
-					}
-					index++;
-				}
-				parts.push(`<ul${isTaskList ? ' class="md-task-list"' : ""}>${items.join("")}</ul>`);
+			const bullet = line.match(/^(\s*)[-*]\s+/);
+			if (bullet) {
+				parts.push(bulletList(bullet[1].length));
 				continue;
 			}
 			if (/^\s*\d+\.\s+/.test(line)) {
@@ -274,6 +281,7 @@
 		}
 		return parts.join("");
 	}
+	window.forgeMarkdown = renderMarkdownHtml;
 	function fileViewText(file) {
 		if (typeof file.content === "string") return file.content;
 		if (!file.lines?.length) return null;
@@ -437,7 +445,7 @@
 			files: [],
 			entries: [],
 		});
-		const root = makeFolder("BiCo", ".");
+		const root = makeFolder($("workspace-name").textContent, ".");
 		for (const file of visible) {
 			const parts = file.path.split("/");
 			parts.pop();
@@ -543,6 +551,7 @@
 			.join("")}</h2>`;
 	}
 
+	const sampleComment = $("sample-comment");
 	function renderFile() {
 		renderSignals();
 		const active = comparison.read();
@@ -648,6 +657,9 @@
 						.join("")}</div></div>`;
 		$("diff").innerHTML =
 			`${renameNote}<div class="diff-card">${expandedContext ? '<div class="hunk">Context expanded</div>' : '<button class="context-button" id="context">↕ Reveal omitted context</button>'}${body}</div>`;
+		if (active.type === "working" && selected === "src/Modules/Tender/Components/TenderList.tsx") {
+			$("diff").querySelector(".code-row.ins").after(sampleComment);
+		}
 	}
 
 	function render() {
@@ -657,6 +669,7 @@
 		renderFile();
 	}
 	function refresh() {
+		if (document.querySelector(".review").hidden) return;
 		if (comparison.read().type === "working" && $("scenario").value === "failed") {
 			render();
 			feedback.show({
@@ -722,6 +735,7 @@
 		url.searchParams.delete("folder");
 		if (selected) url.searchParams.set(folder ? "folder" : "file", selected);
 		history.pushState({}, "", url);
+		document.dispatchEvent(new Event("fileselected"));
 		renderTree();
 		renderFile();
 		$("diff").scrollTop = 0;
@@ -859,7 +873,7 @@
 		}
 		if (event.target.closest("[data-retry-comparison]")) {
 			refresh();
-			(document.querySelector("[data-retry-comparison]") ?? $("comparison-trigger")).focus();
+			(document.querySelector("[data-retry-comparison]") ?? $("other-views")).focus();
 		}
 	});
 	function restoreSelection() {
@@ -940,50 +954,67 @@
 			// The toggle remains usable without persistence.
 		}
 	});
-	const resize = $("resize");
-	let preferredWidth = Math.max(480, innerWidth * 0.4);
-	try {
-		const saved = Number(localStorage.getItem("forge-prototype-sidebar-width"));
-		if (Number.isFinite(saved) && saved > 0) preferredWidth = saved;
-	} catch {
-		// Keep the default width when browser storage is unavailable.
-	}
-	function renderWidth(width = preferredWidth) {
-		const minimum = Math.min(240, Math.floor(innerWidth * 0.55));
-		const maximum = Math.max(minimum, innerWidth - 5 - Math.min(360, innerWidth * 0.4));
-		const bounded = Math.round(Math.max(minimum, Math.min(maximum, width)));
-		resize.setAttribute("aria-valuemin", minimum);
-		resize.setAttribute("aria-valuemax", maximum);
-		document.body.style.setProperty("--sidebar-width", `${bounded}px`);
-		resize.setAttribute("aria-valuenow", bounded);
-		return bounded;
-	}
-	function setWidth(width) {
-		preferredWidth = renderWidth(width);
+	function resizablePane(divider, property, limits) {
+		const container = divider.parentElement;
+		const key = `forge-prototype-${property}`;
+		let preferred;
 		try {
-			localStorage.setItem("forge-prototype-sidebar-width", String(preferredWidth));
+			const saved = Number(localStorage.getItem(key));
+			if (Number.isFinite(saved) && saved > 0) preferred = saved;
 		} catch {
-			// Resizing remains usable when browser storage is unavailable.
+			// Use the default without browser storage.
 		}
+		function render(width = preferred) {
+			const { initial, min, max } = limits(container.clientWidth);
+			const bounded = Math.round(Math.max(min, Math.min(max, width ?? initial)));
+			divider.setAttribute("aria-valuemin", min);
+			divider.setAttribute("aria-valuemax", max);
+			divider.setAttribute("aria-valuenow", bounded);
+			container.style.setProperty(`--${property}`, `${bounded}px`);
+			return bounded;
+		}
+		function setWidth(width) {
+			preferred = width === undefined ? undefined : render(width);
+			if (preferred === undefined) render();
+			try {
+				if (preferred === undefined) localStorage.removeItem(key);
+				else localStorage.setItem(key, String(preferred));
+			} catch {
+				// Resizing remains usable without persistence.
+			}
+		}
+		render();
+		new ResizeObserver(() => render()).observe(container);
+		let offset;
+		divider.addEventListener("pointerdown", (event) => {
+			offset = event.clientX - divider.previousElementSibling.offsetWidth;
+			divider.setPointerCapture(event.pointerId);
+			document.body.classList.add("dragging");
+		});
+		divider.addEventListener("pointermove", (event) => {
+			if (divider.hasPointerCapture(event.pointerId)) setWidth(event.clientX - offset);
+		});
+		divider.addEventListener("lostpointercapture", () => document.body.classList.remove("dragging"));
+		divider.addEventListener("dblclick", () => setWidth());
+		divider.addEventListener("keydown", (event) => {
+			if (["ArrowLeft", "ArrowRight"].includes(event.key)) {
+				event.preventDefault();
+				setWidth(divider.previousElementSibling.offsetWidth + (event.key === "ArrowLeft" ? -20 : 20));
+			}
+		});
 	}
-	renderWidth();
-	addEventListener("resize", () => renderWidth());
-	resize.addEventListener("pointerdown", (event) => {
-		resize.setPointerCapture(event.pointerId);
-		document.body.classList.add("dragging");
+	resizablePane($("rail-resize"), "rail-width", (available) => ({
+		initial: 244,
+		min: 176,
+		max: Math.max(176, Math.min(480, available - (available > 1000 ? 760 : 40))),
+	}));
+	resizablePane($("resize"), "sidebar-width", (available) => {
+		const min = Math.min(240, Math.floor(available * 0.55));
+		return {
+			initial: Math.max(400, available * 0.38),
+			min,
+			max: Math.max(min, Math.floor(available - 5 - Math.min(360, available * 0.4))),
+		};
 	});
-	resize.addEventListener("pointermove", (event) => {
-		if (resize.hasPointerCapture(event.pointerId)) setWidth(event.clientX);
-	});
-	resize.addEventListener("lostpointercapture", () => document.body.classList.remove("dragging"));
-	resize.addEventListener("pointerup", (event) => {
-		if (resize.hasPointerCapture(event.pointerId)) resize.releasePointerCapture(event.pointerId);
-	});
-	resize.addEventListener("keydown", (event) => {
-		if (["ArrowLeft", "ArrowRight"].includes(event.key)) {
-			event.preventDefault();
-			setWidth($("sidebar").offsetWidth + (event.key === "ArrowLeft" ? -20 : 20));
-		}
-	});
-	restoreSelection();
+	document.addEventListener("DOMContentLoaded", restoreSelection);
 })();

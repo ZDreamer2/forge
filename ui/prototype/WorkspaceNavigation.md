@@ -2,15 +2,31 @@
 
 This contract applies the shared [UiSpec](UiSpec.md) invariants to destination navigation, current-issue context, and production switcher states.
 
-## Destinations and availability
+## Workspace and agent selection
 
-Show configured destinations in one horizontal row with overflow under More. Do not wrap, abbreviate, or reorder names. More lists every destination in registration order, including visible entries, and identifies the current workspace even when its tile overflows. Navigation creates no browser-owned favorites.
+Separate two reasons for leaving the current view:
 
-Selection and availability remain visually independent. Availability is the hub's last observation, not agent readiness or guaranteed browser reachability. Distinguish reachable, unavailable, unknown, and stale in accessible names and complete-list status text, without tooltips on switching controls. Unavailable destinations remain actionable. Activation follows the configured URL in the same tab without transferring the selected review path.
+- Workspaces: show configured destinations in registration order. Identify the current workspace and show the full issue directory name, including its number, without parent directories. Report positive outgoing commit counts, not incoming remote changes. Keep this independent of agent activity. Choosing a workspace resumes its own last view and selection in this tab, never the source workspace's path. With no saved location, open Working Changes.
+- Agents: show workspace, native tab name, agent kind and activity across workspaces. Put agents needing input first without reordering local session tabs. Choosing an agent opens that workspace and terminal directly. Keep the active workspace and selected agent distinct. If a target is gone, retain unsent work and require a new choice rather than redirecting to another terminal.
+
+Show the workspace's uncommitted work independently of its last view, agent state and outgoing commits. The indicator describes what is on disk, not where a workspace click will take the developer. Changes outside `plans/` take precedence over an uncommitted `ChunkPlan.md`. Otherwise use Issue as the neutral state, including edits to other plan documents. When both kinds of work exist, make both discoverable.
+
+Use the same activity indicator for a workspace as for its highest-priority agent across all local sessions, not just the selected one. Leave the indicator empty when there are no agents; that is distinct from an idle agent.
+
+Availability is the hub's last observation, not agent readiness or guaranteed browser reachability. Distinguish reachable, unavailable, unknown and stale independently of selection and agent activity. Keep unavailable destinations actionable. Allow resizing navigation independently of the change tree. Remember each preferred width separately, constrained by available reading space. Collapsing navigation gives more space to the active view without changing it or losing the preferred width.
+
+## Workspace views and return
+
+- Issue: display the authored `IssueRoadmap.md` as rendered Markdown, preserving order, nesting, notes and links. Do not infer completion or active work from the plan catalog. Keep `IssueSpec.md` accessible even without a roadmap.
+- ChunkPlan: review the latest plan for the current issue. Explain missing plans. Keep synthetic previews distinct from actual changes.
+- Changes: inspect Working Changes. Keep MR and Commits readily accessible as secondary comparisons.
+- Agent: choose a local session, observe its read-only screen and address a message to the displayed recipient. Do not transfer a draft or retarget a review when switching sessions. Explain when no agents are available.
+
+Allow keyboard search across views, workspaces and agents. Direct links and history take precedence over a remembered location. Returning to an existing review restores its comparison, selected file and unfinished comments, not a saved scroll offset. An explicit new comparison still starts without a file. Keep a route back to unsent feedback even outside the review.
 
 ## Current-issue orientation
 
-Show the active server's selected issue directory immediately right of the workspace controls to identify the current devbox's work without an external tracker.
+Show the active server's selected issue directory alongside the active workspace to identify the current devbox's work without an external tracker.
 
 - Label the current-issue control with the server-provided directory, not a tracker link. Use workspace-relative paths inside the workspace and absolute paths outside. Do not separately display issue ID or use tracker URLs, external lookups, IssueSpec parsing, or additional browser metadata.
 - Keep long directories on one line without obscuring navigation or header actions; expose truncated directories on hover.
@@ -31,9 +47,9 @@ Switching issues changes a saved workspace setting. Open the chooser only on exp
 
 On initial load, read the server's selected-hub inspection using the existing manual/offline policy and ordinary query caching. Do not force exactly one request across remounts or eviction, poll, retry automatically, refresh on focus/reconnect or review navigation, or add switcher-specific Refresh/Retry controls. Explicit Refresh and page reload provide recovery.
 
-Keep all registrations, including duplicate URLs, in central order. Mark current registrations by exact normalized equality with the browser page's base URL: exclude review query/fragment and normalize trailing slash while preserving origin, port, and path distinctions. Do not infer equivalent hostnames or match workspace names. Highlight every match and emphasize More when a matching tile overflows. Without a match, retain actual workspace identity, including generic fallback and identity-error recovery.
+Keep all registrations, including duplicate URLs, in central order. Mark current registrations by exact normalized equality with the browser page's base URL: exclude review query/fragment and normalize trailing slash while preserving origin, port, and path distinctions. Do not infer equivalent hostnames or match workspace names. Highlight every match. Without a match, retain actual workspace identity, including generic fallback and identity-error recovery.
 
-Use compact header-local content, without prescribing a state-machine framework or component per state:
+Keep inspection feedback local to workspace navigation:
 
 - Local inspection loading: quiet loading label, distinct from workspace loading.
 - No selected hub: quiet `Switcher not configured` help plus actual workspace identity.
@@ -47,4 +63,4 @@ Failure help explains workspace Refresh or page-reload recovery without another 
 
 A new server may await its first hub fetch until explicit Refresh or page reload. Observations and stale flags may age unchanged until that inspection; the browser does not synchronize snapshots in the background.
 
-The HTML example shows `bico` through `bico5`, with an optional mixed-availability scenario. Activation previews navigation while retaining the `bico` fixture. Source configuration, hub failures, and production page-load observation policy remain outside the demo.
+Agent activity is a separate observation. Neither activity updates nor choosing a session refreshes review data.

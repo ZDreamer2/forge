@@ -6,26 +6,43 @@
   <title>Forge · Workspace review prototype</title>
   <link rel="icon" type="image/svg+xml" href="favicon.svg">
   <link rel="stylesheet" href="styles.css">
+  <link rel="stylesheet" href="workspace.css">
 </head>
 <body>
+  <nav id="workspace-rail" aria-label="Workspace navigation">
+    <div class="rail-heading"><img src="favicon.svg" alt="" width="28" height="30"><strong>Forge</strong>
+      <button type="button" class="icon-button" id="rail-close" title="Collapse sidebar" aria-label="Collapse sidebar"><svg viewBox="0 0 20 20" aria-hidden="true"><rect x="2" y="3" width="16" height="14" rx="2"/><path d="M8 3v14m6-10-3 3 3 3"/></svg></button>
+    </div>
+    <h2>Workspaces</h2><div id="server-list"></div>
+    <h2>Agents</h2><div id="agent-list"></div>
+  </nav>
+  <hr id="rail-resize" tabindex="0" aria-label="Resize workspace sidebar" aria-controls="workspace-rail" aria-orientation="vertical" aria-valuemin="176" aria-valuemax="480" aria-valuenow="244" title="Drag or use Left/Right to resize. Double-click to reset.">
+  <div id="workspace-body">
   <header class="topbar">
-    <img class="mark" src="favicon.svg" alt="Forge" width="34" height="36">
-    <nav id="server-switcher" class="server-switcher" aria-label="Workspaces">
-      <div id="server-strip" class="server-strip"></div>
-      <details id="server-overflow" class="server-overflow" hidden><summary>More <span aria-hidden="true">▾</span></summary><div class="server-menu"><div class="server-menu-heading">Workspaces</div><div id="server-list"></div><p>Availability observed by the hub, not agent readiness.</p></div></details>
-    </nav>
+    <button type="button" class="icon-button" id="rail-open" title="Show sidebar" aria-label="Show sidebar" hidden><svg viewBox="0 0 20 20" aria-hidden="true"><rect x="2" y="3" width="16" height="14" rx="2"/><path d="M8 3v14m3-10 3 3-3 3"/></svg></button>
+    <button type="button" id="refresh" class="icon-button" title="Refresh workspace changes, current issue and local configuration" aria-label="Refresh workspace"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M16.5 8a6.8 6.8 0 1 0 0 4M16.5 3.5V8H12"/></svg></button>
+    <strong id="workspace-name">bico</strong><span class="path-separator">/</span>
     <button type="button" id="issue-trigger" class="current-issue" aria-haspopup="dialog" aria-label="Switch current issue: plans/ZDreamer/30476-SeriyaDorabotok2Po" title="plans/ZDreamer/30476-SeriyaDorabotok2Po"><span id="current-issue">plans/ZDreamer/30476-SeriyaDorabotok2Po</span><span aria-hidden="true">▾</span></button>
     <div class="workspace-actions">
-      <button type="button" class="icon-button shortcut-help" aria-label="Keyboard shortcuts" data-tooltip="&lt;b&gt;Review shortcuts&lt;/b&gt;&lt;ul class=&quot;shortcut-list&quot;&gt;&lt;li&gt;&lt;b&gt;Ctrl + `&lt;/b&gt; — copy the selected file or folder path&lt;/li&gt;&lt;li&gt;&lt;b&gt;Ctrl + click a name&lt;/b&gt; — select and copy its path&lt;/li&gt;&lt;li&gt;&lt;b&gt;Ctrl + click a triangle&lt;/b&gt; — expand every descendant&lt;/li&gt;&lt;li&gt;&lt;b&gt;Click a path segment&lt;/b&gt; — copy its prefix; drag to select text&lt;/li&gt;&lt;li&gt;&lt;b&gt;Enter / Space on a path segment&lt;/b&gt; — copy its prefix&lt;/li&gt;&lt;li&gt;&lt;b&gt;← / → on the divider&lt;/b&gt; — resize sidebar&lt;/li&gt;&lt;li&gt;&lt;b&gt;Esc&lt;/b&gt; — dismiss help&lt;/li&gt;&lt;/ul&gt;"><svg viewBox="0 0 20 20" aria-hidden="true"><rect x="2" y="4" width="16" height="12" rx="2"/><path d="M5 7h1m3 0h1m3 0h1M5 10h1m3 0h1m3 0h1M6 13h8"/></svg></button>
+      <button type="button" id="quick-open" aria-label="Quick open" aria-haspopup="dialog"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="8" cy="8" r="5.5"/><path d="m12 12 5 5"/></svg><span>Quick open</span><kbd>Ctrl K</kbd></button>
+      <button type="button" class="icon-button shortcut-help" aria-label="Keyboard shortcuts" data-tooltip="&lt;b&gt;Review shortcuts&lt;/b&gt;&lt;ul class=&quot;shortcut-list&quot;&gt;&lt;li&gt;&lt;b&gt;Ctrl + `&lt;/b&gt; — copy the selected file or folder path&lt;/li&gt;&lt;li&gt;&lt;b&gt;Ctrl + click a name&lt;/b&gt; — select and copy its path&lt;/li&gt;&lt;li&gt;&lt;b&gt;Ctrl + click a triangle&lt;/b&gt; — expand every descendant&lt;/li&gt;&lt;li&gt;&lt;b&gt;Click a path segment&lt;/b&gt; — copy its prefix; drag to select text&lt;/li&gt;&lt;li&gt;&lt;b&gt;Enter / Space on a path segment&lt;/b&gt; — copy its prefix&lt;/li&gt;&lt;li&gt;&lt;b&gt;← / → on the divider&lt;/b&gt; — resize either sidebar&lt;/li&gt;&lt;li&gt;&lt;b&gt;Esc&lt;/b&gt; — dismiss help&lt;/li&gt;&lt;/ul&gt;"><svg viewBox="0 0 20 20" aria-hidden="true"><rect x="2" y="4" width="16" height="12" rx="2"/><path d="M5 7h1m3 0h1m3 0h1M5 10h1m3 0h1m3 0h1M6 13h8"/></svg></button>
       <details class="prototype-info"><summary title="Prototype information and examples" aria-label="Prototype information and examples">i</summary><div class="prototype-panel"><strong>Design prototype</strong><p>Fictional workspace data. This page does not read your checkout.</p><label class="scenario-label">Example <select id="scenario"><option value="normal">Workspace changes</option><option value="large">100-file workspace</option><option value="failed">Refresh failed</option><option value="empty">No changes</option></select></label><label class="scenario-label">Issue selection <select id="issue-scenario"><option value="selected">Selected issue</option><option value="long">Long directory</option><option value="none">No selection</option><option value="unavailable">Configuration unavailable</option><option value="stale">Retained stale selection</option></select></label><p>Issue selection simulates an external change. Click Refresh workspace to show it in the header.</p><label><input type="checkbox" id="mixed-availability"> Show mixed workspace availability</label><br><label><input type="checkbox" id="fail-issue-save"> Fail the next issue switch</label><p>Counts and excerpts are authored separately. Diff rendering and context expansion are illustrative; production will use Pierre.</p></div></details>
     </div>
   </header>
+  <nav id="destinations" aria-label="Workspace views">
+    <button type="button" data-view="issue"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5 6v8m5-10h7m-7 6h5m-5 6h7"/><circle cx="5" cy="4" r="2"/><circle cx="5" cy="16" r="2"/></svg>Issue</button>
+    <button type="button" data-view="plan"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 2h8l4 4v12H4zM11 2v5h5m-9 4h6m-6 3h4"/></svg>ChunkPlan</button>
+    <button type="button" data-view="changes"><svg viewBox="0 0 20 20" aria-hidden="true"><rect x="2" y="2" width="16" height="16" rx="2"/><path d="M7 6h6m-6 7h6m-3-3v6"/></svg>Changes</button>
+    <button type="button" data-view="agent"><svg viewBox="0 0 20 20" aria-hidden="true"><rect x="1.5" y="3" width="17" height="14" rx="2"/><path d="m5 7 3 3-3 3m5 0h5"/></svg>Agent</button>
+    <button type="button" id="other-views" popovertarget="comparison-picker" aria-label="More comparisons">More <span aria-hidden="true">▾</span></button>
+    <span id="comparison-label" hidden></span>
+    <button type="button" id="review-draft" hidden>1 draft comment</button>
+  </nav>
   <section id="messages" aria-label="Notifications"></section>
   <div id="message-status" class="visually-hidden" role="status"></div>
   <div id="message-alert" class="visually-hidden" role="alert"></div>
   <main class="review">
     <aside id="sidebar">
-      <div class="comparison-header pane-header"><button id="comparison-trigger" type="button" popovertarget="comparison-picker" aria-label="Change comparison"><span id="comparison-label">Working Changes</span><span aria-hidden="true">▾</span></button><button type="button" id="refresh" class="icon-button" title="Refresh workspace changes, current issue and local configuration." aria-label="Refresh workspace">↻</button></div>
       <section class="filter-bar" aria-label="Change filters">
         <div class="filter-options">
           <fieldset id="type-filters"><legend>Type</legend></fieldset>
@@ -41,16 +58,30 @@
     <hr id="resize" tabindex="0" aria-label="Resize changes sidebar" aria-orientation="vertical" aria-valuemin="240" aria-valuemax="1200" aria-valuenow="640">
     <section class="viewer" aria-label="Selected file"><div id="file-header" class="pane-header"></div><div id="file-signals"></div><div id="diff"></div></section>
   </main>
+  <main id="issue-view" hidden></main>
+  <main id="agent-view" hidden>
+    <nav id="sessions" aria-label="Local sessions"></nav>
+    <section id="screen" aria-label="Read-only terminal"></section>
+    <form id="composer">
+      <label for="prompt" id="recipient">Message</label>
+      <textarea id="prompt" rows="2" placeholder="Write a message…"></textarea>
+      <button type="submit">Send</button>
+    </form>
+  </main>
+  </div>
+  <dialog id="quick-dialog" class="comparison-dialog" aria-label="Quick open">
+    <input id="quick-filter" type="search" autofocus placeholder="Find a view, workspace or agent…" aria-label="Find a view, workspace or agent">
+    <div id="quick-results"></div>
+  </dialog>
   <section id="comparison-picker" popover aria-labelledby="comparison-title">
     <h2 id="comparison-title" class="visually-hidden">Open a comparison</h2>
-    <div id="chunk-menu">
-      <button type="button" id="current-plan" aria-describedby="plan-hint" aria-expanded="false" aria-controls="plan-items">ChunkPlan <span aria-hidden="true">›</span></button>
-      <section id="plan-items" aria-label="ChunkPlans in the current issue" hidden></section>
-    </div>
-    <p id="plan-hint" hidden></p>
-    <button type="button" id="use-working">Working Changes</button>
-    <button type="button" id="open-mr-dialog" aria-haspopup="dialog">MR</button>
+    <button type="button" id="open-mr-dialog" aria-haspopup="dialog">Merge request</button>
     <button type="button" id="open-commits-dialog" aria-haspopup="dialog">Commits</button>
+    <details id="chunk-menu">
+      <summary>All ChunkPlans</summary>
+      <section id="plan-items" aria-label="ChunkPlans in the current issue"></section>
+      <p id="plan-hint" hidden></p>
+    </details>
   </section>
   <dialog id="issue-dialog" class="comparison-dialog" aria-labelledby="issue-title" aria-describedby="issue-scope">
     <header class="dialog-header"><h2 id="issue-title">Switch current issue</h2><button type="button" data-close-dialog aria-label="Close dialog">×</button></header>
@@ -100,11 +131,12 @@
       <footer><button type="button" data-close-dialog>Cancel</button><button type="submit" class="primary-action">Open comparison</button></footer>
     </form>
   </dialog>
+  <div hidden><details id="sample-comment"><summary>Comment on line 21</summary><textarea rows="2" aria-label="Comment on line 21" placeholder="Leave a review comment…"></textarea></details></div>
   <script src="fixtures.js"></script>
   <script src="feedback.js"></script>
   <script src="comparison.js"></script>
   <script src="icons.js"></script>
-  <script src="app.js"></script>
   <script src="switcher.js"></script>
+  <script src="app.js"></script>
 </body>
 </html>

@@ -1,4 +1,26 @@
 // Presentation fixtures only. These do not interpret or read the real workspace.
+// Archived #30476 IssueRoadmap.md, preserved as authored rather than inferred from the plan catalog.
+window.forgeRoadmapExample = `# Chunk Roadmap
+
+All chunks are DONE in source. Publication and consuming-workspace adoption are separate.
+
+- Chunk 1 (DONE): Review usability — disclosure, sidebar, help, status, favicon and observed-byte Markdown warnings. [ChunkPlan](01-ReviewUsability/ChunkPlan.md) · [Verification](DesignPrototype.md#chunk-1-build-handoff)
+- Chunk 2 (DONE): Source-owned per-file Markdown character deltas and inline markers. [ChunkPlan](02-MarkdownCharacterDeltas/ChunkPlan.md) · [Verification](02-MarkdownCharacterDeltas/BuildReport.md)
+- Chunk 3 (DONE): Active server's tracker-neutral current-issue header. [Delivery record](CommitMessage.md) (no separate ChunkPlan; Chunk 5 superseded the separate summary refresh).
+- Group: ChunkPlan preview and shared comparison review
+  - Chunk 4 (DONE): Exact-path synthetic CREATE/UPDATE/DELETE previews, with entry-local diagnostics. [ChunkPlan](04-ChunkPlanComparison/ChunkPlan.md) · [Verification](04-ChunkPlanComparison/BuildReport.md#live-local-api-verification)
+  - Chunk 5 (DONE): Current-issue plan catalog, shared picker, URL/history and one workspace Refresh. [ChunkPlan](05-ChunkPlanPicker/ChunkPlan.md) · [Delivery and verification](05-ChunkPlanPicker/CommitMessage.md)
+- Chunk 6 (DONE): Developer-scoped current-issue chooser and acknowledged save, independent of review. [ChunkPlan](06-CurrentIssueChooser/ChunkPlan.md)
+- Group: GitLab merge-request review
+  - Chunk 7 (DONE): Bounded, read-only acquisition of exact saved MR revisions. [ChunkPlan](07-PinnedMrAcquisition/ChunkPlan.md) · [Managed checkout and empty-store evidence](07-PinnedMrAcquisition/CommitMessage.md)
+  - Chunk 10 (DONE): Canonical MR link resolution, pinned analysis/file reads and retained private Git storage. [ChunkPlan](10-GitLabMrComparison/ChunkPlan.md) · [Managed checkout verification](10-GitLabMrComparison/CommitMessage.md#verification)
+  - Chunk 8 (DONE): MR picker, URL/history integration and pin-aware Refresh/Retry. [ChunkPlan](08-GitLabMrPicker/ChunkPlan.md) · [Verification](08-GitLabMrPicker/CommitMessage.md#verification)
+- Chunk 9 (DONE): Working-change diffs ignore CR at EOL, matching pinned MR review. [ChunkPlan](09-IgnoreCrAtEol/ChunkPlan.md) · [Verification](09-IgnoreCrAtEol/CommitMessage.md#verification)
+- Group: Local Git commit review
+  - Chunk 11 (DONE): Read-only local Git source for first-parent commits, roots and two-dot ranges. [ChunkPlan](11-LocalGitComparison/ChunkPlan.md) · [Verification](11-LocalGitComparison/CommitMessage.md#verification)
+  - Chunk 12 (DONE): **Commits** picker with URL/history and pin-aware Refresh/Retry. [ChunkPlan](12-LocalCommitsPicker/ChunkPlan.md) · [Verification](12-LocalCommitsPicker/CommitMessage.md#verification)
+`;
+
 window.forgeGuides = [
 	{ id: "forge-base", name: "Forge base", directory: "ai/bc-plugins/dev/forge/codebases/base", parents: [] },
 	{ id: "workspace", name: "BiCo workspace", root: ".", directory: "docs/forge/workspace", parents: ["forge-base"] },

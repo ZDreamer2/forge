@@ -4,10 +4,10 @@ This contract applies the shared [UiSpec](UiSpec.md) invariants to the change tr
 
 ## Workspace and pane organization
 
-- A compact full-width header contains the F emblem, without menu behavior, and workspace navigation. The sidebar/main divider starts below it so resizing does not move navigation. The selected destination supplies workspace identity without a repeated Forge label; an unregistered workspace retains its actual identity separately.
-- Put one explicit workspace-wide Refresh beside the comparison selector. Its accessible name and hover help identify its scope. Tree controls stay near their filters and summary. [Comparison selection](ComparisonSelection.md#refresh-and-comparison-recovery) owns coordinated Refresh behavior.
+- Keep [workspace navigation](WorkspaceNavigation.md) independent of the change tree. Resizing the tree does not move global navigation or hide the current workspace and issue.
+- Keep one explicit Refresh with the active workspace identity, available across views even when workspace navigation is collapsed. Its accessible name and hover help identify its scope. Tree controls stay near their filters and summary. [Comparison selection](ComparisonSelection.md#refresh-and-comparison-recovery) owns coordinated Refresh behavior.
 - Start the sidebar wide enough for long paths and all change metrics. Persist and restore its width in LocalStorage when available. Allow a wide sidebar while preserving usable selected-content space.
-- The tree root displays the workspace name (`BiCo` in the prototype) but retains `.` as its workspace-relative identity for selection, copying, and navigation.
+- The tree root displays the workspace name (`bico` by default in the prototype) but retains `.` as its workspace-relative identity for selection, copying, and navigation.
 - One workspace-relative hierarchy places repository roots at their actual paths, marked by repository icons rather than separate groups, counters, or empty states. Filter and expand repositories like ordinary folders: prune branches without matches, retain ancestors of nested repositories, and preserve repository/codebase boundaries during directory-chain compaction. Folder summaries include matching descendants across nested repositories, counting each file once.
 - Filtering may hide a selected folder without clearing selection. Direct links and browser history retain its workspace-relative identity.
 

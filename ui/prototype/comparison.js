@@ -1,7 +1,7 @@
 (() => {
 	const $ = (id) => document.getElementById(id);
 	const picker = $("comparison-picker");
-	const trigger = $("comparison-trigger");
+	const trigger = $("other-views");
 	const currentIssue = $("current-issue").textContent;
 	const entry = (path, kind, lines, message, extra = {}) => ({
 		path,
@@ -71,7 +71,7 @@
 			files: [entry("src/Modules/Tender/Review.md", "A", [["+", "Document the tender review flow."]])],
 		},
 	];
-	// Most recent first; no filesystem or Git timestamps are read by the prototype.
+	// No filesystem or Git timestamps are read by the prototype.
 	for (const [chunk, title] of [
 		["03", "Current issue"],
 		["02", "Markdown deltas"],
@@ -88,11 +88,11 @@
 			files: [entry("docs/Review.md", "M", [["+", title]])],
 		});
 	}
+	plans.sort((a, b) => Number(b.chunk) - Number(a.chunk) || a.path.localeCompare(b.path));
 	const retried = new Set();
 	const newer = new Set();
 	const planItems = $("plan-items");
 	const chunkMenu = $("chunk-menu");
-	const currentPlan = $("current-plan");
 	const mrDialog = $("mr-dialog");
 	const mrInput = $("mr-link");
 	const commitsDialog = $("commits-dialog");
@@ -131,9 +131,6 @@
 
 	let pending;
 	let loadTimer;
-	let menuCloseTimer;
-	let plansCloseTimer;
-	let openedByHover = false;
 	function resolve() {
 		const query = new URLSearchParams(location.search);
 		const type = query.get("comparison");
@@ -214,13 +211,29 @@
 		return pending === location.search ? { ...active, error: undefined, files: [], loading: true } : active;
 	}
 	function renderLabel() {
-		const { label, type, repo } = read();
-		$("comparison-label").textContent = label;
-		trigger.title = `Change comparison: ${label}${type === "git-commits" && repo ? ` (repository: ${repo})` : ""}`;
+		const { label, type, repo, path, title, issue, chunk } = read();
+		const context = $("comparison-label");
+		context.hidden = type === "working";
+		context.textContent = issue ? `#${issue} / ${chunk} · ${title}` : label;
+		context.title = path ?? `${label}${type === "git-commits" && repo ? ` (repository: ${repo})` : ""}`;
 	}
 	function open(params) {
 		const url = new URL(location.href);
-		for (const key of ["comparison", "repo", "mr", "planPath", "mode", "commit", "base", "head", "file", "folder"])
+		for (const key of [
+			"comparison",
+			"repo",
+			"mr",
+			"planPath",
+			"mode",
+			"commit",
+			"base",
+			"head",
+			"file",
+			"folder",
+			"view",
+			"agent",
+			"section",
+		])
 			url.searchParams.delete(key);
 		for (const [key, value] of Object.entries(params)) url.searchParams.set(key, value);
 		if (read().type !== "working" || Object.keys(params).length) {
@@ -239,10 +252,6 @@
 		picker.hidePopover();
 		trigger.focus();
 	}
-	function expandPlans(expanded) {
-		planItems.hidden = !expanded;
-		currentPlan.setAttribute("aria-expanded", expanded);
-	}
 	function openPlan(path) {
 		open({ comparison: "chunk-plan", planPath: path });
 	}
@@ -250,14 +259,7 @@
 		const issue = $("current-issue");
 		const directory = issue.textContent.replace(/ \(stale\)$/, "");
 		const available = plans.filter((plan) => plan.path.startsWith(`${directory}/`));
-		const latest = available[0];
-		currentPlan.disabled = !latest;
-		currentPlan.onclick = latest
-			? (event) => {
-					if (event.pointerType === "touch" && planItems.hidden) expandPlans(true);
-					else openPlan(latest.path);
-				}
-			: null;
+		chunkMenu.open = false;
 		planItems.replaceChildren(
 			...available.map((plan) => {
 				const item = document.createElement("button");
@@ -268,7 +270,6 @@
 				return item;
 			}),
 		);
-		expandPlans(false);
 		const hint = $("plan-hint");
 		hint.hidden = available.length > 0;
 		hint.textContent =
@@ -287,61 +288,13 @@
 		if (event.newState !== "open") return;
 		const current = read();
 		const rect = trigger.getBoundingClientRect();
-		picker.style.left = `${rect.left}px`;
-		picker.style.setProperty("--menu-height", `calc(100dvh - ${rect.bottom + 16}px)`);
-		picker.style.maxHeight = "var(--menu-height)";
-		picker.style.top = `${rect.bottom + 8}px`;
-		$("use-working").setAttribute("aria-current", current.type === "working" ? "true" : "false");
+		const width = Number.parseFloat(getComputedStyle(picker).width);
+		picker.style.left = `${Math.max(8, Math.min(rect.left, innerWidth - width - 8))}px`;
+		picker.style.maxHeight = `calc(100dvh - ${rect.bottom + 12}px)`;
+		picker.style.top = `${rect.bottom + 4}px`;
 		$("open-mr-dialog").setAttribute("aria-current", current.type === "gitlab-mr" ? "true" : "false");
 		$("open-commits-dialog").setAttribute("aria-current", current.type === "git-commits" ? "true" : "false");
 		renderPlans(current.path);
-	});
-	trigger.addEventListener("pointerenter", (event) => {
-		if (event.pointerType !== "mouse" || document.querySelector(".comparison-dialog[open]")) return;
-		clearTimeout(menuCloseTimer);
-		if (!picker.matches(":popover-open")) {
-			openedByHover = true;
-			picker.showPopover({ source: trigger });
-		}
-	});
-	trigger.addEventListener("click", (event) => {
-		if (openedByHover && picker.matches(":popover-open")) {
-			event.preventDefault();
-			openedByHover = false;
-		}
-	});
-	function scheduleMenuClose(event) {
-		if (event.pointerType !== "mouse" || !openedByHover) return;
-		clearTimeout(menuCloseTimer);
-		menuCloseTimer = setTimeout(() => {
-			if (openedByHover && !trigger.matches(":hover") && !picker.matches(":hover, :focus-within")) picker.hidePopover();
-		}, 220);
-	}
-	trigger.addEventListener("pointerleave", scheduleMenuClose);
-	picker.addEventListener("pointerleave", scheduleMenuClose);
-	picker.addEventListener("pointerenter", () => clearTimeout(menuCloseTimer));
-	picker.addEventListener("beforetoggle", (event) => {
-		if (event.newState === "closed") {
-			openedByHover = false;
-			clearTimeout(menuCloseTimer);
-			clearTimeout(plansCloseTimer);
-		}
-	});
-	chunkMenu.addEventListener("pointerenter", (event) => {
-		clearTimeout(plansCloseTimer);
-		if (event.pointerType === "mouse" && !currentPlan.disabled) expandPlans(true);
-	});
-	chunkMenu.addEventListener("pointerleave", (event) => {
-		if (event.pointerType !== "mouse") return;
-		plansCloseTimer = setTimeout(() => {
-			if (!chunkMenu.matches(":hover, :focus-within")) expandPlans(false);
-		}, 220);
-	});
-	chunkMenu.addEventListener("focusin", () => {
-		if (!currentPlan.disabled && currentPlan.matches(":focus-visible")) expandPlans(true);
-	});
-	chunkMenu.addEventListener("focusout", (event) => {
-		if (!chunkMenu.contains(event.relatedTarget) && !chunkMenu.matches(":hover")) expandPlans(false);
 	});
 	function showDialog(dialog) {
 		picker.hidePopover();
@@ -419,7 +372,6 @@
 			fieldError(mrInput, "mr-input-error");
 			mrInput.focus();
 		});
-	$("use-working").addEventListener("click", () => open({}));
 	$("mr-form").addEventListener("submit", (event) => {
 		event.preventDefault();
 		const selection = parseLink(mrInput.value);
@@ -451,5 +403,11 @@
 			window.forgeFeedback.show({ id: "newer-mr", text: "Refresh found a newer MR diff.", severity: "warning" });
 		}
 	}
-	window.forgeComparison = { read, renderLabel, refresh };
+	window.forgeComparison = {
+		read,
+		renderLabel,
+		refresh,
+		hasPlan: (path) => plans.some((plan) => plan.path === path),
+		latest: (directory) => plans.find((plan) => plan.path.startsWith(`${directory}/`)),
+	};
 })();
