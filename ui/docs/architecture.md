@@ -12,7 +12,7 @@ authority boundary; [build guidance](forge/on-build.md) owns tooling and accepta
 
 `App.tsx` owns providers and router integration; `Routes/` validates addresses and
 passes selection/navigation through the review component's public interface. The
-URL is the only record of comparison and selected path. Plain `/` selects Working Changes. Exact-path ChunkPlan URLs restore synthetic previews. MR URLs name the declared repository and IID. Commits URLs name the declared repository, mode and exact requested revisions. Both use literal Git paths for selected files. Invalid, duplicate or mixed comparison inputs stay invalid and issue no fallback working-change request. Explicit source switches clear the file path; history and direct links preserve it.
+URL identifies either an Issue document or a review comparison and optional selected path. `/?view=issue` opens the roadmap and `/?view=issue&document=spec` opens the specification. Mixing Issue and review parameters invalidates the address. Plain `/` selects Working Changes. Exact-path ChunkPlan URLs restore synthetic previews. MR URLs name the declared repository and IID. Commits URLs name the declared repository, mode and exact requested revisions. Both use literal Git paths for selected files. Invalid, duplicate or mixed comparison inputs stay invalid and issue no fallback working-change request. Explicit source switches clear the file path; history and direct links preserve it.
 
 `ui/src/Components/WorkspaceReview/` owns the review experience:
 
@@ -21,6 +21,9 @@ URL is the only record of comparison and selected path. Plain `/` selects Workin
 | WorkspaceReview | Composes panes; owns filters, cross-pane selection/copy actions, layout and display preferences with best-effort browser persistence and coordinated explicit Refresh |
 | Owned WorkspaceData | Workspace identity and repository-context reads, independent failure/retry and freshness |
 | Owned CurrentIssueData | Accepted current-issue reads, explicit chooser reads and acknowledged selection writes |
+| IssueView | Read-only document selection, path display, agreement with the issue header and recovery for missing or unreadable files |
+| Owned IssueDocumentsData | Lazy reads of both accepted issue documents and cache reconciliation on configuration reload and issue selection |
+| MarkdownPreview | Shared Markdown rendering and Shiki highlighting for IssueView and FileDiff, with workspace links routed by the caller |
 | Owned ChunkPlansData | Current-issue catalog reads, captured issue identity, cancellation and reconciliation after reload or selection acknowledgement |
 | ComparisonPicker | Horizontal destination row and active comparison identity above the review panes, plan catalog and MR/Commits dialogs |
 | Owned LocalConfigurationData | Full local-configuration reload, per-concern reconciliation, and mutual exclusion with current-issue writes independent of comparison work |
@@ -58,6 +61,14 @@ settle. Follow-up failures stay with their reads. The
 [workspace navigation specification](../prototype/WorkspaceNavigation.md#initial-production-integration) owns
 its status presentation and accepted snapshot limitations. Data access stays local to
 this feature; external consumers enter through the feature's public interfaces.
+
+Only IssueView subscribes to document reads. Reload and issue selection refresh active
+documents and invalidate inactive snapshots. An interrupted refresh resumes on
+the next visit. Refresh in Issue leaves cached comparisons untouched. When the
+header and documents identify different issues, IssueView withholds the text until
+the reads agree. A document retry alone cannot confirm configuration freshness.
+IssueView routes workspace links to exact sibling document paths and valid
+ChunkPlan comparisons. Embedded images appear as text to avoid implicit requests.
 
 The issue header opens the chooser explicitly. CurrentIssueData reads a fresh
 choice list for each opening and applies an acknowledged selection even after the
@@ -174,7 +185,7 @@ Comparison identity scopes analysis and short/complete patch keys, cancellation,
 
 The navigator owns comparison loading, failure, stale recovery and diagnostics beside the ordinary tree. Diagnostics add no tree nodes, statistics or signals. Path diagnostics are selectable; entry-number diagnostics stay visible without invented paths. The viewer resolves diagnostic and missing paths before no-selection orientation, retaining the URL and valid siblings. ChunkPlan overview and patches identify Synthetic preview. File failures and context recovery stay file-local. Issue feedback stays in the header beside the active workspace name. Workspace Refresh precedes that name and reports progress at the right without shifting either pane. Clipboard failure gets a dismissible notice in the selection pane; there are no timed notifications.
 
-Workspace Refresh and navigator Retry changes share the comparison refresh operation. Retry
+During review, Workspace Refresh and navigator Retry changes share the comparison refresh operation. Retry
 is disabled until that operation settles, including the selected short patch read.
 The URL retains the requested comparison and path as resolved analysis pins advance.
 A polite notice beside the comparison identity announces an accepted change in

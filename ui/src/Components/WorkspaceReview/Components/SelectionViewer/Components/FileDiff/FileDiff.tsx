@@ -20,7 +20,7 @@ import {
 import { reportUnexpectedError } from "../../../../../../Lib/Report/Report";
 import { type ComparisonSelection, sameHistoricalPin, workingChanges } from "../../../../Internal/comparisonSelection";
 import { useSelectedFile, useSelectedFileContent } from "../../../../Lib/ChangeSetData/ChangeSetData";
-import { MarkdownPreview } from "./Components/MarkdownPreview/MarkdownPreview";
+import { MarkdownPreview } from "../../../MarkdownPreview/MarkdownPreview";
 import styles from "./FileDiff.module.css";
 import type { TextObservation } from "./Internal/pierreAdapter";
 import { createFileRenderer, createRenderer, prepareHighlight } from "./Internal/pierreRenderer";
@@ -226,7 +226,7 @@ function FullFileView({
 										key={data.observation}
 										content={observation.content}
 										filePath={path}
-										onNavigatePath={onNavigatePath}
+										onWorkspaceLink={onNavigatePath}
 									/>
 								) : (
 									<FullTextSurface

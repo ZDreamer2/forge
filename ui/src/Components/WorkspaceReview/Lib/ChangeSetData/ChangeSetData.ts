@@ -136,7 +136,7 @@ function fileContentRead(selection: ComparisonSelection, path: string) {
 export function useChangeSetAnalysis(selection: ComparisonSelection = workingChanges, enabled = true) {
 	const queryClient = useQueryClient();
 	const analysisOptions = analysisRead(selection);
-	const analysis = useQuery({ ...analysisOptions, enabled });
+	const analysis = useQuery({ ...analysisOptions, enabled, subscribed: enabled });
 	const identity = enabled ? comparisonIdentity(selection) : undefined;
 	const lifetime = useRef<{ refresh?: Promise<void> } | undefined>(undefined);
 	const [refreshing, setRefreshing] = useState(false);
@@ -204,7 +204,7 @@ export function useChangeSetAnalysis(selection: ComparisonSelection = workingCha
 		pin: enabled ? accepted : undefined,
 		pinChanged: identity !== undefined && sameHistoricalPin(changedPin, accepted),
 		localUnavailable: analysis.error instanceof LocalComparisonUnavailable,
-		updating: refreshing || analysis.isFetching || filesUpdating > 0,
+		updating: enabled && (refreshing || analysis.isFetching || filesUpdating > 0),
 		refreshing,
 		refresh,
 	};

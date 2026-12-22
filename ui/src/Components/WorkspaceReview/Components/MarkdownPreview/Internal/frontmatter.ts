@@ -46,32 +46,35 @@ export function parseFrontmatterEntries(source: string): FrontmatterEntry[] {
 export type ResolvedMarkdownLink =
 	| { readonly kind: "external"; readonly href: string }
 	| { readonly kind: "workspace"; readonly path: string }
-	| { readonly kind: "fragment"; readonly href: string }
-	| { readonly kind: "other"; readonly href: string };
+	| { readonly kind: "fragment" | "mailto"; readonly href: string }
+	| { readonly kind: "unsupported" };
 
 /** Resolve relative Markdown destinations against the current workspace-relative file path. */
-export function resolveMarkdownHref(filePath: string, href: string | undefined): ResolvedMarkdownLink | undefined {
-	if (!href) return undefined;
-	if (/^https?:\/\//i.test(href)) return { kind: "external", href };
+export function resolveMarkdownHref(filePath: string, href: string | undefined): ResolvedMarkdownLink {
+	const unsupported = { kind: "unsupported" } as const;
+	if (!href) return unsupported;
+	if (/^https?:\/\//i.test(href)) return URL.canParse(href) ? { kind: "external", href } : unsupported;
 	if (href.startsWith("#")) return { kind: "fragment", href };
-	if (/^[a-z][a-z0-9+.-]*:/i.test(href)) return { kind: "other", href };
-	const rawPath = href.split(/[?#]/, 1)[0] ?? "";
-	if (!rawPath) return { kind: "fragment", href };
-	let decoded = rawPath;
+	if (/^mailto:/i.test(href)) return { kind: "mailto", href };
+	if (/^[a-z][a-z0-9+.-]*:/i.test(href)) return unsupported;
+	const rawPath = href.split(/[?#]/, 1)[0];
+	if (!rawPath) return unsupported;
+	let decoded: string;
 	try {
 		decoded = decodeURIComponent(rawPath);
 	} catch {
-		// Keep literal path if percent-encoding is malformed.
+		return unsupported;
 	}
+	if (decoded.startsWith("//") || /[\\\0]/.test(decoded) || /(?:^|\/)\.{0,2}$/.test(decoded)) return unsupported;
 	const parts = decoded.startsWith("/") ? [] : filePath.split("/").slice(0, -1);
 	for (const segment of decoded.split("/")) {
 		if (!segment || segment === ".") continue;
 		if (segment === "..") {
-			if (parts.length === 0) return { kind: "other", href };
+			if (parts.length === 0) return unsupported;
 			parts.pop();
 		} else {
 			parts.push(segment);
 		}
 	}
-	return parts.length > 0 ? { kind: "workspace", path: parts.join("/") } : { kind: "other", href };
+	return { kind: "workspace", path: parts.join("/") };
 }

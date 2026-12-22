@@ -76,3 +76,29 @@ export function comparisonQuery(selection: ComparisonSelection) {
 export function planIdentityLabel(planPath: string) {
 	return planPath.split("/").slice(-3, -1).join(" / ") || planPath;
 }
+
+export type IssueSelection = { kind: "issue"; document: "roadmap" | "spec" };
+export type Destination = ComparisonSelection | IssueSelection;
+export const issueRoadmap: IssueSelection = { kind: "issue", document: "roadmap" };
+
+export function destinationSearchFields(destination: Destination): Record<string, string> {
+	if (destination.kind !== "issue") return comparisonSearchFields(destination);
+	return destination.document === "spec" ? { view: "issue", document: "spec" } : { view: "issue" };
+}
+
+export function isPlanPath(path: unknown): path is string {
+	return reviewPath(path, false) && !path.includes("\\") && (path === "ChunkPlan.md" || path.endsWith("/ChunkPlan.md"));
+}
+
+export function segments(value: string) {
+	return value.split("/").every((part) => !!part && part !== "." && part !== "..");
+}
+
+export function reviewPath(value: unknown, literal: boolean, root = false): value is string {
+	return (
+		typeof value === "string" &&
+		!value.includes("\0") &&
+		(literal || !/^[A-Za-z]:/.test(value)) &&
+		((root && value === ".") || (segments(value) && !value.split("/").some((part) => part.toLowerCase() === ".git")))
+	);
+}

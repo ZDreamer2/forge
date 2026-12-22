@@ -2,8 +2,9 @@ import type { ChunkPlanCatalog, GitLabMrSelection, WorkspaceIdentity } from "@fo
 import { Popover } from "@mantine/core";
 import { useRef, useState } from "react";
 import {
-	type ComparisonSelection,
 	comparisonLabel,
+	type Destination,
+	issueRoadmap,
 	planIdentityLabel,
 	workingChanges,
 } from "../../Internal/comparisonSelection";
@@ -33,12 +34,12 @@ export function ComparisonPicker({
 	activeDialog: ComparisonDialog | undefined;
 	onDialogChange: (kind: ComparisonDialog | undefined) => void;
 	quickOpen: boolean;
-	selection: ComparisonSelection;
+	selection: Destination;
 	invalid?: boolean;
 	catalog: ChunkPlanCatalog | undefined;
 	failed: boolean;
 	pending: boolean;
-	onSelect: (selection: ComparisonSelection) => void;
+	onSelect: (selection: Destination) => void;
 	onRetry: () => void;
 	address?: string | undefined;
 	initialMrLink?: string | undefined;
@@ -61,7 +62,7 @@ export function ComparisonPicker({
 		onDialogChange(undefined);
 		dismiss();
 	}
-	function select(value: ComparisonSelection) {
+	function select(value: Destination) {
 		dismiss();
 		onSelect(value);
 	}
@@ -79,10 +80,22 @@ export function ComparisonPicker({
 						? "Current issue cannot be listed"
 						: "No ChunkPlans in the current issue";
 	const current = invalid ? undefined : selection.kind;
-	const label = invalid ? "Invalid comparison" : comparisonLabel(selection);
+	const label = invalid ? "Invalid comparison" : selection.kind === "issue" ? "Issue" : comparisonLabel(selection);
 	return (
 		<>
 			<nav aria-label="Workspace views" className={styles.views}>
+				<button
+					type="button"
+					aria-current={current === "issue" ? "page" : undefined}
+					onClick={() => onSelect(issueRoadmap)}
+				>
+					<svg viewBox="0 0 20 20" aria-hidden="true">
+						<path d="M5 6v8m5-10h7m-7 6h5m-5 6h7" />
+						<circle cx="5" cy="4" r="2" />
+						<circle cx="5" cy="16" r="2" />
+					</svg>
+					Issue
+				</button>
 				<button
 					type="button"
 					disabled={!path}
@@ -178,7 +191,7 @@ export function ComparisonPicker({
 						)}
 					</Popover.Dropdown>
 				</Popover>
-				{current !== "working-changes" && (
+				{current !== "issue" && current !== "working-changes" && (
 					<span
 						className={styles.identity}
 						title={!invalid && selection.kind === "chunk-plan" ? selection.planPath : label}

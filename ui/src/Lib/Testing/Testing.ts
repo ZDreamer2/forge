@@ -110,10 +110,13 @@ export function fileContentObservation(
 }
 
 /** Layout and highlighting are exercised by the installed Chromium verifier. */
+export function codeHighlightBoundary() {
+	return { highlightCodeTokens: async () => null };
+}
+
 export function rendererBoundary() {
 	return {
 		prepareHighlight: async () => {},
-		highlightCodeTokens: async () => null,
 		createRenderer: (
 			_options?: unknown,
 			_fail?: (error: unknown) => void,

@@ -4,6 +4,7 @@ import { refreshServerHubSelection } from "../../Components/WorkspaceSidebar/Wor
 import { configurationMutations } from "../../Internal/configurationMutationKeys";
 import { refreshChunkPlans } from "../ChunkPlansData/ChunkPlansData";
 import { refreshCurrentIssue, useSelectCurrentIssue } from "../CurrentIssueData/CurrentIssueData";
+import { refreshIssueDocuments } from "../IssueDocumentsData/IssueDocumentsData";
 
 export function useLocalConfigurationActions() {
 	const client = useQueryClient();
@@ -27,11 +28,16 @@ export function useLocalConfigurationActions() {
 			await Promise.allSettled([
 				refreshChunkPlans(client, false),
 				refreshCurrentIssue(client, false),
+				refreshIssueDocuments(client),
 				refreshServerHubSelection(client),
 			]);
 		},
 		onError: async () => {
-			await Promise.allSettled([refreshChunkPlans(client, true), refreshCurrentIssue(client, true)]);
+			await Promise.allSettled([
+				refreshChunkPlans(client, true),
+				refreshCurrentIssue(client, true),
+				refreshIssueDocuments(client),
+			]);
 		},
 	});
 	const savingIssue = useIsMutating(configurationMutations.selectIssue) > 0;

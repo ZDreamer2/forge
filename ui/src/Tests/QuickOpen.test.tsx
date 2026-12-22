@@ -176,3 +176,24 @@ it("dismisses Quick open on history navigation without restoring focus", async (
 	await waitFor(() => expect(screen.queryByRole("dialog", quick)).not.toBeInTheDocument());
 	expect(trigger).not.toHaveFocus();
 });
+
+it("opens Issue first and closes even when selecting the current roadmap", async () => {
+	const network = serve();
+	network.use(
+		http.get("http://localhost/api/issues/current/documents", () =>
+			Response.json({ status: "none", issue: null, documents: null, stale: false }),
+		),
+	);
+	const user = await start();
+	await user.keyboard(shortcut);
+	const { dialog } = await palette();
+	expect(dialog.getAllByRole("button")[0]).toHaveAccessibleName("Issue");
+	await user.keyboard("issu{Enter}");
+	await screen.findByRole("button", { name: "Issue", current: "page" });
+	expect(location.search).toBe("?view=issue");
+	await user.keyboard(shortcut);
+	await palette();
+	await user.keyboard("{Enter}");
+	expect(screen.queryByRole("dialog", quick)).not.toBeInTheDocument();
+	expect(location.search).toBe("?view=issue");
+});

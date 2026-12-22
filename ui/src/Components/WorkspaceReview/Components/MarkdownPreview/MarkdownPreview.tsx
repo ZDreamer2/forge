@@ -13,7 +13,7 @@ import {
 import ReactMarkdown, { type Components } from "react-markdown";
 import remarkFrontmatter from "remark-frontmatter";
 import remarkGfm from "remark-gfm";
-import { highlightCodeTokens } from "../../Internal/pierreRenderer";
+import { highlightCodeTokens } from "./Internal/codeHighlight";
 import { parseFrontmatterEntries, resolveMarkdownHref } from "./Internal/frontmatter";
 import styles from "./MarkdownPreview.module.css";
 
@@ -125,52 +125,92 @@ function extractCodeElement(children: ReactNode): { code: string; language?: str
 export function MarkdownPreview({
 	content,
 	filePath,
-	onNavigatePath,
+	onWorkspaceLink,
+	resolveWorkspaceHref,
+	onUnsupportedLink,
 }: {
 	content: string;
 	filePath: string;
-	onNavigatePath?: ((path: string) => void) | undefined;
+	resolveWorkspaceHref?: (path: string) => string | undefined;
+	onUnsupportedLink?: (href: string) => void;
+	onWorkspaceLink?: ((path: string) => void) | undefined;
 }) {
 	// memo-reason: parsing YAML frontmatter is derived from the full document text
 	// and must not rerun on unrelated viewer state updates.
 	const frontmatter = useMemo(() => parseFrontmatterEntries(content), [content]);
 
-	const onNavigateRef = useRef(onNavigatePath);
-	onNavigateRef.current = onNavigatePath;
+	const links = { onWorkspaceLink, resolveWorkspaceHref, onUnsupportedLink };
+	const linksRef = useRef(links);
+	linksRef.current = links;
 
 	// memo-reason: stable react-markdown component map prevents unnecessary remounts
 	// of highlighted code blocks when parent viewer state updates.
 	const components = useMemo<Components>(
 		() => ({
-			a({ href, children, ...props }) {
+			a({ href, children, title, node: _node, ...attributes }) {
 				const resolved = resolveMarkdownHref(filePath, href);
-				if (!resolved) return <span>{children}</span>;
 				if (resolved.kind === "external") {
 					return (
-						<a {...props} href={resolved.href} target="_blank" rel="noopener noreferrer">
+						<a title={title} href={resolved.href} target="_blank" rel="noopener noreferrer">
 							{children}
 						</a>
 					);
 				}
-				if (resolved.kind === "workspace") {
+				if (resolved.kind === "fragment" || resolved.kind === "mailto") {
 					return (
-						<a
-							{...props}
-							href={`#${encodeURIComponent(resolved.path)}`}
-							onClick={(event) => {
-								event.preventDefault();
-								onNavigateRef.current?.(resolved.path);
-							}}
-						>
+						<a {...attributes} title={title} href={resolved.href}>
 							{children}
 						</a>
 					);
 				}
-				return (
-					<a {...props} href={resolved.href}>
+				const { resolveWorkspaceHref, onUnsupportedLink } = linksRef.current;
+				if (resolved.kind === "workspace") {
+					const target = resolveWorkspaceHref
+						? resolveWorkspaceHref(resolved.path)
+						: `#${encodeURIComponent(resolved.path)}`;
+					if (target)
+						return (
+							<a
+								title={title}
+								href={target}
+								onClick={(event) => {
+									if (
+										resolveWorkspaceHref &&
+										(event.button !== 0 || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey)
+									)
+										return;
+									event.preventDefault();
+									linksRef.current.onWorkspaceLink?.(resolved.path);
+								}}
+							>
+								{children}
+							</a>
+						);
+				}
+				return onUnsupportedLink ? (
+					<button
+						type="button"
+						className={styles.inlineLink}
+						title={title}
+						onClick={() => onUnsupportedLink(href ?? "")}
+					>
 						{children}
-					</a>
+					</button>
+				) : (
+					<span>{children}</span>
 				);
+			},
+			img({ src, alt, title }) {
+				// Markdown image URLs must never dispatch requests to the workspace API.
+				if (
+					!linksRef.current.resolveWorkspaceHref &&
+					typeof src === "string" &&
+					resolveMarkdownHref(filePath, src).kind === "external" &&
+					new URL(src).origin !== window.location.origin
+				) {
+					return <img src={src} alt={alt ?? ""} title={title} />;
+				}
+				return <span>{alt || "[image]"}</span>;
 			},
 			blockquote({ children, ...props }) {
 				const alert = extractAlert(children);
@@ -208,7 +248,11 @@ export function MarkdownPreview({
 	);
 
 	return (
-		<article className={styles.markdownBody} aria-label="Rendered Markdown">
+		<article
+			className={styles.markdownBody}
+			data-unpadded={resolveWorkspaceHref ? "" : undefined}
+			aria-label="Rendered Markdown"
+		>
 			{frontmatter.length > 0 && (
 				<section className={styles.frontmatter} aria-label="Document frontmatter">
 					<div className={styles.frontmatterTitle}>Frontmatter</div>

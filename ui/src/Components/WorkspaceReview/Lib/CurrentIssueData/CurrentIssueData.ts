@@ -10,6 +10,7 @@ import {
 import { configurationMutations } from "../../Internal/configurationMutationKeys";
 import { read, readPolicy } from "../../Internal/readPolicy";
 import { reconcileSelectedIssue } from "../ChunkPlansData/ChunkPlansData";
+import { refreshIssueDocuments } from "../IssueDocumentsData/IssueDocumentsData";
 
 const currentIssueUrl = "/api/issues/current";
 const issueRead = queryOptions({
@@ -93,6 +94,7 @@ export function useSelectCurrentIssue() {
 		onSuccess: async (context) => {
 			await client.cancelQueries({ queryKey: issueRead.queryKey, exact: true });
 			await reconcileSelectedIssue(client, context.issue.forgeDirectory);
+			void refreshIssueDocuments(client, context.issue.forgeDirectory);
 			client.setQueryData(reloadFailure.queryKey, false);
 			client.setQueryData(issueRead.queryKey, context);
 		},

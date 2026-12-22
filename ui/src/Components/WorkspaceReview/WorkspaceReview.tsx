@@ -4,6 +4,7 @@ import { type CSSProperties, useEffect, useLayoutEffect, useMemo, useRef, useSta
 import { ChangesNavigator } from "./Components/ChangesNavigator/ChangesNavigator";
 import { type ComparisonDialog, ComparisonPicker } from "./Components/ComparisonPicker/ComparisonPicker";
 import { CurrentIssue } from "./Components/CurrentIssue/CurrentIssue";
+import { IssueView } from "./Components/IssueView/IssueView";
 import { QuickOpen } from "./Components/QuickOpen/QuickOpen";
 import { SelectionViewer, SelectionViewerScope } from "./Components/SelectionViewer/SelectionViewer";
 import { WorkspaceSidebar } from "./Components/WorkspaceSidebar/WorkspaceSidebar";
@@ -13,6 +14,7 @@ import {
 	type ComparisonSelection,
 	comparisonIdentity,
 	comparisonLabel,
+	type Destination,
 	workingChanges,
 } from "./Internal/comparisonSelection";
 import {
@@ -28,6 +30,7 @@ import { analyzeSignals } from "./Internal/signalAnalysis";
 import { useChangeSetAnalysis } from "./Lib/ChangeSetData/ChangeSetData";
 import { useChunkPlans } from "./Lib/ChunkPlansData/ChunkPlansData";
 import { useCurrentIssue } from "./Lib/CurrentIssueData/CurrentIssueData";
+import { useIssueDocumentsFetching } from "./Lib/IssueDocumentsData/IssueDocumentsData";
 import { useLocalConfigurationActions } from "./Lib/LocalConfigurationData/LocalConfigurationData";
 import { useWorkspaceIdentity } from "./Lib/WorkspaceData/WorkspaceData";
 import styles from "./WorkspaceReview.module.css";
@@ -40,8 +43,8 @@ const modalSelector = '[role="dialog"][aria-modal="true"], dialog[open]';
 type ScopedPathRequest = PathRequest & { comparison: string };
 
 type Props = {
-	comparison?: ComparisonSelection;
-	onComparisonChange?: (selection: ComparisonSelection) => void;
+	destination?: Destination;
+	onDestinationChange?: (selection: Destination) => void;
 	selectedPath?: string | undefined;
 	invalidSelection?: boolean | undefined;
 	address?: string | undefined;
@@ -52,12 +55,15 @@ export function WorkspaceReview({
 	selectedPath,
 	invalidSelection,
 	onNavigate,
-	comparison = workingChanges,
-	onComparisonChange,
+	destination = workingChanges,
+	onDestinationChange,
 	address,
 }: Props) {
+	const issueView = destination.kind === "issue";
+	const comparison = issueView ? workingChanges : destination;
+	const documentsFetching = useIssueDocumentsFetching();
 	const workspaceData = useWorkspaceIdentity();
-	const changeSetData = useChangeSetAnalysis(comparison, !invalidSelection);
+	const changeSetData = useChangeSetAnalysis(comparison, !invalidSelection && !issueView);
 	const chunkPlans = useChunkPlans();
 	const hub = useServerHubSelection();
 	const quickTrigger = useRef<HTMLButtonElement>(null);
@@ -81,13 +87,14 @@ export function WorkspaceReview({
 	const { workspace } = workspaceData;
 	const { analysis, pin } = changeSetData;
 	const [resolvedLink, setResolvedLink] = useState<{ identity: string; link: string }>();
-	const changeAnalysis = invalidSelection ? undefined : analysis.data;
+	const changeAnalysis = issueView || invalidSelection ? undefined : analysis.data;
 	const [refreshing, setRefreshing] = useState(false);
 	const updating =
 		refreshing ||
 		workspaceData.updating ||
 		changeSetData.updating ||
 		issueData.isFetching ||
+		documentsFetching ||
 		configuration.savingIssue ||
 		configuration.reloading;
 	const [filters, setFilters] = useState(initialFilters);
@@ -150,7 +157,7 @@ export function WorkspaceReview({
 		return () => window.removeEventListener("resize", resize);
 	}, []);
 
-	const identity = comparisonIdentity(comparison);
+	const identity = issueView ? "issue" : comparisonIdentity(comparison);
 	const priorIdentity = useRef(identity);
 	useEffect(() => {
 		if (priorIdentity.current !== identity) {
@@ -266,7 +273,7 @@ export function WorkspaceReview({
 	function openMr(selection: GitLabMrSelection, link: string) {
 		const next = comparisonIdentity(selection);
 		setResolvedLink({ identity: next, link });
-		onComparisonChange?.(selection);
+		onDestinationChange?.(selection);
 	}
 
 	const refresh = async () => {
@@ -281,6 +288,14 @@ export function WorkspaceReview({
 		}
 	};
 
+	const workspaceError = workspace.isError && (
+		<div role="alert">
+			{workspace.data ? "Workspace identity is stale. " : ""}Could not load workspace identity.{" "}
+			<Button size="compact-xs" onClick={() => void workspaceData.refresh()}>
+				Retry workspace
+			</Button>
+		</div>
+	);
 	return (
 		<div
 			className={styles.shell}
@@ -314,7 +329,7 @@ export function WorkspaceReview({
 							»
 						</ActionIcon>
 					)}
-					<Tooltip label="Refresh workspace changes, current issue and local configuration.">
+					<Tooltip label="Refresh the active view, workspace identity and local configuration.">
 						<ActionIcon
 							variant="subtle"
 							color="gray"
@@ -423,7 +438,7 @@ export function WorkspaceReview({
 						onClose={closeQuickOpen}
 						onSelect={(selection) => {
 							closeQuickOpen();
-							onComparisonChange?.(selection);
+							onDestinationChange?.(selection);
 						}}
 						onDialogChange={changeDialog}
 					/>
@@ -432,7 +447,7 @@ export function WorkspaceReview({
 					quickOpen={quickOpen}
 					activeDialog={dialog?.kind === "quick" ? undefined : dialog?.kind}
 					onDialogChange={changeDialog}
-					selection={comparison}
+					selection={destination}
 					address={address}
 					initialMrLink={resolvedLink?.identity === identity ? resolvedLink.link : undefined}
 					onOpenMr={openMr}
@@ -443,124 +458,127 @@ export function WorkspaceReview({
 					catalog={chunkPlans.catalog.data}
 					failed={chunkPlans.catalog.isError}
 					pending={chunkPlans.catalog.isFetching}
-					onSelect={(selection) => onComparisonChange?.(selection)}
+					onSelect={(selection) => onDestinationChange?.(selection)}
 					onRetry={() => void chunkPlans.refresh()}
 				/>
 
-				<main className={styles.review}>
-					<ChangesNavigator
-						showFolderCounters={showFolderCounters}
-						onToggleFolderCounters={toggleFolderCounters}
-						comparisonKey={identity}
-						recovery={
-							<>
-								{invalidSelection ? (
-									<div role="alert">
-										Invalid comparison or selection address.{" "}
-										<Button size="compact-xs" onClick={() => onComparisonChange?.(workingChanges)}>
-											Working Changes
-										</Button>
-									</div>
-								) : analysis.isError ? (
-									<div className={styles.analysisError} role="alert">
-										{analysis.data ? "Change summary is stale. " : ""}
-										{changeSetData.localUnavailable ? (
-											<>
-												{comparisonLabel(comparison)} is unavailable. If Git objects are missing, fetch them locally
-												outside Forge before retrying.{" "}
-											</>
-										) : (
-											"Could not load change summary. "
-										)}
-										<Button
-											size="compact-xs"
-											disabled={analysis.isFetching || changeSetData.refreshing}
-											onClick={() => void changeSetData.refresh()}
-										>
-											Retry changes
-										</Button>
-										<span>Choose another comparison in Workspace views.</span>
-									</div>
-								) : analysis.isFetching && !refreshing ? (
-									<p role="status">{analysis.data ? "Updating…" : "Loading changes…"}</p>
-								) : null}
-								{workspace.isError && (
-									<div role="alert">
-										{workspace.data ? "Workspace identity is stale. " : ""}Could not load workspace identity.{" "}
-										<Button size="compact-xs" onClick={() => void workspaceData.refresh()}>
-											Retry workspace
+				<SelectionViewerScope>
+					{issueView ? (
+						<IssueView
+							document={destination.document}
+							header={issueData}
+							workspaceError={workspaceError}
+							onSelect={(next) => onDestinationChange?.(next)}
+						/>
+					) : (
+						<main className={styles.review}>
+							<ChangesNavigator
+								showFolderCounters={showFolderCounters}
+								onToggleFolderCounters={toggleFolderCounters}
+								comparisonKey={identity}
+								recovery={
+									<>
+										{invalidSelection ? (
+											<div role="alert">
+												Invalid comparison or selection address.{" "}
+												<Button size="compact-xs" onClick={() => onDestinationChange?.(workingChanges)}>
+													Working Changes
+												</Button>
+											</div>
+										) : analysis.isError ? (
+											<div className={styles.analysisError} role="alert">
+												{analysis.data ? "Change summary is stale. " : ""}
+												{changeSetData.localUnavailable ? (
+													<>
+														{comparisonLabel(comparison)} is unavailable. If Git objects are missing, fetch them locally
+														outside Forge before retrying.{" "}
+													</>
+												) : (
+													"Could not load change summary. "
+												)}
+												<Button
+													size="compact-xs"
+													disabled={analysis.isFetching || changeSetData.refreshing}
+													onClick={() => void changeSetData.refresh()}
+												>
+													Retry changes
+												</Button>
+												<span>Choose another comparison in Workspace views.</span>
+											</div>
+										) : analysis.isFetching && !refreshing ? (
+											<p role="status">{analysis.data ? "Updating…" : "Loading changes…"}</p>
+										) : null}
+										{workspaceError}
+										{!invalidSelection &&
+											analysis.data?.diagnostics?.map((diagnostic, index) => (
+												<div key={"path" in diagnostic ? diagnostic.path : index}>
+													{"path" in diagnostic ? (
+														<button
+															type="button"
+															aria-label={`Select ${diagnostic.path}`}
+															onClick={() => select(diagnostic.path, false)}
+														>
+															{diagnostic.path}
+														</button>
+													) : (
+														<strong>Files entry {diagnostic.entry}</strong>
+													)}{" "}
+													· {diagnostic.action}: {diagnostic.message}
+												</div>
+											))}
+									</>
+								}
+								review={review}
+								analysis={invalidSelection ? undefined : analysis.data}
+								identity={workspace.data}
+								filters={filters}
+								onFiltersChange={setFilters}
+								selectedPath={selectedPath}
+								onSelect={select}
+								signals={signals}
+								onInspect={inspect}
+								revealRequest={revealRequest?.comparison === identity ? revealRequest : undefined}
+							/>
+							<hr {...changes.divider} className={styles.divider} aria-label="Resize changes sidebar" />
+
+							<div className={styles.details}>
+								{copyFeedback && (
+									<div className={styles.copyError}>
+										<span role="alert">{copyFeedback}</span>
+										<Button size="compact-xs" variant="subtle" onClick={() => setCopyFeedback("")}>
+											Dismiss
 										</Button>
 									</div>
 								)}
-								{!invalidSelection &&
-									analysis.data?.diagnostics?.map((diagnostic, index) => (
-										<div key={"path" in diagnostic ? diagnostic.path : index}>
-											{"path" in diagnostic ? (
-												<button
-													type="button"
-													aria-label={`Select ${diagnostic.path}`}
-													onClick={() => select(diagnostic.path, false)}
-												>
-													{diagnostic.path}
-												</button>
-											) : (
-												<strong>Files entry {diagnostic.entry}</strong>
-											)}{" "}
-											· {diagnostic.action}: {diagnostic.message}
-										</div>
-									))}
-							</>
-						}
-						review={review}
-						analysis={invalidSelection ? undefined : analysis.data}
-						identity={workspace.data}
-						filters={filters}
-						onFiltersChange={setFilters}
-						selectedPath={selectedPath}
-						onSelect={select}
-						signals={signals}
-						onInspect={inspect}
-						revealRequest={revealRequest?.comparison === identity ? revealRequest : undefined}
-					/>
-					<hr {...changes.divider} className={styles.divider} aria-label="Resize changes sidebar" />
-					<SelectionViewerScope>
-						<div className={styles.details}>
-							{copyFeedback && (
-								<div className={styles.copyError}>
-									<span role="alert">{copyFeedback}</span>
-									<Button size="compact-xs" variant="subtle" onClick={() => setCopyFeedback("")}>
-										Dismiss
-									</Button>
-								</div>
-							)}
-							{!invalidSelection && analysis.data ? (
-								<SelectionViewer
-									comparison={comparison}
-									diagnostics={analysis.data.diagnostics}
-									pin={pin}
-									review={review}
-									selectedPath={selectedPath}
-									codebases={analysis.data.codebases}
-									guidance={analysis.data.guidance}
-									onCopyPath={copyPath}
-									signals={signals}
-									inspectionRequest={inspectionRequest?.comparison === identity ? inspectionRequest : undefined}
-									onInspect={inspect}
-									onSourceNavigate={inspect}
-									onFolderNavigate={(path) => {
-										if (path !== selectedPath) select(path, false);
-									}}
-									onReveal={(path) => inspect(path, true)}
-								/>
-							) : (
-								<p>
-									{comparison.kind === "chunk-plan" ? "ChunkPlan · Synthetic preview. " : ""}
-									{invalidSelection ? "Invalid comparison address." : "Waiting for change analysis."}
-								</p>
-							)}
-						</div>
-					</SelectionViewerScope>
-				</main>
+								{!invalidSelection && analysis.data ? (
+									<SelectionViewer
+										comparison={comparison}
+										diagnostics={analysis.data.diagnostics}
+										pin={pin}
+										review={review}
+										selectedPath={selectedPath}
+										codebases={analysis.data.codebases}
+										guidance={analysis.data.guidance}
+										onCopyPath={copyPath}
+										signals={signals}
+										inspectionRequest={inspectionRequest?.comparison === identity ? inspectionRequest : undefined}
+										onInspect={inspect}
+										onSourceNavigate={inspect}
+										onFolderNavigate={(path) => {
+											if (path !== selectedPath) select(path, false);
+										}}
+										onReveal={(path) => inspect(path, true)}
+									/>
+								) : (
+									<p>
+										{comparison.kind === "chunk-plan" ? "ChunkPlan · Synthetic preview. " : ""}
+										{invalidSelection ? "Invalid comparison address." : "Waiting for change analysis."}
+									</p>
+								)}
+							</div>
+						</main>
+					)}
+				</SelectionViewerScope>
 			</div>
 		</div>
 	);

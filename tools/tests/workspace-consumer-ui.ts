@@ -254,11 +254,89 @@ async function verifyIssueChoiceDuringReview(
 	await page.screenshot({ path: join(screenshots, "current-issue-chooser-narrow.png") });
 }
 
-async function verifyInstalledChunkPlans(
-	browser: Browser,
+async function verifyInstalledIssueView(
+	page: Page,
 	{ address, workspace, sourceState }: Deps,
+	issue: string,
 	screenshots: string,
 ) {
+	const spec = join(workspace, issue, "IssueSpec.md");
+	const content = `![Diagram](issue-diagram.png)\n\n[Review plan](11-New%20scope/ChunkPlan.md)\n\n${"- Requirement\n".repeat(80)}`;
+	writeFileSync(spec, `# Initial specification\n\n${content}`);
+	writeFileSync(
+		join(workspace, issue, "IssueRoadmap.md"),
+		"# Browser roadmap\n\n```ts\nconst phase = 1;\n```\n\n" +
+			"- Planned work\n".repeat(80) +
+			"\n[Read specification](IssueSpec.md)\n",
+	);
+	const before = sourceState(workspace);
+	const unexpected: string[] = [];
+	const recordRequest = (request: Request) => {
+		const path = new URL(request.url()).pathname;
+		if (path.startsWith("/api/changes/") || path.endsWith("/issue-diagram.png")) unexpected.push(request.url());
+	};
+	const pane = page.getByRole("main");
+	const specUrl = `${address}/?view=issue&document=spec`;
+	const updated = pane.getByRole("heading", { name: "Revised specification" });
+	page.on("request", recordRequest);
+	try {
+		await page.goto(`${address}/?view=issue`);
+		await pane.getByRole("heading", { name: "Browser roadmap" }).waitFor();
+		await pane.locator("pre code span[style*='color']").filter({ hasText: "const" }).waitFor();
+		// The chooser scenario leaves the viewport narrow and the long issue selected.
+		const bar = await workspaceViews(page).boundingBox();
+		const main = await pane.boundingBox();
+		assert.ok(bar && main);
+		assert.equal(main.y, bar.y + bar.height);
+		assert.equal(main.x, bar.x);
+		assert.equal(main.width, bar.width);
+		assert.equal(main.y + main.height, page.viewportSize()?.height);
+		assert.ok(
+			await pane.evaluate(
+				(element) =>
+					element.scrollWidth <= element.clientWidth &&
+					element.ownerDocument.documentElement.scrollWidth <= element.ownerDocument.defaultView.innerWidth,
+			),
+		);
+		await page.screenshot({ path: join(screenshots, "issue-view-narrow.png") });
+		await pane.evaluate((element) => {
+			element.scrollTop = 100;
+		});
+		assert.equal(await pane.evaluate((element) => element.scrollTop), 100);
+		await pane.getByRole("link", { name: "Read specification" }).click();
+		await page.waitForURL(specUrl);
+		const initial = pane.getByRole("heading", { name: "Initial specification" });
+		await initial.waitFor();
+		assert.equal(await pane.evaluate((element) => element.scrollTop), 0);
+		await page.reload();
+		await initial.waitFor();
+		assert.equal(page.url(), specUrl);
+		assert.deepEqual(sourceState(workspace), before);
+		await pane.evaluate((element) => {
+			element.scrollTop = 150;
+		});
+		writeFileSync(spec, `# Revised specification\n\n${content}`);
+		await page.getByRole("button", { name: "Refresh workspace", exact: true }).click();
+		await updated.waitFor();
+		assert.equal(await pane.evaluate((element) => element.scrollTop), 150);
+		assert.deepEqual(unexpected, [], "Issue navigation and Refresh read no comparison or embedded image");
+	} finally {
+		page.off("request", recordRequest);
+	}
+	await pane.getByRole("link", { name: "Review plan" }).click();
+	await page.waitForURL((url) => url.searchParams.get("planPath") === `${issue}/11-New scope/ChunkPlan.md`);
+	await page
+		.getByRole("region", { name: "Selection details" })
+		.getByText(/Synthetic preview/)
+		.first()
+		.waitFor();
+	await page.goBack();
+	await updated.waitFor();
+	assert.equal(page.url(), specUrl);
+}
+
+async function verifyInstalledChunkPlans(browser: Browser, deps: Deps, screenshots: string) {
+	const { address, workspace, sourceState } = deps;
 	const issue = "plans/Browser/777-picker # % ? café";
 	const nextIssue = `plans/Browser/777-${"second-issue-".repeat(14)}café`;
 	const foreignIssue = "plans/Other/777-Unavailable";
@@ -483,12 +561,13 @@ async function verifyInstalledChunkPlans(
 		delete withNext.files[stateRelativePath];
 		delete afterChoice.files[stateRelativePath];
 		assert.deepEqual(afterChoice, withNext, "The issue selection write preserves compared files and Git contents");
+		await verifyInstalledIssueView(page, deps, nextIssue, screenshots);
 		assert.deepEqual(errors, []);
 		console.log(
 			"Installed Chromium ChunkPlans: numeric default, catalog refresh without reselection, exact encoded paths, synthetic CREATE/UPDATE/DELETE, selectable refusal, represented hook byte sizes, portal/keyboard/narrow popover, history/reload and read-only source/Git snapshots passed",
 		);
 		console.log(
-			"Installed Chromium issue chooser: developer scope, exact path, pointer/keyboard activation, focus return, persisted selection, new catalog, retained review and source/Git snapshots passed",
+			"Installed Chromium Issue view and chooser: direct loads, highlighted roadmap, narrow scrolling, live Refresh, linked plan and Back, developer scope, exact path, pointer/keyboard activation, focus return, persisted selection, new catalog, retained review and source/Git snapshots passed",
 		);
 	} finally {
 		await page.close();

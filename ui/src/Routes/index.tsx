@@ -1,8 +1,17 @@
 import { createFileRoute, useLocation } from "@tanstack/react-router";
-import { type ComparisonSelection, WorkspaceReview } from "../Components/WorkspaceReview/WorkspaceReview";
-import { comparisonSearchFields, isGitRevision } from "../Components/WorkspaceReview/WorkspaceReviewApi";
+import { WorkspaceReview } from "../Components/WorkspaceReview/WorkspaceReview";
+import {
+	type Destination,
+	destinationSearchFields,
+	isGitRevision,
+	isPlanPath,
+	reviewPath,
+	segments,
+} from "../Components/WorkspaceReview/WorkspaceReviewApi";
 
 type SelectionSearch = {
+	view?: string;
+	document?: string;
 	path?: string | undefined;
 	comparison?: string;
 	planPath?: string;
@@ -14,25 +23,18 @@ type SelectionSearch = {
 	head?: string;
 };
 
-function segments(value: string) {
-	return value.split("/").every((part) => !!part && part !== "." && part !== "..");
-}
-
-function reviewPath(value: unknown, literal: boolean, root = false): value is string {
-	return (
-		typeof value === "string" &&
-		!value.includes("\0") &&
-		(literal || !/^[A-Za-z]:/.test(value)) &&
-		((root && value === ".") || (segments(value) && !value.split("/").some((part) => part.toLowerCase() === ".git")))
-	);
-}
-
 function repositoryPath(value: unknown): value is string {
 	return typeof value === "string" && (value === "." || (!/[\\:\0]/.test(value) && segments(value)));
 }
 
-function parseSelection(search: Record<string, unknown>): ComparisonSelection | undefined {
+function parseSelection(search: Record<string, unknown>): Destination | undefined {
 	const { path, comparison, planPath, repo, mr, mode, commit, base, head } = search;
+	if (search.view === "issue") {
+		if (Object.keys(search).some((key) => key !== "view" && key !== "document")) return;
+		const document = search.document === undefined ? "roadmap" : search.document;
+		if (document === "roadmap" || document === "spec") return { kind: "issue", document };
+		return;
+	}
 	const historical = comparison === "gitlab-mr" || comparison === "git-commits";
 	if (path !== undefined && !reviewPath(path, historical, true)) return;
 	const allowed = ["path", "comparison"];
@@ -45,11 +47,7 @@ function parseSelection(search: Record<string, unknown>): ComparisonSelection | 
 
 	if (comparison === undefined || comparison === "working-changes") return { kind: "working-changes" };
 	if (comparison === "chunk-plan") {
-		if (
-			reviewPath(planPath, false) &&
-			!planPath.includes("\\") &&
-			(planPath === "ChunkPlan.md" || planPath.endsWith("/ChunkPlan.md"))
-		) {
+		if (isPlanPath(planPath)) {
 			return { kind: "chunk-plan", planPath };
 		}
 	}
@@ -84,10 +82,10 @@ function WorkspacePage() {
 		<WorkspaceReview
 			selectedPath={typeof search.path === "string" ? search.path : undefined}
 			invalidSelection={!selection}
-			comparison={selection ?? { kind: "working-changes" }}
+			destination={selection ?? { kind: "working-changes" }}
 			address={location.href}
-			onComparisonChange={(next) => {
-				void navigate({ to: "/", search: comparisonSearchFields(next) });
+			onDestinationChange={(next) => {
+				void navigate({ to: "/", search: destinationSearchFields(next) });
 			}}
 			onNavigate={(path, replace = false) => {
 				void navigate({ to: "/", search: { ...search, path }, replace });

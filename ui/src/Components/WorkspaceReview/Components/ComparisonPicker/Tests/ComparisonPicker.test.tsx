@@ -106,3 +106,24 @@ it("distinguishes failed reads from accepted empty results and marks retained ca
 	expect(screen.getByText(/Use Refresh workspace to reload local configuration/)).toBeVisible();
 	expect(onSelect).not.toHaveBeenCalled();
 });
+
+it("keeps Issue first and independent of comparison status and catalog availability", () => {
+	render(
+		<ForgeTheme env="test">
+			<ComparisonPicker
+				{...dialogs}
+				selection={{ kind: "issue", document: "spec" }}
+				catalog={undefined}
+				failed
+				pending={false}
+				pinChanged
+				onSelect={() => {}}
+				onRetry={() => {}}
+			/>
+		</ForgeTheme>,
+	);
+	const issue = screen.getByRole("button", { name: "Issue", current: "page" });
+	expect(screen.getAllByRole("button")[0]).toBe(issue);
+	expect(issue).toBeEnabled();
+	expect(screen.getByRole("navigation")).toHaveTextContent(/^IssueChunkPlanChangesMore ▾$/);
+});

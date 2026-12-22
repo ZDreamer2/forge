@@ -12,6 +12,9 @@ vi.mock(
 	"../Components/WorkspaceReview/Components/SelectionViewer/Components/FileDiff/Internal/pierreRenderer",
 	async () => (await import("../Lib/Testing/Testing")).rendererBoundary(),
 );
+vi.mock("../Components/WorkspaceReview/Components/MarkdownPreview/Internal/codeHighlight", async () =>
+	(await import("../Lib/Testing/Testing")).codeHighlightBoundary(),
+);
 
 const suite = createTestSuiteLifecycle({
 	browser: { documentAttributes: ["data-mantine-color-scheme"] },
@@ -46,6 +49,8 @@ owner: forge-ui
 # Architecture Overview
 
 See [App code](../src/app.ts) and [Docs](https://example.com/docs).
+
+![Relative](image.png) ![Local](http://localhost/api/changes/file) ![External](https://example.com/file.png)
 
 > [!NOTE]
 > Read-only preview stays safe <script>alert("xss")</script>.
@@ -163,6 +168,8 @@ it("switches between Unified, Split, and View, renders Markdown safely, and pers
 	expect(within(preview).getByText("NOTE")).toBeInTheDocument();
 	expect(within(preview).getByText("export const ready = true;")).toBeInTheDocument();
 	expect(preview.querySelector("script")).toBeNull();
+	expect(preview).toHaveTextContent("Relative Local");
+	expect(within(preview).getByRole("img")).toHaveAttribute("src", "https://example.com/file.png");
 
 	// External link opens in new tab safely; task checkboxes are disabled.
 	const externalLink = within(preview).getByRole("link", { name: "Docs" });
@@ -173,7 +180,8 @@ it("switches between Unified, Split, and View, renders Markdown safely, and pers
 	}
 
 	// Relative workspace link navigates to src/app.ts while retaining View mode.
-	await user.click(within(preview).getByRole("link", { name: "App code" }));
+	within(preview).getByRole("link", { name: "App code" }).focus();
+	await user.keyboard("{Enter}");
 	const codeFile = await screen.findByLabelText("Rendered file text");
 	expect(codeFile).toHaveTextContent("export const answer = 42;");
 	expect(within(modeGroup).getByRole("button", { name: "View", pressed: true })).toBeInTheDocument();
@@ -254,6 +262,9 @@ it("refreshes active View mode content on workspace Refresh and reports clipboar
 	let version = 1;
 	suite.createHttpScenario(
 		...reviewContextHandlers(),
+		http.get("http://localhost/api/issues/current/documents", () =>
+			Response.json({ status: "none", issue: null, documents: null, stale: false }),
+		),
 		fileHandler(analysis),
 		http.get("http://localhost/api/workspace", () => Response.json(identity)),
 		http.get("http://localhost/api/changes/analysis", () => Response.json(analysis)),
@@ -287,4 +298,13 @@ it("refreshes active View mode content on workspace Refresh and reports clipboar
 	vi.spyOn(navigator.clipboard, "writeText").mockRejectedValue(new Error("denied"));
 	fireEvent.keyDown(window, { key: "`", code: "Backquote", ctrlKey: true });
 	expect(await screen.findByRole("alert")).toHaveTextContent("Could not copy path.");
+	await user.click(screen.getByRole("button", { name: "Docs", pressed: true }));
+	await user.click(screen.getByRole("button", { name: "Issue" }));
+	await screen.findByText(/Choose an issue in the workspace header/);
+	fireEvent.keyDown(window, { code: "Backquote", ctrlKey: true });
+	expect(navigator.clipboard.writeText).toHaveBeenCalledOnce();
+	history.back();
+	await screen.findByLabelText("Rendered file text");
+	expect(screen.getByRole("button", { name: "Docs", pressed: false })).toBeVisible();
+	expect(screen.queryByText(/Could not copy path/)).toBeNull();
 });

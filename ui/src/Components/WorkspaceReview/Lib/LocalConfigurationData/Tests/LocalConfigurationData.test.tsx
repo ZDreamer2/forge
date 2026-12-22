@@ -11,6 +11,7 @@ import { ForgeTheme } from "../../../../ForgeTheme/ForgeTheme";
 import { WorkspaceSidebar } from "../../../Components/WorkspaceSidebar/WorkspaceSidebar";
 import { useChunkPlans } from "../../ChunkPlansData/ChunkPlansData";
 import { useCurrentIssue } from "../../CurrentIssueData/CurrentIssueData";
+import { useIssueDocuments } from "../../IssueDocumentsData/IssueDocumentsData";
 import { useLocalConfigurationActions } from "../LocalConfigurationData";
 
 const suite = createTestSuiteLifecycle({
@@ -32,7 +33,17 @@ it("preserves partial reload outcomes and reconciles readers even after the oper
 			diagnostic: "Invalid hub URL",
 		},
 	});
+	let documentReads = 0;
 	const network = suite.createHttpScenario(
+		http.get("http://localhost/api/issues/current/documents", () => {
+			documentReads++;
+			return Response.json({
+				status: "unlistable",
+				issue: { id: null, forgeDirectory: directory },
+				stale: false,
+				documents: null,
+			});
+		}),
 		http.get("http://localhost/api/issues/current/chunk-plans", () => Response.json(catalog(directory))),
 		http.get("http://localhost/api/issues/current", () =>
 			Response.json({
@@ -47,6 +58,9 @@ it("preserves partial reload outcomes and reconciles readers even after the oper
 			return Response.json(partial);
 		}),
 	);
+	const initial = renderHook(useIssueDocuments, { wrapper });
+	await waitFor(() => expect(initial.result.current.data?.issue?.forgeDirectory).toBe(directory));
+	initial.unmount();
 	const reader = renderHook(() => useCurrentIssue(), { wrapper });
 	const plans = renderHook(() => useCatalogReader(), { wrapper });
 	const operation = renderHook(useLocalConfigurationActions, { wrapper });
@@ -61,6 +75,9 @@ it("preserves partial reload outcomes and reconciles readers even after the oper
 		expect(plans.result.current.catalog.data?.issue?.forgeDirectory).toBe("plans/43-AcceptedDespiteHubRejection");
 	});
 
+	expect(documentReads).toBe(1);
+	const documents = renderHook(useIssueDocuments, { wrapper });
+	await waitFor(() => expect(documents.result.current.data?.issue?.forgeDirectory).toBe(directory));
 	const pending = network.deferResponse();
 	network.use(http.post("http://localhost/api/configuration/reload", ({ request }) => pending.handle(request)));
 	let completion: Promise<ConfigurationReload> | undefined;
@@ -78,6 +95,7 @@ it("preserves partial reload outcomes and reconciles readers even after the oper
 		expect(await completion).toEqual(accepted);
 	});
 	await waitFor(() => {
+		expect(documents.result.current.data?.issue?.forgeDirectory).toBe(directory);
 		expect(reader.result.current.data?.issue?.forgeDirectory).toBe(directory);
 		expect(plans.result.current.catalog.data?.issue?.forgeDirectory).toBe(directory);
 	});

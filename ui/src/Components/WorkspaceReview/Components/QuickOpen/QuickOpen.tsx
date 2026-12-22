@@ -1,7 +1,7 @@
 import type { ChunkPlanCatalog } from "@forge/api-contract";
 import { Modal, TextInput } from "@mantine/core";
 import { type KeyboardEvent, useRef, useState } from "react";
-import { type ComparisonSelection, workingChanges } from "../../Internal/comparisonSelection";
+import { type Destination, issueRoadmap, workingChanges } from "../../Internal/comparisonSelection";
 import {
 	availabilityText,
 	baseUrl,
@@ -15,7 +15,7 @@ type Props = {
 	catalog: ChunkPlanCatalog | undefined;
 	failed: boolean;
 	onClose: () => void;
-	onSelect: (selection: ComparisonSelection) => void;
+	onSelect: (selection: Destination) => void;
 	onDialogChange: (kind: "mr" | "commits") => void;
 };
 
@@ -28,6 +28,7 @@ export function QuickOpen({ hub, catalog, failed, onClose, onSelect, onDialogCha
 	const planPath = catalog?.defaultPlanPath;
 	const stale = failed || catalog?.stale;
 	const views = [
+		{ name: "Issue", open: () => onSelect(issueRoadmap) },
 		...(planPath ? [{ name: "ChunkPlan", open: () => onSelect({ kind: "chunk-plan", planPath }) }] : []),
 		{ name: "Changes", open: () => onSelect(workingChanges) },
 		{ name: "Merge request", open: () => onDialogChange("mr") },
