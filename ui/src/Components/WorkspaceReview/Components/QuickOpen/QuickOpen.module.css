@@ -1,0 +1,41 @@
+.feedback {
+	margin: 8px 8px 0;
+	color: #68746b;
+	font-size: 12px;
+}
+.feedback[data-warning="true"],
+.results small {
+	color: #906c29;
+}
+.results {
+	margin-top: 10px;
+	max-height: 50vh;
+	overflow-y: auto;
+	font-size: 14px;
+}
+.results :is(button, a) {
+	display: block;
+	background: none;
+	border: none;
+	border-radius: 5px;
+	padding: 7px 10px;
+	font: inherit;
+	color: #384741;
+	width: 100%;
+	text-align: left;
+	text-decoration: none;
+	overflow-wrap: anywhere;
+	cursor: pointer;
+	outline-offset: -2px;
+}
+.results a[aria-current] {
+	color: #174e34;
+	font-weight: 600;
+}
+.results small {
+	margin-left: 6px;
+}
+.results :is(button, a):is(:hover, :focus),
+.body:has(input:focus) .results :is(button, a):first-child {
+	background: #edf5ef;
+}

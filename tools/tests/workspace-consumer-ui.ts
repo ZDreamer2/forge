@@ -159,6 +159,28 @@ async function workingGeometry(page: Page) {
 	]);
 }
 
+function workspaceViews(page: Page) {
+	return page.getByRole("navigation", { name: "Workspace views", exact: true });
+}
+
+async function tabToMore(page: Page) {
+	await workspaceViews(page).getByRole("button", { name: "Changes", exact: true }).press("Tab");
+	await workspaceViews(page).getByRole("button", { name: "More comparisons" }).and(page.locator(":focus")).waitFor();
+}
+
+async function chooseComparison(page: Page, destination: "Merge request" | "Commits" | "All ChunkPlans") {
+	await tabToMore(page);
+	await page.keyboard.press("Enter");
+	const popover = page.getByRole("dialog", { name: "More comparisons", exact: true });
+	for (const name of ["Merge request", "Commits", "All ChunkPlans"]) {
+		await popover.getByRole("button", { name, exact: true }).and(page.locator(":focus")).waitFor();
+		if (name === destination) break;
+		await page.keyboard.press("Tab");
+	}
+	await page.keyboard.press("Enter");
+	return popover;
+}
+
 async function verifyIssueChoiceDuringReview(
 	page: Page,
 	paths: { issue: string; nextIssue: string; foreignIssue: string; nextPlan: string; screenshots: string },
@@ -172,7 +194,7 @@ async function verifyIssueChoiceDuringReview(
 	const nextChoice = dialog.getByRole("button", { name: nextIssue, exact: true });
 	const viewer = page.getByRole("region", { name: "Selection details", exact: true });
 	const visiblePatch = viewer.locator("diffs-container [data-line]").filter({ hasText: "Preview café" }).first();
-	const picker = page.getByRole("button", { name: "Change comparison", exact: true });
+
 	const exactReviewUrl = page.url();
 	const reviewRequests: string[] = [];
 	let choiceReads = 0;
@@ -185,7 +207,7 @@ async function verifyIssueChoiceDuringReview(
 	try {
 		await currentTrigger.hover();
 		await currentTrigger.focus();
-		// Observe absence after the hover delay used by the comparison picker.
+		// Allow a delayed hover handler to run before checking for unintended reads.
 		await page.waitForTimeout(400);
 		assert.equal(await dialog.count(), 0, "Hover and focus leave the issue chooser closed");
 		assert.equal(choiceReads, 0);
@@ -206,15 +228,14 @@ async function verifyIssueChoiceDuringReview(
 		await nextChoice.click();
 		await dialog.waitFor({ state: "hidden" });
 		await nextTrigger.and(page.locator(":focus")).waitFor();
-		await picker.focus();
-		await page.keyboard.press("Enter");
-		const chunk = page.getByRole("menuitem", { name: "ChunkPlan", exact: true });
-		await chunk.focus();
-		await page.keyboard.press("ArrowRight");
-		await page.getByRole("menuitem", { name: `Chunk 11: New scope · ${nextPlan}`, exact: true }).waitFor();
-		const oldPlans = page.getByRole("menuitem").filter({ hasText: `${issue}/` });
+		const plans = await chooseComparison(page, "All ChunkPlans");
+		await plans.getByRole("button", { name: `Chunk 11: New scope · ${nextPlan}`, exact: true }).waitFor();
+		const oldPlans = plans.getByRole("button").filter({ hasText: `${issue}/` });
 		assert.equal(await oldPlans.count(), 0);
 		await page.keyboard.press("Escape");
+		await workspaceViews(page)
+			.getByTitle(new URL(exactReviewUrl).searchParams.get("planPath") ?? "", { exact: true })
+			.waitFor();
 		assert.equal(page.url(), exactReviewUrl, "Choosing an issue preserves the exact comparison and file URL");
 		await visiblePatch.waitFor();
 		assert.deepEqual(reviewRequests, [], "Choosing an issue sends no analysis or file-patch request");
@@ -271,7 +292,7 @@ async function verifyInstalledChunkPlans(
 		writeFileSync(join(workspace, path), value);
 	};
 	const planText = `# Preview\n\n## Files\n\n- CREATE \`${createPath}\`\n${notes}- UPDATE \`${updatePath}\`\n${notes}- DELETE \`${deletePath}\`\n  - Delete preview\n- DELETE \`${refusedPath}\`\n  - Missing baseline\n`;
-	const picker = page.getByRole("button", { name: "Change comparison", exact: true });
+	const views = workspaceViews(page);
 	const viewer = page.getByRole("region", { name: "Selection details", exact: true });
 	const chosen = async (planPath: string, path?: string) => {
 		await page.waitForURL(
@@ -282,22 +303,21 @@ async function verifyInstalledChunkPlans(
 			.first()
 			.waitFor();
 	};
-	const openDefault = async () => {
-		await picker.click();
-		await page.getByRole("menuitem", { name: "ChunkPlan", exact: true }).click();
-	};
+	const openDefault = () => views.getByRole("button", { name: "ChunkPlan", exact: true }).click();
 	const alignedHeaders = async () => {
-		const [navigatorHeader, viewerHeader] = await Promise.all([
-			picker.locator("..").boundingBox(),
+		const [header, bar, main, filters, viewerHeader] = await Promise.all([
+			page.locator("[data-workspace-header]").boundingBox(),
+			views.boundingBox(),
+			page.locator("main").boundingBox(),
+			page.getByRole("region", { name: "Change filters" }).boundingBox(),
 			viewer.locator(":scope > header").boundingBox(),
 		]);
-		assert.ok(navigatorHeader && viewerHeader);
-		assert.equal(navigatorHeader.y, viewerHeader.y, "Comparison and selection headers share their top edge");
-		assert.equal(
-			navigatorHeader.y + navigatorHeader.height,
-			viewerHeader.y + viewerHeader.height,
-			"Comparison and selection headers align above the filter rows",
-		);
+		assert.ok(header && bar && main && filters && viewerHeader);
+		assert.equal(bar.y, header.y + header.height);
+		assert.equal(bar.y + bar.height, main.y);
+		assert.equal(bar.width, main.width);
+		assert.equal(filters.y, main.y, "Filters start the navigator");
+		assert.equal(filters.y, viewerHeader.y, "Filters and viewer share their top edge");
 	};
 	try {
 		write(planA, planText);
@@ -328,11 +348,7 @@ async function verifyInstalledChunkPlans(
 		await page.goto(address);
 		await settled(page);
 		assert.equal(new URL(page.url()).searchParams.has("comparison"), false);
-		await picker.hover();
-		const menu = page.getByRole("menu").first();
-		await menu.waitFor();
-		assert.equal(await menu.evaluate((element) => !element.closest("main")), true, "Comparison menu uses a portal");
-		await page.getByRole("menuitem", { name: "ChunkPlan", exact: true }).click();
+		await openDefault();
 		await chosen(planA);
 		await alignedHeaders();
 		assert.equal(await page.getByRole("button", { name: "Refresh workspace", exact: true }).count(), 1);
@@ -398,52 +414,43 @@ async function verifyInstalledChunkPlans(
 		await viewer.locator("diffs-container [data-line]").filter({ hasText: "Preview café" }).first().waitFor();
 		await page.setViewportSize({ width: 360, height: 740 });
 		await alignedHeaders();
-		await picker.focus();
-		await picker.press("Enter");
-		const chunk = page.getByRole("menuitem", { name: "ChunkPlan", exact: true });
-		await chunk.focus();
-		await chunk.press("ArrowRight");
-		const olderEntry = page.getByRole("menuitem", { name: `Chunk 02: Older · ${older}`, exact: true });
+		const popover = await chooseComparison(page, "All ChunkPlans");
+		const olderEntry = popover.getByRole("button", { name: `Chunk 02: Older · ${older}`, exact: true });
 		await olderEntry.waitFor();
-		const containingMenus = page.getByRole("menu").filter({ has: olderEntry });
-		// A non-portalled submenu inherits its parent dropdown's opacity.
-		await Promise.all(
-			(await containingMenus.elementHandles()).map((dropdown) =>
-				page.waitForFunction(
-					(element) => element.ownerDocument.defaultView.getComputedStyle(element).opacity === "1",
-					dropdown,
-				),
-			),
+		assert.ok(await popover.evaluate((element) => !element.closest("[data-workspace-shell]")), "More uses a portal");
+		await page.waitForFunction(
+			(element) => element && element.ownerDocument.defaultView.getComputedStyle(element).opacity === "1",
+			await popover.elementHandle(),
 		);
-		const submenu = containingMenus.last();
-		const submenuBounds = await submenu.boundingBox();
+		const popoverBounds = await popover.boundingBox();
 		assert.ok(
-			submenuBounds && submenuBounds.y >= 0 && submenuBounds.y + submenuBounds.height <= 741,
+			popoverBounds && popoverBounds.y >= 0 && popoverBounds.y + popoverBounds.height <= 741,
 			"Long plan catalogs stay inside the viewport",
 		);
 		assert.ok(
-			await submenu.evaluate((element) => element.scrollHeight > element.clientHeight),
-			"Long catalogs scroll inside the submenu",
+			await popover.evaluate((element) => element.scrollHeight > element.clientHeight),
+			"Long catalogs scroll inside the popover",
 		);
 		const entryBounds = await olderEntry.boundingBox();
 		assert.ok(
 			entryBounds && entryBounds.x >= 0 && entryBounds.x + entryBounds.width <= 361,
-			"Plan submenu stays inside narrow viewport",
+			"Plan popover stays inside narrow viewport",
 		);
 		await page.screenshot({ path: join(screenshots, "chunk-plan-narrow-menu.png") });
 		await olderEntry.click();
 		await chosen(older);
-		await picker.click();
-		await page.getByRole("menuitem", { name: "Working Changes", exact: true }).click();
+		await views.getByRole("button", { name: "Changes", exact: true }).click();
 		await page.waitForURL((url) => !url.searchParams.has("comparison") && !url.searchParams.has("path"));
-		await picker.tap();
-		await page.getByRole("menuitem", { name: "ChunkPlan", exact: true }).tap();
+		await views.getByRole("button", { name: "More comparisons" }).tap();
+		await popover.getByRole("button", { name: "All ChunkPlans" }).tap();
 		await olderEntry.waitFor();
 		assert.equal(
 			new URL(page.url()).searchParams.has("comparison"),
 			false,
 			"Touch reveals plans before committing a comparison",
 		);
+		await popover.getByRole("button", { name: "Retry ChunkPlans" }).scrollIntoViewIfNeeded();
+		assert.ok(await popover.evaluate((element) => element.scrollTop > 0), "The end of the catalog is reachable");
 		await olderEntry.tap();
 		await chosen(older);
 		await page.setViewportSize({ width: 1100, height: 800 });
@@ -456,7 +463,7 @@ async function verifyInstalledChunkPlans(
 				older,
 				"Analysis failure retains the requested source",
 			);
-			assert.match(await picker.innerText(), /ChunkPlan/);
+			await views.getByTitle(older, { exact: true }).waitFor();
 		} finally {
 			renameSync(join(workspace, `${older}.held`), join(workspace, older));
 		}
@@ -478,7 +485,7 @@ async function verifyInstalledChunkPlans(
 		assert.deepEqual(afterChoice, withNext, "The issue selection write preserves compared files and Git contents");
 		assert.deepEqual(errors, []);
 		console.log(
-			"Installed Chromium ChunkPlans: numeric default, catalog refresh without reselection, exact encoded paths, synthetic CREATE/UPDATE/DELETE, selectable refusal, represented hook byte sizes, portal/keyboard/narrow submenu, history/reload and read-only source/Git snapshots passed",
+			"Installed Chromium ChunkPlans: numeric default, catalog refresh without reselection, exact encoded paths, synthetic CREATE/UPDATE/DELETE, selectable refusal, represented hook byte sizes, portal/keyboard/narrow popover, history/reload and read-only source/Git snapshots passed",
 		);
 		console.log(
 			"Installed Chromium issue chooser: developer scope, exact path, pointer/keyboard activation, focus return, persisted selection, new catalog, retained review and source/Git snapshots passed",
@@ -858,7 +865,24 @@ async function verifyInstalledSwitcher(browser: Browser, address: string, worksp
 		await page.setViewportSize(wideViewport);
 		await divider.and(page.locator('[aria-valuenow="300"]')).waitFor();
 		assert.equal(await identity.isVisible(), true, "Unmatched workspace identity remains present");
+		await collapse.click();
+		await show.waitFor();
+		const second = `${address}/retained-1/`;
+		await page.route(second, (route) =>
+			route.fulfill({ contentType: "text/html", body: "<h1>Second destination loaded</h1>" }),
+		);
+		await page.keyboard.press("Control+k");
+		const quick = page.getByRole("dialog", { name: "Quick open", exact: true });
+		assert.ok(
+			await quick.evaluate((element) => !element.closest("[data-workspace-shell]")),
+			"Quick open uses a portal",
+		);
+		const link = quick.getByRole("link").nth(1);
+		assert.equal(await link.getAttribute("href"), second);
 		assert.equal(reads, 2, "Only the explicit document reload acquires the replacement snapshot");
+		await link.click();
+		await page.waitForURL(second);
+		await page.getByRole("heading", { name: "Second destination loaded" }).waitFor();
 	} finally {
 		await page.close();
 	}
@@ -888,19 +912,13 @@ async function verifyInstalledMergeRequest(browser: Browser, address: string, fa
 		});
 		await page.goto(address);
 		await settled(page);
-		const trigger = page.getByRole("button", { name: "Change comparison", exact: true });
+		const trigger = workspaceViews(page).getByRole("button", { name: "More comparisons" });
 		const originalTrigger = await trigger.elementHandle();
 		assert.ok(originalTrigger);
 		const dialog = page.getByRole("dialog", { name: "Open merge request", exact: true });
 		const field = dialog.getByRole("textbox", { name: "GitLab MR link", exact: true });
 		async function openFromKeyboard() {
-			await trigger.focus();
-			await page.keyboard.press("Enter");
-			const menu = page.getByRole("menu");
-			await menu.locator(":focus").waitFor({ state: "attached" });
-			await page.keyboard.press("m");
-			await menu.getByRole("menuitem", { name: "MR", exact: true }).and(page.locator(":focus")).waitFor();
-			await page.keyboard.press("Enter");
+			await chooseComparison(page, "Merge request");
 			await field.and(page.locator(":focus")).waitFor();
 		}
 		await openFromKeyboard();
@@ -917,7 +935,8 @@ async function verifyInstalledMergeRequest(browser: Browser, address: string, fa
 		await page.waitForURL((url) => url.searchParams.get("mr") === "42");
 		await dialog.waitFor({ state: "hidden" });
 		await trigger.and(page.locator(":focus")).waitFor();
-		assert.ok(await originalTrigger.evaluate((element) => element.isConnected && element.textContent?.includes("!42")));
+		assert.ok(await originalTrigger.evaluate((element) => element.isConnected));
+		await workspaceViews(page).getByText("!42", { exact: true }).waitFor();
 		const notice = page.getByText("New saved diff", { exact: true });
 		await settled(page);
 		assert.equal(await notice.count(), 0);
@@ -938,8 +957,10 @@ async function verifyInstalledMergeRequest(browser: Browser, address: string, fa
 
 		failAnalysis = false;
 		comparison = { ...pin, versionId: 6, head: "new-head" };
+		const beforeRetry = await workingGeometry(page);
 		await retry.click();
 		await notice.waitFor();
+		assert.deepEqual(await workingGeometry(page), beforeRetry);
 		await settled(page);
 		await waitSelected(page, path);
 		console.log(
@@ -956,9 +977,8 @@ async function verifyInstalledCommits(browser: Browser, address: string, baselin
 	page.setDefaultTimeout(10_000);
 	const path = "app/tracked.txt";
 	const viewer = page.getByRole("region", { name: "Selection details", exact: true });
-	const trigger = page
-		.getByRole("complementary", { name: "Changes navigator", exact: true })
-		.getByRole("button", { name: "Change comparison", exact: true });
+	const views = workspaceViews(page);
+	const trigger = views.getByRole("button", { name: "More comparisons" });
 	const refresh = page
 		.locator("header[data-workspace-header]")
 		.getByRole("button", { name: "Refresh workspace", exact: true });
@@ -967,10 +987,7 @@ async function verifyInstalledCommits(browser: Browser, address: string, baselin
 	const notice = page.getByText("New commit pair", { exact: true });
 	const localAnalysis = "**/api/changes/analysis?comparison=git-commits&*";
 	async function openFromKeyboard() {
-		await trigger.focus();
-		await page.keyboard.press("Enter");
-		await page.getByRole("menuitem", { name: "Commits", exact: true }).focus();
-		await page.keyboard.press("Enter");
+		await chooseComparison(page, "Commits");
 		await repository.and(page.locator(":focus")).waitFor();
 	}
 	async function dismissed() {
@@ -1050,14 +1067,24 @@ async function verifyInstalledCommits(browser: Browser, address: string, baselin
 		await settled(page);
 		const rangeUrl = page.url();
 		assert.equal(new URL(rangeUrl).searchParams.has("path"), false);
-		assert.equal(await trigger.getAttribute("title"), `Commits · . · ${baseline} → ${longHead}`);
-		const bounds = await workingGeometry(page);
-		const selectorBounds = await trigger.boundingBox();
-		const refreshBounds = await refresh.boundingBox();
-		const sidebar = bounds[0];
-		assert.ok(sidebar && selectorBounds && refreshBounds);
-		assert.ok(selectorBounds.x >= sidebar.x && selectorBounds.x + selectorBounds.width <= sidebar.x + sidebar.width);
-		assert.ok(refreshBounds.y + refreshBounds.height <= sidebar.y);
+		const label = `Commits · . · ${baseline} → ${longHead}`;
+		const identity = views.getByTitle(label, { exact: true }).getByText(label, { exact: true });
+		assert.ok(
+			await identity.evaluate(
+				(element) =>
+					element.clientWidth > 0 &&
+					element.scrollWidth > element.clientWidth &&
+					element.ownerDocument.defaultView.getComputedStyle(element).textOverflow === "ellipsis",
+			),
+			"Long ranges truncate in place",
+		);
+		assert.ok(
+			await views.evaluate(
+				(element) =>
+					element.scrollWidth <= element.clientWidth && element.ownerDocument.documentElement.scrollWidth <= 400,
+			),
+			"No horizontal overflow",
+		);
 
 		await page.goBack();
 		await waitSelected(page, path);
@@ -1102,7 +1129,7 @@ async function verifyInstalledCommits(browser: Browser, address: string, baselin
 			}),
 		);
 		await settled(page);
-		await trigger.focus();
+		await tabToMore(page);
 		await refresh.evaluate((element) => element.click());
 		await notice.waitFor();
 		await settled(page);
@@ -2097,7 +2124,8 @@ export async function verifyInstalledUi({ address, workspace, workspaceName, sou
 
 		const keyboardHelp = page.getByRole("button", { name: "Keyboard help", exact: true });
 		await expectPortal(page, keyboardHelp, async (tooltip) => {
-			assert.ok((await tooltip.getByRole("listitem").count()) >= 6, "Gesture help is a readable list");
+			assert.match(await tooltip.innerText(), /Ctrl\s*\+\s*K/);
+			assert.ok((await tooltip.getByRole("listitem").count()) >= 7, "Gesture help is a readable list");
 			assert.match(
 				await tooltip.innerText(),
 				/Ctrl.*name.*Ctrl.*(?:triangle|disclosure).*Drag.*Enter.*Space.*(?:Left|←).*Escape/is,
@@ -2118,6 +2146,9 @@ export async function verifyInstalledUi({ address, workspace, workspaceName, sou
 		await keyboardHelp.blur();
 		await page.screenshot({ path: join(screenshots, "normal.png") });
 		await page.setViewportSize({ width: 360, height: 740 });
+		const quick = page.getByRole("button", { name: "Quick open", exact: true });
+		await quick.locator("svg").waitFor();
+		assert.equal(await quick.innerText(), "", "Narrow header keeps only the search icon");
 		const width = await page
 			.locator("body")
 			.evaluate((element) => ({ scroll: element.scrollWidth, viewport: element.ownerDocument.defaultView.innerWidth }));

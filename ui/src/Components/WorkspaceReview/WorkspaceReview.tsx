@@ -2,10 +2,12 @@ import type { GitLabMrSelection } from "@forge/api-contract";
 import { ActionIcon, Button, Tooltip } from "@mantine/core";
 import { type CSSProperties, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ChangesNavigator } from "./Components/ChangesNavigator/ChangesNavigator";
-import { ComparisonPicker } from "./Components/ComparisonPicker/ComparisonPicker";
+import { type ComparisonDialog, ComparisonPicker } from "./Components/ComparisonPicker/ComparisonPicker";
 import { CurrentIssue } from "./Components/CurrentIssue/CurrentIssue";
+import { QuickOpen } from "./Components/QuickOpen/QuickOpen";
 import { SelectionViewer, SelectionViewerScope } from "./Components/SelectionViewer/SelectionViewer";
 import { WorkspaceSidebar } from "./Components/WorkspaceSidebar/WorkspaceSidebar";
+import { useServerHubSelection } from "./Components/WorkspaceSidebar/WorkspaceSidebarApi";
 import { analyzeChanges, importanceOf, initialFilters, resolveSelection } from "./Internal/changeAnalysis";
 import {
 	type ComparisonSelection,
@@ -57,6 +59,23 @@ export function WorkspaceReview({
 	const workspaceData = useWorkspaceIdentity();
 	const changeSetData = useChangeSetAnalysis(comparison, !invalidSelection);
 	const chunkPlans = useChunkPlans();
+	const hub = useServerHubSelection();
+	const quickTrigger = useRef<HTMLButtonElement>(null);
+	const [dialog, setDialog] = useState<{
+		address: string | undefined;
+		kind: ComparisonDialog | "quick";
+		opener?: HTMLElement;
+	}>();
+	if (dialog && dialog.address !== address) setDialog(undefined);
+	const quickOpen = dialog?.kind === "quick";
+	function changeDialog(kind: ComparisonDialog | undefined) {
+		setDialog(kind ? { kind, address } : undefined);
+	}
+	function closeQuickOpen() {
+		setDialog(undefined);
+		(dialog?.opener?.isConnected ? dialog.opener : quickTrigger.current)?.focus({ preventScroll: true });
+	}
+
 	const issueData = useCurrentIssue();
 	const configuration = useLocalConfigurationActions();
 	const { workspace } = workspaceData;
@@ -210,6 +229,22 @@ export function WorkspaceReview({
 				return;
 			}
 			if (
+				(event.ctrlKey || event.metaKey) &&
+				!event.altKey &&
+				!event.shiftKey &&
+				(event.code === "KeyK" || (!event.code && event.key.toLowerCase() === "k"))
+			) {
+				if (dialog || document.querySelector(modalSelector)) return;
+				event.preventDefault();
+				const opener = document.activeElement;
+				setDialog({
+					address,
+					kind: "quick",
+					...(opener instanceof HTMLElement && opener !== document.body ? { opener } : {}),
+				});
+				return;
+			}
+			if (
 				!event.ctrlKey ||
 				event.altKey ||
 				event.shiftKey ||
@@ -226,7 +261,7 @@ export function WorkspaceReview({
 		};
 		window.addEventListener("keydown", onKeyDown);
 		return () => window.removeEventListener("keydown", onKeyDown);
-	}, [copyablePath, overlayOpen]);
+	}, [copyablePath, overlayOpen, address, dialog]);
 
 	function openMr(selection: GitLabMrSelection, link: string) {
 		const next = comparisonIdentity(selection);
@@ -311,9 +346,29 @@ export function WorkspaceReview({
 							</span>
 						)}
 					</span>
+					<button
+						type="button"
+						ref={quickTrigger}
+						className={styles.quick}
+						aria-label="Quick open"
+						aria-haspopup="dialog"
+						title="Quick open (Ctrl+K)"
+						onClick={() => setDialog({ address, kind: "quick" })}
+					>
+						<svg viewBox="0 0 20 20" aria-hidden="true">
+							<circle cx="8" cy="8" r="5.5" />
+							<path d="m12 12 5 5" />
+						</svg>
+						<span>Quick open</span>
+						<kbd>Ctrl K</kbd>
+					</button>
 					<Tooltip
 						label={
 							<ul className={styles.shortcuts}>
+								<li>
+									<kbd>Ctrl + K</kbd>
+									<span>Quick open</span>
+								</li>
 								<li>
 									<kbd>Click name</kbd>
 									<span>Select or clear selection</span>
@@ -360,29 +415,43 @@ export function WorkspaceReview({
 						</Button>
 					</Tooltip>
 				</header>
+				{quickOpen && (
+					<QuickOpen
+						hub={hub}
+						catalog={chunkPlans.catalog.data}
+						failed={chunkPlans.catalog.isError}
+						onClose={closeQuickOpen}
+						onSelect={(selection) => {
+							closeQuickOpen();
+							onComparisonChange?.(selection);
+						}}
+						onDialogChange={changeDialog}
+					/>
+				)}
+				<ComparisonPicker
+					quickOpen={quickOpen}
+					activeDialog={dialog?.kind === "quick" ? undefined : dialog?.kind}
+					onDialogChange={changeDialog}
+					selection={comparison}
+					address={address}
+					initialMrLink={resolvedLink?.identity === identity ? resolvedLink.link : undefined}
+					onOpenMr={openMr}
+					pinChanged={changeSetData.pinChanged}
+					workspace={workspace.data}
+					workspaceFailed={workspace.isError}
+					invalid={!!invalidSelection}
+					catalog={chunkPlans.catalog.data}
+					failed={chunkPlans.catalog.isError}
+					pending={chunkPlans.catalog.isFetching}
+					onSelect={(selection) => onComparisonChange?.(selection)}
+					onRetry={() => void chunkPlans.refresh()}
+				/>
 
 				<main className={styles.review}>
 					<ChangesNavigator
 						showFolderCounters={showFolderCounters}
 						onToggleFolderCounters={toggleFolderCounters}
 						comparisonKey={identity}
-						comparisonControl={
-							<ComparisonPicker
-								selection={comparison}
-								address={address}
-								initialMrLink={resolvedLink?.identity === identity ? resolvedLink.link : undefined}
-								onOpenMr={openMr}
-								pinChanged={changeSetData.pinChanged}
-								workspace={workspace.data}
-								workspaceFailed={workspace.isError}
-								invalid={!!invalidSelection}
-								catalog={chunkPlans.catalog.data}
-								failed={chunkPlans.catalog.isError}
-								pending={chunkPlans.catalog.isFetching}
-								onSelect={(selection) => onComparisonChange?.(selection)}
-								onRetry={() => void chunkPlans.refresh()}
-							/>
-						}
 						recovery={
 							<>
 								{invalidSelection ? (
@@ -410,7 +479,7 @@ export function WorkspaceReview({
 										>
 											Retry changes
 										</Button>
-										<span>Change comparison using the selector.</span>
+										<span>Choose another comparison in Workspace views.</span>
 									</div>
 								) : analysis.isFetching && !refreshing ? (
 									<p role="status">{analysis.data ? "Updating…" : "Loading changes…"}</p>

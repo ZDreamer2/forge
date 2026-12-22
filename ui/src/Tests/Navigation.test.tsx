@@ -406,8 +406,8 @@ it("opens the ordered catalog default, retains its exact URL through Refresh and
 	);
 	const user = observe();
 	await screen.findByRole("button", { name: "Select src/a.ts" });
-	await user.click(screen.getByRole("button", { name: "Change comparison" }));
-	await user.click(await screen.findByRole("menuitem", { name: "ChunkPlan" }));
+	await waitFor(() => expect(screen.getByRole("button", { name: "ChunkPlan" })).toBeEnabled());
+	await user.click(screen.getByRole("button", { name: "ChunkPlan" }));
 	await screen.findByText("Synthetic preview");
 	expect(new URL(window.location.href).searchParams.get("planPath")).toBe(planA);
 	expect(selectedPath()).toBeNull();
@@ -421,12 +421,10 @@ it("opens the ordered catalog default, retains its exact URL through Refresh and
 	await user.click(screen.getByRole("button", { name: "Select missing.md" }));
 	expect(await details().findByText("DELETE: Baseline is missing")).toBeInTheDocument();
 	expect(selectedPath()).toBe("missing.md");
-	await user.click(screen.getByRole("button", { name: "Change comparison" }));
-	await user.click(await screen.findByRole("menuitem", { name: "ChunkPlan" }));
+	await user.click(screen.getByRole("button", { name: "ChunkPlan" }));
 	await waitFor(() => expect(new URL(window.location.href).searchParams.get("planPath")).toBe(planB));
 	expect(selectedPath()).toBeNull();
-	await user.click(screen.getByRole("button", { name: "Change comparison" }));
-	await user.click(await screen.findByRole("menuitem", { name: "Working Changes" }));
+	await user.click(screen.getByRole("button", { name: "Changes" }));
 	await waitFor(() => expect(new URL(window.location.href).searchParams.get("comparison")).toBeNull());
 	await act(async () => window.history.back());
 	await waitFor(() => expect(new URL(window.location.href).searchParams.get("planPath")).toBe(planB));
@@ -509,7 +507,9 @@ it("retains an outside-catalog ChunkPlan deep link through initial failure, Retr
 	const user = userEvent.setup();
 	const mounted = render(<App queryClient={suite.createQueryClient()} env="test" />);
 	expect(await screen.findByRole("button", { name: "Retry changes" })).toBeEnabled();
-	expect(screen.getByRole("button", { name: "Change comparison" })).toHaveTextContent("ChunkPlan");
+	const views = within(screen.getByRole("navigation", { name: "Workspace views" }));
+	expect(views.getByRole("button", { name: "ChunkPlan", current: "page" })).toBeDisabled();
+	expect(views.getByTitle(planPath)).toHaveTextContent("another-issue / 02-Outside");
 	expect(selectedPath()).toBe("src/a.ts");
 	failed = false;
 	await user.click(screen.getByRole("button", { name: "Retry changes" }));
@@ -520,6 +520,7 @@ it("retains an outside-catalog ChunkPlan deep link through initial failure, Retr
 	await waitFor(() => expect(screen.getByRole("status", { name: "Current issue" })).toHaveTextContent(currentIssue));
 	expect(new URL(window.location.href).searchParams.get("planPath")).toBe(planPath);
 	expect(selectedPath()).toBe("src/a.ts");
+	expect(views.getByTitle(planPath)).toHaveTextContent("another-issue / 02-Outside");
 	mounted.unmount();
 	render(<App queryClient={suite.createQueryClient()} env="test" />);
 	await screen.findByRole("heading", { name: "src/a.ts" });
@@ -579,8 +580,7 @@ it("keeps the session folder-counter preference through comparison switches and 
 		await screen.findByRole("button", { name: "Select src/a.ts" });
 		await user.click(screen.getByRole("button", { name: "Show folder counters" }));
 		expect(screen.getByRole("button", { name: "Show folder counters" })).toHaveAttribute("aria-pressed", "true");
-		await user.click(screen.getByRole("button", { name: "Change comparison" }));
-		await user.click(await screen.findByRole("menuitem", { name: "Working Changes" }));
+		await user.click(screen.getByRole("button", { name: "Changes" }));
 		await waitFor(() => expect(new URL(window.location.href).searchParams.get("comparison")).toBeNull());
 		expect(screen.getByRole("button", { name: "Show folder counters" })).toHaveAttribute("aria-pressed", "true");
 		await act(async () => window.history.back());
@@ -599,19 +599,21 @@ const literalGitPath = 'C:\\space Ю # % ? "quoted".ts';
 const mrAddress = { comparison: "gitlab-mr", repo: mrSelection.repository, mr: "42" };
 
 async function openMrDialog(user: ReturnType<typeof userEvent.setup>) {
-	await user.click(screen.getByRole("button", { name: "Change comparison" }));
-	await user.click(await screen.findByRole("menuitem", { name: "MR" }));
+	await user.click(screen.getByRole("button", { name: "More comparisons" }));
+	await user.click(await screen.findByRole("button", { name: "Merge request" }));
 	return within(await screen.findByRole("dialog", { name: "Open merge request" }));
 }
 
-it("resolves a pasted link, preserves it across failed analysis, and navigates exact MR history", async () => {
+it("resolves a pasted MR edit link, preserves it across failed analysis, and navigates exact MR history", async () => {
 	const network = serve();
+	const trailingSlashLink = `${mrLink}/`;
+	const editLink = `${mrLink}/edit`;
 	const facts = { ...fixture([literalGitPath]), comparison: mrPin };
 	let resolutions = 0;
 	let analyses = 0;
 	network.use(
 		http.get("http://localhost/api/changes/gitlab-mr/resolve", ({ request }) => {
-			expect(new URL(request.url).searchParams.get("url")).toBe(mrLink);
+			expect(new URL(request.url).searchParams.get("url")).toBe(resolutions === 0 ? trailingSlashLink : editLink);
 			return ++resolutions === 1 ? new Response("private failure detail", { status: 503 }) : Response.json(mrSelection);
 		}),
 		http.get("http://localhost/api/changes/analysis", ({ request }) => {
@@ -629,7 +631,7 @@ it("resolves a pasted link, preserves it across failed analysis, and navigates e
 	);
 	const user = observe("src/a.ts");
 	await screen.findByRole("heading", { name: "src/a.ts" });
-	const trigger = () => screen.getByRole("button", { name: "Change comparison" });
+	const trigger = () => screen.getByRole("button", { name: "More comparisons" });
 	const originalTrigger = trigger();
 	const originalTree = screen.getByTestId("changes-scroll");
 	const dialog = await openMrDialog(user);
@@ -640,27 +642,30 @@ it("resolves a pasted link, preserves it across failed analysis, and navigates e
 	expect(dialog.getByRole("alert")).toHaveTextContent("Paste the HTTPS link");
 	expect(resolutions).toBe(0);
 	await user.clear(field);
-	await user.type(field, `${mrLink}#note_1`);
+	await user.type(field, `${editLink}#note_1`);
 	await user.keyboard("{Enter}");
 	expect(dialog.getByRole("alert")).toHaveTextContent("Remove any query or fragment");
 	expect(resolutions).toBe(0);
 	await user.clear(field);
-	await user.type(field, mrLink);
+	await user.type(field, trailingSlashLink);
 	await user.keyboard("{Enter}");
 	expect(await dialog.findByRole("alert")).toHaveTextContent("This merge request is unavailable");
 	expect(dialog.queryByText("private failure detail")).not.toBeInTheDocument();
-	expect(field).toHaveValue(mrLink);
+	expect(field).toHaveValue(trailingSlashLink);
 	expect(selectedPath()).toBe("src/a.ts");
+	await user.clear(field);
+	await user.paste(editLink);
 	await user.click(dialog.getByRole("button", { name: "Open MR" }));
 
 	const retry = await screen.findByRole("button", { name: "Retry changes" });
 	expect(Object.fromEntries(new URL(window.location.href).searchParams)).toEqual(mrAddress);
 	expect(trigger()).toBe(originalTrigger);
 	expect(originalTree).not.toBeInTheDocument();
-	expect(trigger()).toHaveTextContent("MR repos/empty!42");
+	expect(trigger()).toHaveAttribute("aria-current", "page");
+	expect(screen.getByRole("navigation", { name: "Workspace views" })).toHaveTextContent(/MR repos\/empty\s*!42/);
 	expect(trigger()).toHaveFocus();
 	const reopened = await openMrDialog(user);
-	expect(reopened.getByRole("textbox", { name: "GitLab MR link" })).toHaveValue(mrLink);
+	expect(reopened.getByRole("textbox", { name: "GitLab MR link" })).toHaveValue(editLink);
 	await user.keyboard("{Escape}");
 	await waitFor(() => expect(trigger()).toHaveFocus());
 	const cancelled = await openMrDialog(user);
@@ -676,8 +681,7 @@ it("resolves a pasted link, preserves it across failed analysis, and navigates e
 	await act(async () => window.history.forward());
 	await screen.findByRole("heading", { name: literalGitPath });
 	expect(selectedPath()).toBe(literalGitPath);
-	await user.click(trigger());
-	await user.click(await screen.findByRole("menuitem", { name: "Working Changes" }));
+	await user.click(screen.getByRole("button", { name: "Changes" }));
 	await waitFor(() => expect(window.location.search).toBe(""));
 	expect(resolutions).toBe(2);
 	expect(analyses).toBe(2);
@@ -709,7 +713,7 @@ it("opens a literal MR deep link directly without resolving or restoring a paste
 it("dismisses a pending resolver on same-source history and ignores its result after reopening", async () => {
 	serve();
 	const user = observe();
-	const trigger = () => screen.getByRole("button", { name: "Change comparison" });
+	const changes = await screen.findByRole("button", { name: "Changes" });
 	await user.click(await screen.findByRole("button", { name: "Select src/a.ts" }));
 	const pending = suite.defer<Response>({
 		label: "obsolete MR resolution",
@@ -738,7 +742,7 @@ it("dismisses a pending resolver on same-source history and ignores its result a
 		await act(async () => pending.resolve(Response.json(mrSelection)));
 		expect(reopened.getByRole("textbox", { name: "GitLab MR link" })).toHaveValue("");
 		expect(window.location.search).toBe("");
-		expect(trigger()).toHaveTextContent("Working Changes");
+		expect(changes).toHaveAttribute("aria-current", "page");
 	} finally {
 		fetch.mockRestore();
 	}
@@ -772,10 +776,10 @@ it("opens only eligible commit repositories, keeps mode drafts and retries the r
 	);
 	const user = observe("src/a.ts");
 	await screen.findByRole("heading", { name: "src/a.ts" });
-	const picker = screen.getByRole("button", { name: "Change comparison" });
+	const picker = screen.getByRole("button", { name: "More comparisons" });
 	async function open() {
 		await user.click(picker);
-		await user.click(await screen.findByRole("menuitem", { name: "Commits" }));
+		await user.click(await screen.findByRole("button", { name: "Commits" }));
 		return within(await screen.findByRole("dialog", { name: "Compare commits" }));
 	}
 	const dialog = await open();
@@ -814,6 +818,10 @@ it("opens only eligible commit repositories, keeps mode drafts and retries the r
 	await user.click(dialog.getByRole("button", { name: "Open comparison" }));
 
 	expect(await screen.findByText(/If Git objects are missing/)).toHaveTextContent(`${range.base} → ${range.head}`);
+	expect(picker).toHaveAttribute("aria-current", "page");
+	expect(screen.getByRole("navigation", { name: "Workspace views" })).toHaveTextContent(
+		`Commits · ${range.repo} · ${range.base} → ${range.head}`,
+	);
 	expect(screen.queryByText(/private operational detail/)).not.toBeInTheDocument();
 	expect(requests).toEqual([range]);
 	expect(selectedPath()).toBeNull();
@@ -896,9 +904,9 @@ it("retains a failed commit draft when its repository is missing and accepts an 
 	const user = userEvent.setup();
 	render(<App queryClient={suite.createQueryClient()} env="test" />);
 	await screen.findByText(/If Git objects are missing/);
-	const picker = screen.getByRole("button", { name: "Change comparison" });
+	const picker = screen.getByRole("button", { name: "More comparisons" });
 	await user.click(picker);
-	await user.click(await screen.findByRole("menuitem", { name: "Commits" }));
+	await user.click(await screen.findByRole("button", { name: "Commits" }));
 	const dialog = within(await screen.findByRole("dialog", { name: "Compare commits" }));
 	const repository = dialog.getByRole("combobox", { name: "Repository" });
 	const open = dialog.getByRole("button", { name: "Open comparison" });
@@ -949,10 +957,10 @@ it("resolves a pasted GitLab commit link in Single commit mode without requiring
 	);
 	const user = observe("src/a.ts");
 	await screen.findByRole("heading", { name: "src/a.ts" });
-	const picker = screen.getByRole("button", { name: "Change comparison" });
+	const picker = screen.getByRole("button", { name: "More comparisons" });
 	async function open() {
 		await user.click(picker);
-		await user.click(await screen.findByRole("menuitem", { name: "Commits" }));
+		await user.click(await screen.findByRole("button", { name: "Commits" }));
 		return within(await screen.findByRole("dialog", { name: "Compare commits" }));
 	}
 

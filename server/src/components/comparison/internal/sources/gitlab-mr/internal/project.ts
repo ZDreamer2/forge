@@ -19,9 +19,10 @@ export async function resolveProjectLink(
 	value: string,
 	callerSignal: AbortSignal,
 ): Promise<Extract<ComparisonSelection, { kind: "gitlab-mr" }>> {
+	const link = value.replace(/\/(?:edit\/?)?$/, "");
 	const prefix = `${origin.origin}/`;
 	const match = /^([a-z0-9_][a-z0-9_.-]*(?:\/[a-z0-9_][a-z0-9_.-]*)+)\/-\/merge_requests\/([1-9][0-9]*)$/i.exec(
-		value.startsWith(prefix) ? value.slice(prefix.length) : "",
+		link.startsWith(prefix) ? link.slice(prefix.length) : "",
 	);
 	const project = match?.[1];
 	const iid = Number(match?.[2]);
@@ -29,7 +30,7 @@ export async function resolveProjectLink(
 		!project ||
 		!isValidGitLabProjectPath(project) ||
 		!Number.isSafeInteger(iid) ||
-		value !== `${prefix}${project}/-/merge_requests/${iid}`
+		link !== `${prefix}${project}/-/merge_requests/${iid}`
 	) {
 		throw new InvalidComparisonSelectionError(
 			"Expected a canonical GitLab merge request link on the configured origin",

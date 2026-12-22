@@ -1,11 +1,21 @@
 import type { ChunkPlanCatalog, GitLabMrSelection, WorkspaceIdentity } from "@forge/api-contract";
-import { Button, Menu } from "@mantine/core";
+import { Popover } from "@mantine/core";
 import { useRef, useState } from "react";
-import { type ComparisonSelection, comparisonLabel } from "../../Internal/comparisonSelection";
+import {
+	type ComparisonSelection,
+	comparisonLabel,
+	planIdentityLabel,
+	workingChanges,
+} from "../../Internal/comparisonSelection";
 import styles from "./ComparisonPicker.module.css";
 import { OpenCommits } from "./Components/OpenCommits/OpenCommits";
 import { OpenMergeRequest } from "./Components/OpenMergeRequest/OpenMergeRequest";
+export type ComparisonDialog = "mr" | "commits";
+
 export function ComparisonPicker({
+	activeDialog,
+	onDialogChange,
+	quickOpen,
 	selection,
 	invalid = false,
 	catalog,
@@ -20,6 +30,9 @@ export function ComparisonPicker({
 	workspace,
 	workspaceFailed = false,
 }: {
+	activeDialog: ComparisonDialog | undefined;
+	onDialogChange: (kind: ComparisonDialog | undefined) => void;
+	quickOpen: boolean;
 	selection: ComparisonSelection;
 	invalid?: boolean;
 	catalog: ChunkPlanCatalog | undefined;
@@ -35,148 +48,163 @@ export function ComparisonPicker({
 	workspaceFailed?: boolean;
 }) {
 	const plans = catalog?.entries ?? [];
-	const touch = useRef(false);
+
 	const trigger = useRef<HTMLButtonElement>(null);
-	const [dialog, setDialog] = useState<{ address: string; kind: "mr" | "commits" }>();
-	if (dialog && dialog.address !== address) setDialog(undefined);
-	const activeDialog = dialog?.address === address ? dialog.kind : undefined;
-	const dialogOpen = activeDialog !== undefined;
-	function closeDialog() {
-		setDialog(undefined);
+	const [more, setMore] = useState<{ address: string; expanded: boolean }>();
+	const disabled = !!activeDialog || quickOpen;
+	if (more && (disabled || more.address !== address)) setMore(undefined);
+	function dismiss() {
+		setMore(undefined);
 		trigger.current?.focus({ preventScroll: true });
 	}
-	const label = invalid ? "Invalid comparison" : comparisonLabel(selection);
-
-	const [opened, setOpened] = useState(false);
-	const [plansOpened, setPlansOpened] = useState(false);
-	function openDialog(kind: "mr" | "commits") {
-		setOpened(false);
-		setPlansOpened(false);
-		setDialog({ address, kind });
+	function closeDialog() {
+		onDialogChange(undefined);
+		dismiss();
 	}
 	function select(value: ComparisonSelection) {
-		setOpened(false);
-		setPlansOpened(false);
+		dismiss();
 		onSelect(value);
 	}
+	const path = catalog?.defaultPlanPath;
+	const stale = failed || catalog?.stale;
+	const unavailable = failed
+		? "Could not load ChunkPlans."
+		: pending || !catalog
+			? "Loading ChunkPlans…"
+			: catalog.status === "none"
+				? "No current issue"
+				: catalog.status === "unavailable"
+					? "Current issue unavailable"
+					: catalog.status === "unlistable"
+						? "Current issue cannot be listed"
+						: "No ChunkPlans in the current issue";
+	const current = invalid ? undefined : selection.kind;
+	const label = invalid ? "Invalid comparison" : comparisonLabel(selection);
 	return (
 		<>
-			<Menu
-				opened={opened && !dialogOpen}
-				disabled={dialogOpen}
-				onChange={(value) => {
-					// Mantine can deliver a delayed hover-open from the already open dropdown.
-					if (dialogOpen || (value && opened)) return;
-					setOpened(value);
-					if (!value) setPlansOpened(false);
-				}}
-				trigger="click-hover"
-				openDelay={80}
-				closeDelay={180}
-				withinPortal
-				position="bottom-start"
-			>
-				<Menu.Target>
-					<Button
-						variant="subtle"
-						color="gray"
-						size="compact-sm"
-						className={styles.control}
-						aria-label="Change comparison"
-						ref={trigger}
-						title={selection.kind === "chunk-plan" && !invalid ? selection.planPath : label}
-						classNames={{ label: styles.label }}
+			<nav aria-label="Workspace views" className={styles.views}>
+				<button
+					type="button"
+					disabled={!path}
+					aria-current={current === "chunk-plan" ? "page" : undefined}
+					title={path ? (stale ? `ChunkPlans are stale. ${path}` : path) : unavailable}
+					onClick={() => path && onSelect({ kind: "chunk-plan", planPath: path })}
+				>
+					<svg viewBox="0 0 20 20" aria-hidden="true">
+						<path d="M4 2h8l4 4v12H4zM11 2v5h5m-9 4h6m-6 3h4" />
+					</svg>
+					ChunkPlan{path && stale && <span className={styles.stale}>(stale)</span>}
+				</button>
+				<button
+					type="button"
+					aria-current={current === "working-changes" ? "page" : undefined}
+					onClick={() => onSelect(workingChanges)}
+				>
+					<svg viewBox="0 0 20 20" aria-hidden="true">
+						<rect x="2" y="2" width="16" height="16" rx="2" />
+						<path d="M7 6h6m-6 7h6m-3-3v6" />
+					</svg>
+					Changes
+				</button>
+				{/* A delayed Mantine focus return would compete with the next dialog. */}
+				<Popover
+					opened={!!more}
+					disabled={disabled}
+					onDismiss={dismiss}
+					trapFocus
+					returnFocus={false}
+					withinPortal
+					position="bottom-start"
+					shadow="md"
+				>
+					<Popover.Target>
+						<button
+							type="button"
+							aria-label="More comparisons"
+							ref={trigger}
+							aria-current={current === "gitlab-mr" || current === "git-commits" ? "page" : undefined}
+							onClick={() => setMore(more ? undefined : { address, expanded: false })}
+						>
+							More <span aria-hidden="true">▾</span>
+						</button>
+					</Popover.Target>
+					<Popover.Dropdown p={6} className={styles.menu} aria-label="More comparisons">
+						<button type="button" data-autofocus aria-haspopup="dialog" onClick={() => onDialogChange("mr")}>
+							Merge request
+						</button>
+						<button type="button" aria-haspopup="dialog" onClick={() => onDialogChange("commits")}>
+							Commits
+						</button>
+						<button
+							type="button"
+							aria-expanded={!!more?.expanded}
+							onClick={() => setMore({ address, expanded: !more?.expanded })}
+						>
+							All ChunkPlans <span aria-hidden="true">{more?.expanded ? "▴" : "▾"}</span>
+						</button>
+						{more?.expanded && (
+							<section aria-label="ChunkPlans in the current issue">
+								{catalog?.issue && <div>{catalog.issue.forgeDirectory}</div>}
+								{stale && (
+									<div className={styles.stale}>
+										{failed
+											? `Could not load ChunkPlans.${catalog ? " Retained catalog is stale." : ""}`
+											: "ChunkPlans are stale."}
+									</div>
+								)}
+								{!failed && !plans.length && <div>{unavailable}</div>}
+								{!failed && (catalog?.status === "unavailable" || catalog?.status === "unlistable") && (
+									<div>
+										Use Refresh workspace to reload local configuration. Retry ChunkPlans only rereads the accepted
+										selection.
+									</div>
+								)}
+								{plans.map((plan) => (
+									<button
+										type="button"
+										key={plan.planPath}
+										title={plan.planPath}
+										aria-label={`Chunk ${plan.chunkNumber}: ${plan.name} · ${plan.planPath}`}
+										onClick={() => select({ kind: "chunk-plan", planPath: plan.planPath })}
+									>
+										{plan.chunkNumber} · {plan.name}
+										<small className={styles.path}>{plan.planPath}</small>
+									</button>
+								))}
+								<button type="button" disabled={pending} onClick={onRetry}>
+									Retry ChunkPlans
+								</button>
+							</section>
+						)}
+					</Popover.Dropdown>
+				</Popover>
+				{current !== "working-changes" && (
+					<span
+						className={styles.identity}
+						title={!invalid && selection.kind === "chunk-plan" ? selection.planPath : label}
 					>
 						{!invalid && selection.kind === "gitlab-mr" ? (
 							<>
-								<span className={styles.name}>MR {selection.repository}</span>
-								<span>!{selection.iid}</span>
+								<span className={styles.name}>MR {selection.repository}</span> <span>!{selection.iid}</span>
 							</>
 						) : (
-							<span className={styles.name}>{label}</span>
+							<span className={styles.name}>
+								{!invalid && selection.kind === "chunk-plan" ? planIdentityLabel(selection.planPath) : label}
+							</span>
 						)}
-						<span aria-hidden="true">▾</span>
-					</Button>
-				</Menu.Target>
-				{/* Drop the menu's pending focus return when the dialog takes ownership. */}
-				<Menu.Dropdown key={dialogOpen ? "dialog" : "menu"} className={styles.menu}>
-					<Menu.Sub opened={plansOpened} onChange={setPlansOpened} position="right-start">
-						<Menu.Sub.Target>
-							<Menu.Sub.Item
-								onPointerDownCapture={(event) => {
-									touch.current = event.pointerType === "touch";
-								}}
-								onFocus={() => setPlansOpened(true)}
-								onKeyDown={() => {
-									touch.current = false;
-								}}
-								onClick={() => {
-									if (touch.current) setPlansOpened(true);
-									else if (catalog?.defaultPlanPath) select({ kind: "chunk-plan", planPath: catalog.defaultPlanPath });
-								}}
-							>
-								ChunkPlan
-							</Menu.Sub.Item>
-						</Menu.Sub.Target>
-						<Menu.Sub.Dropdown className={`${styles.menu} ${styles.plans}`}>
-							{catalog?.issue && <Menu.Label>{catalog.issue.forgeDirectory}</Menu.Label>}
-							{(failed || catalog?.stale) && (
-								<Menu.Label>
-									{failed
-										? `Could not load ChunkPlans.${catalog ? " Retained catalog is stale." : ""}`
-										: "ChunkPlans are stale."}
-								</Menu.Label>
-							)}
-							{!failed && !plans.length && (
-								<Menu.Label>
-									{pending || !catalog
-										? "Loading ChunkPlans…"
-										: catalog?.status === "none"
-											? "No current issue"
-											: catalog?.status === "unavailable"
-												? "Current issue unavailable"
-												: catalog?.status === "unlistable"
-													? "Current issue cannot be listed"
-													: "No ChunkPlans in the current issue"}
-								</Menu.Label>
-							)}
-							{!failed && (catalog?.status === "unavailable" || catalog?.status === "unlistable") && (
-								<Menu.Label>
-									Use Refresh workspace to reload local configuration. Retry ChunkPlans only rereads the accepted
-									selection.
-								</Menu.Label>
-							)}
-							{plans.map((plan) => (
-								<Menu.Item
-									key={plan.planPath}
-									title={plan.planPath}
-									aria-label={`Chunk ${plan.chunkNumber}: ${plan.name} · ${plan.planPath}`}
-									onClick={() => select({ kind: "chunk-plan", planPath: plan.planPath })}
-								>
-									{plan.chunkNumber} · {plan.name}
-									<small className={styles.path}>{plan.planPath}</small>
-								</Menu.Item>
+					</span>
+				)}
+				{(selection.kind === "gitlab-mr" || selection.kind === "git-commits") && (
+					<span className={styles.notice} aria-live="polite">
+						{pinChanged &&
+							(selection.kind === "gitlab-mr" ? (
+								<span title="New saved diff">New saved diff</span>
+							) : (
+								<span title="Refresh found a different commit comparison.">New commit pair</span>
 							))}
-							<Menu.Item disabled={pending} closeMenuOnClick={false} onClick={onRetry}>
-								Retry ChunkPlans
-							</Menu.Item>
-						</Menu.Sub.Dropdown>
-					</Menu.Sub>
-					<Menu.Item onClick={() => select({ kind: "working-changes" })}>Working Changes</Menu.Item>
-					<Menu.Item onClick={() => openDialog("mr")}>MR</Menu.Item>
-					<Menu.Item onClick={() => openDialog("commits")}>Commits</Menu.Item>
-				</Menu.Dropdown>
-			</Menu>
-			{(selection.kind === "gitlab-mr" || selection.kind === "git-commits") && (
-				<span className={styles.notice} aria-live="polite">
-					{pinChanged &&
-						(selection.kind === "gitlab-mr" ? (
-							<span title="New saved diff">New saved diff</span>
-						) : (
-							<span title="Refresh found a different commit comparison.">New commit pair</span>
-						))}
-				</span>
-			)}
+					</span>
+				)}
+			</nav>
 			{activeDialog === "mr" && (
 				<OpenMergeRequest
 					initialLink={initialMrLink}
@@ -195,7 +223,7 @@ export function ComparisonPicker({
 					onClose={closeDialog}
 					onAccept={(next) => {
 						closeDialog();
-						select(next);
+						onSelect(next);
 					}}
 				/>
 			)}

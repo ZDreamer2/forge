@@ -12,7 +12,7 @@ function isMergeRequestLink(link: string) {
 		return (
 			url.protocol === "https:" &&
 			link === url.origin + url.pathname &&
-			/\/-\/merge_requests\/[1-9][0-9]*$/.test(url.pathname)
+			/\/-\/merge_requests\/[1-9][0-9]*(?:\/edit)?\/?$/.test(url.pathname)
 		);
 	} catch {
 		return false;

@@ -364,8 +364,7 @@ it("does not replay another comparison's inspection after an invalid address unm
 	const user = userEvent.setup();
 	await screen.findByRole("region", { name: "Selection details" });
 	await viewer().findByRole("button", { name: "Show signal details" });
-	await user.click(screen.getByRole("button", { name: "Change comparison" }));
-	await user.click(await screen.findByRole("menuitem", { name: "Working Changes" }));
+	await user.click(screen.getByRole("button", { name: "Changes" }));
 	await navigator().findByRole("button", { name: "Select src/renamed.ts" });
 	await user.click(navigator().getByRole("button", { name: "Select src/renamed.ts" }));
 	await user.click(navigator().getByRole("button", { name: "Inspect warnings for src/renamed.ts" }));

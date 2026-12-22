@@ -26,30 +26,21 @@ type TreeBodyProps = {
 
 type Props = TreeBodyProps & {
 	comparisonKey?: string;
-	comparisonControl?: ReactNode;
 	filters: Filters;
 	onFiltersChange: (filters: Filters) => void;
 	onToggleFolderCounters: () => void;
 };
 
-export function ChangesNavigator({
-	comparisonKey,
-	comparisonControl,
-	filters,
-	onFiltersChange,
-	onToggleFolderCounters,
-	...tree
-}: Props) {
+export function ChangesNavigator({ comparisonKey, filters, onFiltersChange, onToggleFolderCounters, ...tree }: Props) {
 	return (
 		<aside className={styles.sidebar} aria-label="Changes navigator">
-			<div className={styles.comparisonHeader}>{comparisonControl}</div>
 			<ChangeFilters
 				filters={filters}
 				onChange={onFiltersChange}
 				showFolderCounters={tree.showFolderCounters}
 				onToggleFolderCounters={onToggleFolderCounters}
 			/>
-			{/* Comparison changes reset the scroll and expansion while keeping the selector mounted. */}
+			{/* Comparison changes reset the scroll and expansion while keeping filters mounted. */}
 			<TreeBody key={comparisonKey} {...tree} />
 		</aside>
 	);

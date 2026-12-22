@@ -159,10 +159,11 @@ function planCatalog(forgeDirectory: string): ChunkPlanCatalog {
 }
 
 async function openPlans(user: ReturnType<typeof userEvent.setup>) {
-	await user.click(await screen.findByRole("button", { name: "Change comparison" }));
-	const source = await screen.findByRole("menuitem", { name: "ChunkPlan" });
-	await act(async () => source.focus());
-	await user.keyboard("{ArrowRight}");
+	await user.click(await screen.findByRole("button", { name: "More comparisons" }));
+	await user.click(await screen.findByRole("button", { name: "All ChunkPlans" }));
+}
+function catalog() {
+	return within(screen.getByRole("region", { name: "ChunkPlans in the current issue" }));
 }
 
 it("loads choices only on activation and applies a dismissed retry without closing a newer invocation", async () => {
@@ -232,7 +233,7 @@ it("loads choices only on activation and applies a dismissed retry without closi
 	await user.click(within(reopened).getByRole("button", { name: "Cancel" }));
 	await openPlans(user);
 	expect(
-		await screen.findByRole("menuitem", { name: `Chunk 1: Preview · ${nextIssue}/01-Preview/ChunkPlan.md` }),
+		await catalog().findByRole("button", { name: `Chunk 1: Preview · ${nextIssue}/01-Preview/ChunkPlan.md` }),
 	).toBeVisible();
 });
 
@@ -252,9 +253,9 @@ it("retires a previous issue's catalog retry and keeps failed reconciliation in 
 
 	await openPlans(user);
 	const oldRow = `Chunk 1: Preview · ${oldIssue}/01-Preview/ChunkPlan.md`;
-	expect(await screen.findByRole("menuitem", { name: oldRow })).toBeVisible();
+	expect(await catalog().findByRole("button", { name: oldRow })).toBeVisible();
 	network.use(http.get(retryURL, ({ request }) => obsolete.handle(request)));
-	await user.click(screen.getByRole("menuitem", { name: "Retry ChunkPlans" }));
+	await user.click(catalog().getByRole("button", { name: "Retry ChunkPlans" }));
 	await waitFor(() => expect(obsolete.request).toBeDefined());
 	await user.keyboard("{Escape}");
 	network.use(http.get(retryURL, ({ request }) => followUp.handle(request)));
@@ -268,16 +269,18 @@ it("retires a previous issue's catalog retry and keeps failed reconciliation in 
 
 	await openPlans(user);
 	expect(await screen.findByText("Loading ChunkPlans…")).toBeVisible();
-	expect(screen.queryByRole("menuitem", { name: oldRow })).not.toBeInTheDocument();
+	expect(screen.getByRole("button", { name: "ChunkPlan" })).toBeDisabled();
+	expect(catalog().queryByRole("button", { name: oldRow })).not.toBeInTheDocument();
 	await act(async () => followUp.release(new Response(null, { status: 503 })));
 	expect(await screen.findByText("Could not load ChunkPlans.")).toBeVisible();
-	expect(screen.queryByRole("menuitem", { name: oldRow })).not.toBeInTheDocument();
+	expect(screen.getByRole("button", { name: "ChunkPlan" })).toBeDisabled();
+	expect(catalog().queryByRole("button", { name: oldRow })).not.toBeInTheDocument();
 	expect(currentIssue()).toHaveTextContent(nextIssue);
 	expect(currentIssue()).not.toHaveTextContent("stale");
 	network.use(http.get(retryURL, () => Response.json(planCatalog(nextIssue))));
-	await user.click(screen.getByRole("menuitem", { name: "Retry ChunkPlans" }));
+	await user.click(catalog().getByRole("button", { name: "Retry ChunkPlans" }));
 	expect(
-		await screen.findByRole("menuitem", { name: `Chunk 1: Preview · ${nextIssue}/01-Preview/ChunkPlan.md` }),
+		await catalog().findByRole("button", { name: `Chunk 1: Preview · ${nextIssue}/01-Preview/ChunkPlan.md` }),
 	).toBeVisible();
 	expect(screen.queryByText("Could not load ChunkPlans.")).not.toBeInTheDocument();
 });
@@ -342,7 +345,7 @@ it.each(["before", "after"])(
 		const view = render(<App queryClient={client} env="test" />);
 		await openPlans(user);
 		expect(
-			await screen.findByRole("menuitem", { name: `Chunk 1: Preview · ${first}/01-Preview/ChunkPlan.md` }),
+			await catalog().findByRole("button", { name: `Chunk 1: Preview · ${first}/01-Preview/ChunkPlan.md` }),
 		).toBeVisible();
 		await user.keyboard("{Escape}");
 		await user.click(screen.getByRole("button", { name: `Switch current issue: ${first}` }));
@@ -376,7 +379,7 @@ it.each(["before", "after"])(
 		await waitFor(() => expect(refresh()).toBeEnabled());
 		await openPlans(user);
 		expect(
-			await screen.findByRole("menuitem", { name: /Chunk 1: Preview · .*Legacy notes \/01-Preview\/ChunkPlan\.md/ }),
+			await catalog().findByRole("button", { name: /Chunk 1: Preview · .*Legacy notes \/01-Preview\/ChunkPlan\.md/ }),
 		).toBeVisible();
 	},
 );

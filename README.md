@@ -113,8 +113,8 @@ origin and `GITLAB_TOKEN` to a token that can read saved diff versions. Any proc
 value for either setting takes precedence over `.env`. Apply changes by restarting
 the server. The token authenticates GitLab metadata requests. Missing Git objects
 use the declared repository's fetch origin and the service account's normal
-noninteractive Git credentials. In the viewer, choose **MR** in the comparison
-selector and paste the GitLab merge request link. The analysis and file endpoints
+noninteractive Git credentials. In the viewer, choose **More → Merge request**
+and paste the GitLab merge request link. The analysis and file endpoints
 also accept the resolved repository path and IID for direct checks. [GitLab MR API](server/docs/protocol/changes.md#gitlab-merge-requests)
 
 Once ready, the foreground process prints its version, executable/workspace paths
@@ -129,9 +129,10 @@ present, Origin; use `127.0.0.1`, not `localhost`.
 
 Working Changes compares HEAD with working content, including non-ignored untracked files.
 Declared repositories participate. Repositories missing at startup stay excluded until restart.
-MR review compares the base and head of a saved GitLab diff. Choose **Commits**
+MR review compares the base and head of a saved GitLab diff. Choose **More → Commits**
 to review a single commit or a two-dot range in an available declared repository.
 The requested revisions must resolve from local Git objects.
+Quick Open (Ctrl+K or Cmd+K) searches views and configured workspaces. Type `mr` or `commits` to open either dialog.
 [Local Git mode semantics](server/docs/protocol/changes.md#local-git-commits)
 
 See the

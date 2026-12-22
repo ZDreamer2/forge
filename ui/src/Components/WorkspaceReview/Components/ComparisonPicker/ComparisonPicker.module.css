@@ -1,7 +1,3 @@
-.control {
-	max-width: 100%;
-	min-width: 0;
-}
 .menu {
 	max-width: min(430px, calc(100vw - 16px));
 	overflow-wrap: anywhere;
@@ -14,16 +10,6 @@
 	text-overflow: ellipsis;
 	white-space: nowrap;
 	color: #667181;
-}
-
-.plans {
-	max-height: calc(100dvh - 16px);
-	overflow-y: auto;
-}
-
-.label {
-	min-width: 0;
-	gap: 0.25rem;
 }
 
 .name,
@@ -49,4 +35,106 @@
 .notice:not(:empty) {
 	flex-shrink: 0;
 	max-width: 35%;
+}
+.views {
+	display: flex;
+	flex: none;
+	gap: 6px;
+	padding: 0 16px;
+	border-bottom: 1px solid #dce1de;
+	overflow-x: auto;
+	scrollbar-width: thin;
+}
+.views > button,
+.menu button {
+	background: none;
+	border: none;
+	font: inherit;
+	color: #5a6861;
+	cursor: pointer;
+}
+.views > button {
+	display: flex;
+	align-items: center;
+	gap: 7px;
+	white-space: nowrap;
+	padding: 6px 12px 10px;
+	font-weight: 500;
+}
+.views > button[aria-current] {
+	box-shadow: inset 0 -2px #267650;
+	color: #1d6545;
+	font-weight: 600;
+}
+.views > button:hover:not(:disabled),
+.menu button:hover:not(:disabled) {
+	background: #f4f7f5;
+}
+.views > button:disabled,
+.menu button:disabled {
+	color: #849088;
+	cursor: not-allowed;
+}
+.views > button:focus-visible {
+	outline-offset: -2px;
+}
+.views svg {
+	width: 16px;
+	height: 16px;
+	fill: none;
+	stroke: currentColor;
+	stroke-width: 1.5;
+	stroke-linecap: round;
+	stroke-linejoin: round;
+}
+.identity,
+.notice {
+	align-self: center;
+}
+.identity {
+	display: flex;
+	min-width: 0;
+	gap: 4px;
+	white-space: nowrap;
+	color: #45594b;
+}
+.stale {
+	color: #936014;
+}
+.menu {
+	max-height: calc(100dvh - 112px);
+	overflow-y: auto;
+	overscroll-behavior: contain;
+	font-size: 13px;
+}
+.menu button {
+	display: block;
+	width: 100%;
+	text-align: left;
+	padding: 8px 10px;
+}
+.menu section {
+	padding-left: 10px;
+}
+.menu section div {
+	padding: 4px 10px;
+	font-size: 12px;
+}
+@media (max-width: 1000px) {
+	.views {
+		padding: 0 6px;
+		gap: 0;
+	}
+	.views > button {
+		padding-inline: 8px;
+	}
+}
+@media (max-width: 760px) {
+	.views svg {
+		display: none;
+	}
+	.views > button {
+		gap: 3px;
+		padding-inline: 5px;
+	}
 }

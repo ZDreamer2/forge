@@ -150,7 +150,6 @@
 
 .help {
 	flex-shrink: 0;
-	margin-left: auto;
 }
 
 .helpTooltip {
@@ -185,4 +184,43 @@
 		Consolas,
 		monospace;
 	font-weight: 600;
+}
+.quick {
+	display: flex;
+	align-items: center;
+	gap: 7px;
+	white-space: nowrap;
+	border: 1px solid #dce1de;
+	border-radius: 4px;
+	background: #fbfcfb;
+	color: #586860;
+	font-size: 12px;
+	padding: 4px 8px;
+	cursor: pointer;
+}
+.quick:hover {
+	border-color: #9faf9f;
+}
+.quick kbd {
+	margin-left: 12px;
+	color: #78877c;
+	font: inherit;
+	font-size: 11px;
+}
+.quick svg {
+	width: 16px;
+	height: 16px;
+	fill: none;
+	stroke: currentColor;
+	stroke-width: 1.5;
+	stroke-linecap: round;
+}
+@media (max-width: 1000px) {
+	.quick span,
+	.quick kbd {
+		display: none;
+	}
+	.quick {
+		padding: 4px;
+	}
 }

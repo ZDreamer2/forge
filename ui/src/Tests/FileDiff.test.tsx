@@ -641,7 +641,8 @@ it("reconciles the current MR path after Refresh, preserving matching data on fa
 	const user = startMr();
 	await loaded();
 	const refresh = () => screen.getByRole("button", { name: "Refresh workspace" });
-	const trigger = () => screen.getByRole("button", { name: "Change comparison" });
+	const views = screen.getByRole("navigation", { name: "Workspace views" });
+	expect(views).toHaveTextContent(/MR \.\s*!42/);
 
 	analysisMode = "pending";
 	await user.click(refresh());
@@ -707,9 +708,11 @@ it("reconciles the current MR path after Refresh, preserving matching data on fa
 	expect(new URL(window.location.href).searchParams.get("path")).toBe("b.ts");
 	expect(reads).toEqual(before);
 	expect(screen.getByText("New saved diff")).toBeInTheDocument();
-	await user.click(trigger());
-	await user.click(await screen.findByRole("menuitem", { name: "Working Changes" }));
-	await waitFor(() => expect(trigger()).toHaveTextContent("Working Changes"));
+	await user.click(screen.getByRole("button", { name: "Changes" }));
+	await waitFor(() =>
+		expect(within(views).getByRole("button", { name: "Changes" })).toHaveAttribute("aria-current", "page"),
+	);
+	expect(views).not.toHaveTextContent("!42");
 	expect(screen.queryByText("New saved diff")).not.toBeInTheDocument();
 });
 

@@ -71,3 +71,8 @@ export function comparisonSearchFields(selection: ComparisonSelection): Record<s
 export function comparisonQuery(selection: ComparisonSelection) {
 	return new URLSearchParams(comparisonSearchFields(selection));
 }
+
+// A linked plan can outlive the issue and catalog that supplied it.
+export function planIdentityLabel(planPath: string) {
+	return planPath.split("/").slice(-3, -1).join(" / ") || planPath;
+}

@@ -138,7 +138,7 @@ test("accepts declared HTTPS and SSH project origins and sends credentials only 
 	}
 });
 
-test("resolves one canonical link from effective fetch origins without metadata or transport", async (t) => {
+test("resolves MR links and edit links from effective fetch origins without metadata or transport", async (t) => {
 	const f = await fixture(t);
 	const link = `${origin}/${projectPath}/-/merge_requests/${iid}`;
 	let probes = 0;
@@ -159,9 +159,11 @@ test("resolves one canonical link from effective fetch origins without metadata 
 		link.replace("team/nested", "team%2Fnested"),
 		link.replace("team/nested", "team/../nested"),
 		link.replace("nested/app", "nested\\app"),
-		`${link}?tab=changes`,
-		`${link}#diff`,
-		`${link}/`,
+		`${link}/?tab=changes`,
+		`${link}/#diff`,
+		`${link}//`,
+		`${link}/edit?tab=changes`,
+		`${link}/edit/details`,
 		`${link}\n`,
 		`${origin}/${projectPath}/-/merge_requests/0${iid}`,
 		`${origin}/${projectPath}/-/merge_requests/9007199254740992`,
@@ -172,7 +174,9 @@ test("resolves one canonical link from effective fetch origins without metadata 
 
 	await f.run(f.checkout, "remote", "set-url", "origin", `forge-mr:${projectPath}.git`);
 	await f.run(f.checkout, "config", `url.${origin}/.insteadOf`, "forge-mr:");
-	assert.deepEqual(await source.resolveLink(link, signal), { kind: "gitlab-mr", repository: repositoryPath, iid });
+	for (const url of [link, `${link}/`, `${link}/edit`, `${link}/edit/`]) {
+		assert.deepEqual(await source.resolveLink(url, signal), { kind: "gitlab-mr", repository: repositoryPath, iid });
+	}
 	await assert.rejects(source.resolveLink(`${origin}/team/unmatched/-/merge_requests/${iid}`, signal), GitLabMrError);
 
 	await f.run(f.checkout, "remote", "set-url", "--add", "origin", `${origin}/team/unrelated.git`);
