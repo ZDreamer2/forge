@@ -165,6 +165,41 @@ comparison authority: direct exact-path comparisons outside the selected issue
 remain valid under the [comparison access rules](changes.md#comparison-selection).
 Changing issue selection or refreshing the catalog does not change an open comparison.
 
+### Read current-issue documents
+
+`GET /issues/current/documents` and HEAD inspect the accepted issue under the
+shared access checks. Query parameters return 400 `invalid_request`, other
+methods return 405 with `Allow: GET, HEAD`, and alternate issue or document
+selectors return 404. Responses use `Cache-Control: no-store`.
+
+A 200 response carries `{status, issue, stale, documents}`. Capture
+`issue` (`{id, forgeDirectory}`) and `stale` together once per request. A stale
+accepted issue remains readable. Reads use live files without reloading
+configuration, invoking Git or writing workspace state.
+
+- `none` (accepted absence) and `unavailable` (initial configuration failure)
+  have null `issue` and `documents`.
+- `unlistable` retains the selection with null `documents` when its directory
+  is missing, inaccessible, unsafe or outside participating repositories.
+  The workspace root and participating directories outside the chooser's
+  developer scope are allowed.
+- `available` carries independent `documents.roadmap` (`IssueRoadmap.md`) and
+  `documents.spec` (`IssueSpec.md`) results, even if both files are absent.
+
+Each result includes its exact workspace-relative `path` and a `status` of
+`available`, `missing` or `unreadable`. Only `available` includes `content`,
+preserving the BOM, line endings and final newline state. Only confirmed
+absence of a permitted leaf yields `missing`. An `unreadable` result includes
+one `reason` and no partial text.
+
+- `too_large` includes `limitBytes: 1048576` (1 MiB per file). Size takes
+  precedence over `binary` (NUL), then `encoding` (invalid UTF-8).
+- `unsafe` covers symbolic links and repository boundaries, including vanished
+  declarations. `not_regular` covers other non-file targets.
+- `unreadable` covers ordinary access failures and changes detected during acquisition.
+
+Unexpected operational failures return a sanitized 500 `internal_error`.
+
 ### Inspect hosted server hub
 
 On an explicitly activated host, `GET /server-hub/servers` and HEAD return the

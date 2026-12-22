@@ -49,13 +49,14 @@ export default {
 			from: {
 				path: "^src/components/([^/]+)/",
 				pathNot:
-					"^src/components/(workspace-repositories|workspace-tree|comparison|tree-analysis|guide-extensions|http-api|server-hub|chunk-plans)/",
+					"^src/components/(workspace-repositories|workspace-tree|comparison|tree-analysis|guide-extensions|http-api|server-hub|chunk-plans|issue-documents)/",
 			},
 			to: { path: "^src/components/", pathNot: "^src/components/$1/" },
 		},
 		...Object.entries({
 			"server-hub": ["configuration"],
 			"chunk-plans": ["workspace-repositories"],
+			"issue-documents": ["workspace-repositories"],
 			"workspace-repositories": ["workspace-config"],
 			"workspace-tree": ["workspace-config"],
 			comparison: ["workspace-tree", "workspace-repositories", "workspace-config"],
@@ -72,6 +73,7 @@ export default {
 				"server-hub",
 				"current-issue",
 				"chunk-plans",
+				"issue-documents",
 			],
 		}).map(([component, dependencies]) => ({
 			name: `${component}-component-edges`,
@@ -112,6 +114,12 @@ export default {
 			severity: "error",
 			from: { path: "^src/components/server-hub/" },
 			to: { path: "^src/components/configuration/", dependencyTypesNot: ["type-only"] },
+		},
+		{
+			name: "http-issue-documents-types-only",
+			severity: "error",
+			from: { path: "^src/components/http-api/" },
+			to: { path: "^src/components/issue-documents/", dependencyTypesNot: ["type-only"] },
 		},
 		{
 			name: "http-catalog-types-only",

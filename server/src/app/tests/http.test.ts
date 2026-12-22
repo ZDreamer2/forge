@@ -30,6 +30,8 @@ test("HTTP page and API operations have consistent routing failures", async (t) 
 		prototypeDirectory,
 		listChunkPlans: async () => ({ status: "none", issue: null, stale: false, entries: [], defaultPlanPath: null }),
 		catalogRequests: { run: (work) => work(new AbortController().signal, (pending) => pending) },
+		readIssueDocuments: async () => ({ status: "none", issue: null, stale: false, documents: null }),
+		issueDocumentRequests: { run: (work) => work(new AbortController().signal, (pending) => pending) },
 		listIssueChoices: async () => ({ status: "unavailable", plansDirectory: null, entries: [] }),
 		selectCurrentIssue: async () => {
 			throw new Error("Unexpected current issue write");
@@ -87,9 +89,11 @@ test("HTTP page and API operations have consistent routing failures", async (t) 
 	});
 	const headers = { host: "127.0.0.1:43210" };
 	for (const method of ["GET", "HEAD"]) {
-		const catalog = await app.request("/api/issues/current/chunk-plans", { method, headers });
-		assert.equal(catalog.status, 200);
-		assert.equal(catalog.headers.get("cache-control"), "no-store");
+		for (const path of ["/api/issues/current/chunk-plans", "/api/issues/current/documents"]) {
+			const response = await app.request(path, { method, headers });
+			assert.equal(response.status, 200);
+			assert.equal(response.headers.get("cache-control"), "no-store");
+		}
 		assert.equal((await app.request("/api/issues/current", { method, headers })).status, 200);
 		assert.equal((await app.request("/api/issues/choices", { method, headers })).status, 200);
 	}
@@ -117,6 +121,9 @@ test("HTTP page and API operations have consistent routing failures", async (t) 
 		"/api/current-issue/chunk-plans",
 		"/api/issues/42",
 		"/api/issues/42/chunk-plans",
+		"/api/current-issue/documents",
+		"/api/issues/42/documents",
+		"/api/issues/current/documents/IssueSpec.md",
 		"/api/server-hub/servers",
 		"/assets/missing.js",
 		"/assets/%2fsecret.js",
@@ -136,6 +143,7 @@ test("HTTP page and API operations have consistent routing failures", async (t) 
 		"/api/workspace",
 		"/api/changes",
 		"/api/issues/current/chunk-plans",
+		"/api/issues/current/documents",
 		"/api/issues/choices",
 		"/api/changes/analysis",
 		"/api/changes/file",
@@ -230,6 +238,8 @@ test("access rejection precedes all paths and unexpected failures reveal no diag
 	const app = createHttpApp({
 		listChunkPlans: async () => ({ status: "none", issue: null, stale: false, entries: [], defaultPlanPath: null }),
 		catalogRequests: { run: (work) => work(new AbortController().signal, (pending) => pending) },
+		readIssueDocuments: async () => ({ status: "none", issue: null, stale: false, documents: null }),
+		issueDocumentRequests: { run: (work) => work(new AbortController().signal, (pending) => pending) },
 		listIssueChoices: async () => ({ status: "unavailable", plansDirectory: null, entries: [] }),
 		selectCurrentIssue: async () => {
 			throw new Error("Unexpected current issue write");
@@ -297,6 +307,7 @@ test("access rejection precedes all paths and unexpected failures reveal no diag
 		"/api/workspace",
 		"/api/changes",
 		"/api/issues/current/chunk-plans",
+		"/api/issues/current/documents",
 		"/api/changes/analysis",
 		"/api/changes/file",
 		"/api/changes/file/content",

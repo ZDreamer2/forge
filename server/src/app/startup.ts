@@ -15,6 +15,7 @@ import { CurrentIssueTargetChangedError, createConfiguration } from "../componen
 import { createIssueChoices, resolveCurrentIssue } from "../components/current-issue/index.ts";
 import { loadGuideExtensions } from "../components/guide-extensions/index.ts";
 import { type CurrentIssueRouteDeps, resolveWorkspaceGuidance } from "../components/http-api/index.ts";
+import { createIssueDocuments } from "../components/issue-documents/index.ts";
 import { createSelectedHub, createServerHub, type SelectedHubSource } from "../components/server-hub/index.ts";
 import { AnalysisHandlerError, createTreeAnalyzer } from "../components/tree-analysis/index.ts";
 import { loadWorkspaceConfig, rootedCodebases } from "../components/workspace-config/index.ts";
@@ -110,6 +111,7 @@ export async function start(options: Options) {
 	const analysis = createAnalysis();
 	const fileRequests = createFileRequests();
 	const chunkPlans = createChunkPlans({ root: config.root, repositories });
+	const issueDocuments = createIssueDocuments({ root: config.root, repositories });
 	const issueChoices = createIssueChoices({ root: config.root, developer: config.developer });
 	const issueChoiceRequests = createRequestRuns({ operation: "Issue choices" });
 	const issueWrites = new Set<Promise<unknown>>();
@@ -138,6 +140,7 @@ export async function start(options: Options) {
 		acceptingIssueWrites = false;
 		await Promise.all([issueChoiceRequests.close(), Promise.allSettled(issueWrites)]);
 	}
+	const issueDocumentRequests = createRequestRuns({ operation: "Issue documents" });
 	const catalogRequests = createRequestRuns({ operation: "ChunkPlan catalog" });
 	const changesRequests = createRequestRuns({ operation: "Workspace changes" });
 	const gitLabLinkRequests = createRequestRuns({ operation: "GitLab link resolution" });
@@ -184,6 +187,8 @@ export async function start(options: Options) {
 			...snapshot,
 			reloadConfiguration,
 			catalogRequests,
+			issueDocumentRequests,
+			readIssueDocuments: (signal, context) => issueDocuments.read(context, signal),
 			listChunkPlans: (signal, context) => chunkPlans.list(context, signal),
 			inspectCurrentIssue: () => resolveCurrentIssue(config.root, configuration.observeCurrentIssue()),
 			listIssueChoices: (clientSignal) =>
@@ -244,6 +249,7 @@ export async function start(options: Options) {
 					changesRequests.close(),
 					gitLabLinkRequests.close(),
 					catalogRequests.close(),
+					issueDocumentRequests.close(),
 					collection.close(),
 					listener?.close(),
 					hub?.close(),
@@ -269,6 +275,7 @@ export async function start(options: Options) {
 			changesRequests.close(),
 			gitLabLinkRequests.close(),
 			catalogRequests.close(),
+			issueDocumentRequests.close(),
 			collection.close(),
 			listener?.close(),
 			hub?.close(),

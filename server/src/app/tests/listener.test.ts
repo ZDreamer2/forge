@@ -81,6 +81,8 @@ test("real adapter preserves Host and Origin restrictions including spoofed forw
 			createHttpApp({
 				listChunkPlans: async () => ({ status: "none", issue: null, stale: false, entries: [], defaultPlanPath: null }),
 				catalogRequests: { run: (work) => work(new AbortController().signal, (pending) => pending) },
+				readIssueDocuments: async () => ({ status: "none", issue: null, stale: false, documents: null }),
+				issueDocumentRequests: { run: (work) => work(new AbortController().signal, (pending) => pending) },
 				listIssueChoices: async () => ({ status: "unavailable", plansDirectory: null, entries: [] }),
 				selectCurrentIssue: async () => {
 					throw new Error("Unexpected current issue write");

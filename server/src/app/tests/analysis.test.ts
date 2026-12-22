@@ -139,6 +139,8 @@ test("a failed size candidate aborts and drains the other probe before releasing
 		guidance: { workspace: [], codebases: {} },
 		listChunkPlans: async () => ({ status: "none", issue: null, stale: false, entries: [], defaultPlanPath: null }),
 		catalogRequests: { run: (work) => work(new AbortController().signal, (pending) => pending) },
+		readIssueDocuments: async () => ({ status: "none", issue: null, stale: false, documents: null }),
+		issueDocumentRequests: { run: (work) => work(new AbortController().signal, (pending) => pending) },
 		listIssueChoices: async () => ({ status: "unavailable", plansDirectory: null, entries: [] }),
 		selectCurrentIssue: async () => {
 			throw new Error("Unexpected current issue write");
@@ -228,6 +230,8 @@ test("shutdown keeps a cancelled analysis registered until its source probe is r
 		guidance: { workspace: [], codebases: {} },
 		listChunkPlans: async () => ({ status: "none", issue: null, stale: false, entries: [], defaultPlanPath: null }),
 		catalogRequests: { run: (work) => work(new AbortController().signal, (pending) => pending) },
+		readIssueDocuments: async () => ({ status: "none", issue: null, stale: false, documents: null }),
+		issueDocumentRequests: { run: (work) => work(new AbortController().signal, (pending) => pending) },
 		listIssueChoices: async () => ({ status: "unavailable", plansDirectory: null, entries: [] }),
 		selectCurrentIssue: async () => {
 			throw new Error("Unexpected current issue write");

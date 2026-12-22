@@ -230,3 +230,24 @@ export type ChunkPlanCatalog = {
 	entries: ChunkPlanEntry[];
 	defaultPlanPath: string | null;
 };
+export type IssueDocumentUnreadableReason =
+	| "too_large"
+	| "binary"
+	| "encoding"
+	| "not_regular"
+	| "unsafe"
+	| "unreadable";
+export type IssueDocument =
+	| { status: "available"; path: string; content: string }
+	| { status: "missing"; path: string }
+	| { status: "unreadable"; path: string; reason: "too_large"; limitBytes: number }
+	| { status: "unreadable"; path: string; reason: Exclude<IssueDocumentUnreadableReason, "too_large"> };
+export type CurrentIssueDocuments =
+	| {
+			status: "available";
+			issue: NonNullable<CurrentIssueContext["issue"]>;
+			stale: boolean;
+			documents: { roadmap: IssueDocument; spec: IssueDocument };
+	  }
+	| { status: "unlistable"; issue: NonNullable<CurrentIssueContext["issue"]>; stale: boolean; documents: null }
+	| { status: "none" | "unavailable"; issue: null; stale: boolean; documents: null };

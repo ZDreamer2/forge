@@ -10,6 +10,7 @@ import { type TestContext, test } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 import type {
 	ChunkPlanCatalog,
+	CurrentIssueDocuments,
 	WorkspaceAnalysis,
 	WorkspaceChanges,
 	WorkspaceFileDiff,
@@ -190,7 +191,7 @@ test("shutdown drains an admitted current issue write after its HTTP client disc
 	assert.deepEqual(JSON.parse(await readFile(statePath, "utf8")), { current_issue: { directory: selected } });
 });
 
-test("ChunkPlan catalog follows accepted reload scope and leaves exact-path comparisons independent", async (t) => {
+test("catalog and documents follow accepted reloads while exact-path comparisons stay independent", async (t) => {
 	const input = await fixture(t);
 	const issueA = "plans/30476-A",
 		issueB = "plans/72-B";
@@ -198,6 +199,13 @@ test("ChunkPlan catalog follows accepted reload scope and leaves exact-path comp
 		planB = `${issueB}/10-B/ChunkPlan.md`;
 	for (const path of [planA, planB])
 		await writeFixtureFile(join(input.root, path), "# Plan\n\n## Files\n\n- CREATE `new.txt`\n  - New content\n");
+	const roadmap = `${issueA}/IssueRoadmap.md`;
+	const spec = `${issueB}/IssueSpec.md`;
+	await writeFile(join(input.root, roadmap), "Initial");
+	await writeFile(join(input.root, spec), "Second");
+	execFileSync("git", ["-C", input.root, "add", "plans"]);
+	const status = () =>
+		execFileSync("git", ["-C", input.root, "--no-optional-locks", "status", "--porcelain=v1", "--", "plans"]);
 	const statePath = join(input.root, "docs/forge/workspace/.local/state.json");
 	await writeFixtureFile(statePath, JSON.stringify({ current_issue: { directory: issueA } }));
 	const server = await start(input.options);
@@ -207,16 +215,35 @@ test("ChunkPlan catalog follows accepted reload scope and leaves exact-path comp
 		assert.equal(response.status, 200);
 		return response.json() as Promise<ChunkPlanCatalog>;
 	};
+	const documents = async () => {
+		const response = await fetch(`${server.address}/api/issues/current/documents`);
+		assert.equal(response.status, 200);
+		return response.json() as Promise<CurrentIssueDocuments>;
+	};
+	const before = status();
 	assert.equal((await list()).defaultPlanPath, planA);
+	const initial = await documents();
+	assert.equal(initial.status, "available");
+	assert.deepEqual(initial.documents.roadmap, { status: "available", path: roadmap, content: "Initial" });
+	assert.deepEqual(initial.documents.spec, { status: "missing", path: `${issueA}/IssueSpec.md` });
+	assert.deepEqual(status(), before);
+	await writeFile(join(input.root, roadmap), "Edited");
+	const edited = status();
 	await writeFile(statePath, JSON.stringify({ current_issue: { directory: issueB } }));
 	assert.equal((await list()).defaultPlanPath, planA);
+	assert.deepEqual((await documents()).documents?.roadmap, { status: "available", path: roadmap, content: "Edited" });
 	await reloadAt(server.address);
 	const accepted = await list();
 	assert.equal(accepted.defaultPlanPath, planB);
 	assert.equal(accepted.issue?.id, "72");
+	const switched = await documents();
+	assert.deepEqual(switched.issue, accepted.issue);
+	assert.equal(switched.stale, false);
+	assert.deepEqual(switched.documents?.spec, { status: "available", path: spec, content: "Second" });
 	await writeFile(statePath, "{broken");
 	await reloadAt(server.address);
 	assert.deepEqual(await list(), { ...accepted, stale: true });
+	assert.deepEqual(await documents(), { ...switched, stale: true });
 	const analysis = await fetch(
 		`${server.address}/api/changes/analysis?comparison=chunk-plan&planPath=${encodeURIComponent(planA)}`,
 	);
@@ -226,6 +253,8 @@ test("ChunkPlan catalog follows accepted reload scope and leaves exact-path comp
 	await rm(statePath);
 	await reloadAt(server.address);
 	assert.equal((await list()).status, "none");
+	assert.deepEqual(await documents(), { status: "none", issue: null, stale: false, documents: null });
+	assert.deepEqual(status(), edited);
 });
 
 test("startup loads one configuration and publishes an ordered repository snapshot without per-request effects", async (t) => {
