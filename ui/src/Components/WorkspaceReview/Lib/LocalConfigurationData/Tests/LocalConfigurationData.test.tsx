@@ -8,7 +8,7 @@ import type { PropsWithChildren } from "react";
 import { expect, it, vi } from "vitest";
 import { configurationReloadResult } from "../../../../../Lib/Testing/Testing";
 import { ForgeTheme } from "../../../../ForgeTheme/ForgeTheme";
-import { ServerSwitcher } from "../../../Components/ServerSwitcher/ServerSwitcher";
+import { WorkspaceSidebar } from "../../../Components/WorkspaceSidebar/WorkspaceSidebar";
 import { useChunkPlans } from "../../ChunkPlansData/ChunkPlansData";
 import { useCurrentIssue } from "../../CurrentIssueData/CurrentIssueData";
 import { useLocalConfigurationActions } from "../LocalConfigurationData";
@@ -184,7 +184,7 @@ it("retires a pre-reload catalog read and publishes the accepted catalog without
 	try {
 		render(
 			<ForgeTheme env="test">
-				<ServerSwitcher workspaceIdentity="Workspace" />
+				<WorkspaceSidebar open overlay={false} onCollapse={() => {}} collapseRef={null} />
 			</ForgeTheme>,
 			{ wrapper },
 		);

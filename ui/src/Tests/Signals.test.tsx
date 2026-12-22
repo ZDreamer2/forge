@@ -286,7 +286,8 @@ it("retains interactive messages during refresh and failure, replaces them only 
 	network.use(http.get("http://localhost/api/changes/analysis", ({ request }) => pending.handle(request)));
 	await user.click(screen.getByRole("button", { name: "Refresh workspace" }));
 	await waitFor(() => expect(pending.request).toBeDefined());
-	expect(navigator().getByRole("status")).toHaveTextContent("Updating");
+	const header = within(document.querySelector("header[data-workspace-header]") as HTMLElement);
+	expect(header.getByRole("status", { name: "Refresh status" })).toHaveTextContent("Updating…");
 	expect(messages().getAllByText("Repeated concern")).toHaveLength(2);
 	await user.click(viewer().getByRole("button", { name: "Hide signal details" }));
 	await user.click(navigator().getByRole("button", { name: "Inspect notices for src" }));

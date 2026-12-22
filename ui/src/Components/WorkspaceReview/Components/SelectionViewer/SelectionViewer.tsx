@@ -139,7 +139,7 @@ export function SelectionViewer({
 										? "This path is absent from the accepted commit comparison."
 										: "This entry is unavailable in the requested comparison. It may have disappeared since the previous observation."}
 						</p>
-						<p>Use Refresh beside the comparison selector to retry.</p>
+						<p>Use Refresh in the workspace header to retry.</p>
 					</div>
 				) : !selected ? (
 					<div className={styles.orientation}>

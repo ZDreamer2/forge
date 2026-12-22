@@ -446,7 +446,7 @@ it("refreshes an older summary and patch through the workspace Refresh", async (
 		}),
 	);
 	const user = start();
-	await screen.findByText(/Use Refresh beside the comparison selector/);
+	await screen.findByText(/Use Refresh in the workspace header/);
 	await user.click(screen.getByRole("button", { name: "Refresh workspace" }));
 	await waitFor(() => {
 		expect(reads.analysis).toBe(2);

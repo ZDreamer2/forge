@@ -1,12 +1,11 @@
 import type { GitLabMrSelection } from "@forge/api-contract";
-import { Button, Tooltip } from "@mantine/core";
-import { type CSSProperties, useEffect, useMemo, useRef, useState } from "react";
+import { ActionIcon, Button, Tooltip } from "@mantine/core";
+import { type CSSProperties, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ChangesNavigator } from "./Components/ChangesNavigator/ChangesNavigator";
 import { ComparisonPicker } from "./Components/ComparisonPicker/ComparisonPicker";
 import { CurrentIssue } from "./Components/CurrentIssue/CurrentIssue";
 import { SelectionViewer, SelectionViewerScope } from "./Components/SelectionViewer/SelectionViewer";
-import { ServerSwitcher } from "./Components/ServerSwitcher/ServerSwitcher";
-import emblem from "./Internal/Assets/forge-emblem.svg";
+import { WorkspaceSidebar } from "./Components/WorkspaceSidebar/WorkspaceSidebar";
 import { analyzeChanges, importanceOf, initialFilters, resolveSelection } from "./Internal/changeAnalysis";
 import {
 	type ComparisonSelection,
@@ -14,6 +13,14 @@ import {
 	comparisonLabel,
 	workingChanges,
 } from "./Internal/comparisonSelection";
+import {
+	changesBounds,
+	narrowViewport,
+	readPreference,
+	savePreference,
+	usePaneWidth,
+	workspaceBounds,
+} from "./Internal/layoutPreferences";
 import type { PathRequest } from "./Internal/pathRequest";
 import { analyzeSignals } from "./Internal/signalAnalysis";
 import { useChangeSetAnalysis } from "./Lib/ChangeSetData/ChangeSetData";
@@ -24,6 +31,9 @@ import { useWorkspaceIdentity } from "./Lib/WorkspaceData/WorkspaceData";
 import styles from "./WorkspaceReview.module.css";
 
 export type { ComparisonSelection };
+
+const collapsedKey = "forge-workspace-sidebar-collapsed";
+const modalSelector = '[role="dialog"][aria-modal="true"], dialog[open]';
 
 type ScopedPathRequest = PathRequest & { comparison: string };
 
@@ -62,21 +72,13 @@ export function WorkspaceReview({
 		configuration.savingIssue ||
 		configuration.reloading;
 	const [filters, setFilters] = useState(initialFilters);
-	const [showFolderCounters, setShowFolderCounters] = useState(() => {
-		try {
-			return localStorage.getItem("forge-folder-counters") === "true";
-		} catch {
-			return false;
-		}
-	});
+	const [showFolderCounters, setShowFolderCounters] = useState(
+		() => readPreference("forge-folder-counters") === "true",
+	);
 	function toggleFolderCounters() {
 		const visible = !showFolderCounters;
 		setShowFolderCounters(visible);
-		try {
-			localStorage.setItem("forge-folder-counters", String(visible));
-		} catch {
-			// The session preference survives even when browser storage is unavailable.
-		}
+		savePreference("forge-folder-counters", visible);
 	}
 	const [inspectionRequest, setInspectionRequest] = useState<ScopedPathRequest>();
 	const [revealRequest, setRevealRequest] = useState<ScopedPathRequest>();
@@ -84,17 +86,32 @@ export function WorkspaceReview({
 	const [copyFeedback, setCopyFeedback] = useState("");
 	const copyAttempt = useRef(0);
 	const [viewport, setViewport] = useState(() => window.innerWidth);
-	const [sidebarWidth, setSidebarWidth] = useState(() => {
-		try {
-			const saved = Number(window.localStorage.getItem("forge-sidebar-width"));
-			return Number.isFinite(saved) && saved > 0 ? saved : Math.max(480, window.innerWidth * 0.4);
-		} catch {
-			return Math.max(480, window.innerWidth * 0.4);
+	const [collapsed, setCollapsed] = useState(() => readPreference(collapsedKey) === "true");
+	const [overlayOpen, setOverlayOpen] = useState(false);
+	const narrow = viewport <= narrowViewport;
+	const sidebarOpen = narrow ? overlayOpen : !collapsed;
+	const rail = usePaneWidth("forge-workspace-sidebar-width", workspaceBounds(viewport));
+	const changes = usePaneWidth(
+		"forge-sidebar-width",
+		changesBounds(viewport - (!narrow && sidebarOpen ? rail.width : 0)),
+	);
+	const showRef = useRef<HTMLButtonElement>(null);
+	const collapseRef = useRef<HTMLButtonElement>(null);
+	const focusToggle = useRef(false);
+	function toggleSidebar() {
+		focusToggle.current = true;
+		if (narrow) setOverlayOpen(!overlayOpen);
+		else {
+			setCollapsed(!collapsed);
+			savePreference(collapsedKey, !collapsed);
 		}
-	});
-	const sidebarMin = Math.min(240, Math.floor(viewport * 0.55));
-	const sidebarMax = Math.max(sidebarMin, viewport - 5 - Math.min(360, viewport * 0.4));
-	const width = Math.max(sidebarMin, Math.min(sidebarMax, sidebarWidth));
+	}
+	useLayoutEffect(() => {
+		if (!focusToggle.current) return;
+		focusToggle.current = false;
+		(sidebarOpen ? collapseRef : showRef).current?.focus();
+	}, [sidebarOpen]);
+
 	// memo-reason: canonical subtree and repository summaries traverse all entries;
 	// divider drags and clipboard acknowledgements must reuse the same derived facts.
 	const review = useMemo(
@@ -106,7 +123,10 @@ export function WorkspaceReview({
 	const signals = useMemo(() => analyzeSignals(changeAnalysis), [changeAnalysis]);
 
 	useEffect(() => {
-		const resize = () => setViewport(window.innerWidth);
+		const resize = () => {
+			setViewport(window.innerWidth);
+			if (window.innerWidth > narrowViewport) setOverlayOpen(false);
+		};
 		window.addEventListener("resize", resize);
 		return () => window.removeEventListener("resize", resize);
 	}, []);
@@ -122,16 +142,6 @@ export function WorkspaceReview({
 			setCopyFeedback("");
 		}
 	}, [identity]);
-
-	function resizeSidebar(next: number) {
-		const preferred = Math.max(sidebarMin, Math.min(sidebarMax, next));
-		setSidebarWidth(preferred);
-		try {
-			window.localStorage.setItem("forge-sidebar-width", String(preferred));
-		} catch {
-			// Storage can be unavailable; the current view must still resize.
-		}
-	}
 
 	function inspect(path: string, reveal = false) {
 		const request = { path, occurrence: ++requestOccurrence.current, comparison: identity };
@@ -192,6 +202,13 @@ export function WorkspaceReview({
 			return tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || element.isContentEditable;
 		};
 		const onKeyDown = (event: KeyboardEvent) => {
+			if (overlayOpen) {
+				if (event.key === "Escape" && !document.querySelector(modalSelector)) {
+					focusToggle.current = true;
+					setOverlayOpen(false);
+				}
+				return;
+			}
 			if (
 				!event.ctrlKey ||
 				event.altKey ||
@@ -201,7 +218,7 @@ export function WorkspaceReview({
 			) {
 				return;
 			}
-			if (document.querySelector('[role="dialog"][aria-modal="true"], dialog[open]')) return;
+			if (document.querySelector(modalSelector)) return;
 			if (isEditable(event.target) || isEditable(document.activeElement)) return;
 			if (!copyablePath) return;
 			event.preventDefault();
@@ -209,7 +226,7 @@ export function WorkspaceReview({
 		};
 		window.addEventListener("keydown", onKeyDown);
 		return () => window.removeEventListener("keydown", onKeyDown);
-	}, [copyablePath]);
+	}, [copyablePath, overlayOpen]);
 
 	function openMr(selection: GitLabMrSelection, link: string) {
 		const next = comparisonIdentity(selection);
@@ -230,230 +247,252 @@ export function WorkspaceReview({
 	};
 
 	return (
-		<main className={styles.review} style={{ "--sidebar-width": `${width}px` } as CSSProperties}>
-			<header className={styles.header} data-workspace-header>
-				<img className={styles.emblem} src={emblem} alt="Forge" width={34} height={36} />
-				<ServerSwitcher
-					workspaceIdentity={
-						<h1 className={styles.identity} title={workspace.data?.workspace.root}>
-							{workspace.data?.workspace.name ?? "Workspace"}
-						</h1>
-					}
-				/>
-				<CurrentIssue
-					context={issueData.data}
-					failed={issueData.isError || issueData.reloadFailed}
-					saving={configuration.savingIssue}
-					reloading={configuration.reloading}
-					onSelect={configuration.selectIssue}
-				/>
-				<Tooltip
-					label={
-						<ul className={styles.shortcuts}>
-							<li>
-								<kbd>Click name</kbd>
-								<span>Select or clear selection</span>
-							</li>
-							<li>
-								<kbd>Ctrl+Click name</kbd>
-								<span>Select and copy path</span>
-							</li>
-							<li>
-								<kbd>Ctrl + `</kbd>
-								<span>Copy selected file or folder path</span>
-							</li>
-							<li>
-								<kbd>Ctrl+Click triangle</kbd>
-								<span>Expand folder and all matching descendants</span>
-							</li>
-							<li>
-								<kbd>Click path</kbd>
-								<span>Copy path prefix</span>
-							</li>
-							<li>
-								<kbd>Drag path</kbd>
-								<span>Select text</span>
-							</li>
-							<li>
-								<kbd>Enter / Space</kbd>
-								<span>Activate focused control</span>
-							</li>
-							<li>
-								<kbd>Left / Right</kbd>
-								<span>Resize focused divider</span>
-							</li>
-							<li>
-								<kbd>Escape</kbd>
-								<span>Dismiss help</span>
-							</li>
-						</ul>
-					}
-					events={{ hover: true, focus: true, touch: false }}
-					classNames={{ tooltip: styles.helpTooltip }}
-				>
-					<Button className={styles.help} variant="subtle" size="compact-xs" color="gray" aria-label="Keyboard help">
-						⌨︎
-					</Button>
-				</Tooltip>
-			</header>
-
-			<ChangesNavigator
-				showFolderCounters={showFolderCounters}
-				onToggleFolderCounters={toggleFolderCounters}
-				comparisonKey={identity}
-				comparisonControl={
-					<ComparisonPicker
-						selection={comparison}
-						address={address}
-						initialMrLink={resolvedLink?.identity === identity ? resolvedLink.link : undefined}
-						onOpenMr={openMr}
-						pinChanged={changeSetData.pinChanged}
-						workspace={workspace.data}
-						workspaceFailed={workspace.isError}
-						invalid={!!invalidSelection}
-						catalog={chunkPlans.catalog.data}
-						failed={chunkPlans.catalog.isError}
-						pending={chunkPlans.catalog.isFetching}
-						onSelect={(selection) => onComparisonChange?.(selection)}
-						onRetry={() => void chunkPlans.refresh()}
-					/>
-				}
-				recovery={
-					<>
-						{invalidSelection ? (
-							<div role="alert">
-								Invalid comparison or selection address.{" "}
-								<Button size="compact-xs" onClick={() => onComparisonChange?.(workingChanges)}>
-									Working Changes
-								</Button>
-							</div>
-						) : analysis.isError ? (
-							<div className={styles.analysisError} role="alert">
-								{analysis.data ? "Change summary is stale. " : ""}
-								{changeSetData.localUnavailable ? (
-									<>
-										{comparisonLabel(comparison)} is unavailable. If Git objects are missing, fetch them locally outside
-										Forge before retrying.{" "}
-									</>
-								) : (
-									"Could not load change summary. "
-								)}
-								<Button
-									size="compact-xs"
-									disabled={analysis.isFetching || changeSetData.refreshing}
-									onClick={() => void changeSetData.refresh()}
-								>
-									Retry changes
-								</Button>
-								<span>Change comparison using the selector.</span>
-							</div>
-						) : analysis.isFetching && !refreshing ? (
-							<p role="status">{analysis.data ? "Updating…" : "Loading changes…"}</p>
-						) : null}
-						{workspace.isError && (
-							<div role="alert">
-								{workspace.data ? "Workspace identity is stale. " : ""}Could not load workspace identity.{" "}
-								<Button size="compact-xs" onClick={() => void workspaceData.refresh()}>
-									Retry workspace
-								</Button>
-							</div>
-						)}
-						{!invalidSelection &&
-							analysis.data?.diagnostics?.map((diagnostic, index) => (
-								<div key={"path" in diagnostic ? diagnostic.path : index}>
-									{"path" in diagnostic ? (
-										<button
-											type="button"
-											aria-label={`Select ${diagnostic.path}`}
-											onClick={() => select(diagnostic.path, false)}
-										>
-											{diagnostic.path}
-										</button>
-									) : (
-										<strong>Files entry {diagnostic.entry}</strong>
-									)}{" "}
-									· {diagnostic.action}: {diagnostic.message}
-								</div>
-							))}
-					</>
-				}
-				review={review}
-				analysis={invalidSelection ? undefined : analysis.data}
-				identity={workspace.data}
-				filters={filters}
-				onFiltersChange={setFilters}
-				selectedPath={selectedPath}
-				onSelect={select}
-				signals={signals}
-				onInspect={inspect}
-				revealRequest={revealRequest?.comparison === identity ? revealRequest : undefined}
-				onRefresh={() => void refresh()}
-				updating={updating}
-				refreshing={refreshing}
-			/>
-			<hr
-				className={styles.divider}
-				tabIndex={0}
-				aria-label="Resize changes sidebar"
-				aria-orientation="vertical"
-				aria-valuemin={sidebarMin}
-				aria-valuemax={sidebarMax}
-				aria-valuenow={Math.round(width)}
-				onPointerDown={(event) => {
-					event.currentTarget.setPointerCapture(event.pointerId);
-					event.preventDefault();
-				}}
-				onPointerMove={(event) => {
-					if (event.currentTarget.hasPointerCapture(event.pointerId)) resizeSidebar(event.clientX);
-				}}
-				onPointerUp={(event) => {
-					if (event.currentTarget.hasPointerCapture(event.pointerId))
-						event.currentTarget.releasePointerCapture(event.pointerId);
-				}}
-				onKeyDown={(event) => {
-					if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
+		<div
+			className={styles.shell}
+			data-workspace-shell
+			style={
+				{ "--workspace-sidebar-width": `${rail.width}px`, "--sidebar-width": `${changes.width}px` } as CSSProperties
+			}
+		>
+			{overlayOpen && (
+				<div
+					className={styles.backdrop}
+					data-workspace-backdrop
+					onPointerDown={(event) => {
+						// The default mouse action would blur the newly focused Show button.
 						event.preventDefault();
-						resizeSidebar(width + (event.key === "ArrowLeft" ? -20 : 20));
-					}
-				}}
+						toggleSidebar();
+					}}
+				/>
+			)}
+			<WorkspaceSidebar open={sidebarOpen} overlay={overlayOpen} collapseRef={collapseRef} onCollapse={toggleSidebar} />
+			<hr
+				{...rail.divider}
+				hidden={!sidebarOpen}
+				className={styles.railDivider}
+				aria-label="Resize workspace sidebar"
 			/>
-			<SelectionViewerScope>
-				<div className={styles.details}>
-					{copyFeedback && (
-						<div className={styles.copyError}>
-							<span role="alert">{copyFeedback}</span>
-							<Button size="compact-xs" variant="subtle" onClick={() => setCopyFeedback("")}>
-								Dismiss
-							</Button>
+			<div className={styles.workspaceBody} inert={overlayOpen}>
+				<header className={styles.header} data-workspace-header>
+					{!sidebarOpen && (
+						<ActionIcon ref={showRef} variant="subtle" color="gray" aria-label="Show sidebar" onClick={toggleSidebar}>
+							»
+						</ActionIcon>
+					)}
+					<Tooltip label="Refresh workspace changes, current issue and local configuration.">
+						<ActionIcon
+							variant="subtle"
+							color="gray"
+							size="sm"
+							aria-label="Refresh workspace"
+							disabled={updating}
+							onClick={() => void refresh()}
+						>
+							↻
+						</ActionIcon>
+					</Tooltip>
+					<h1 className={styles.identity} title={workspace.data?.workspace.root}>
+						{workspace.data?.workspace.name ?? "Workspace"}
+					</h1>
+					<span aria-hidden="true" className={styles.separator}>
+						/
+					</span>
+					<CurrentIssue
+						context={issueData.data}
+						failed={issueData.isError || issueData.reloadFailed}
+						saving={configuration.savingIssue}
+						reloading={configuration.reloading}
+						onSelect={configuration.selectIssue}
+					/>
+					<span className={styles.refreshStatus} aria-live="polite">
+						{refreshing && (
+							<span role="status" aria-label="Refresh status">
+								Updating…
+							</span>
+						)}
+					</span>
+					<Tooltip
+						label={
+							<ul className={styles.shortcuts}>
+								<li>
+									<kbd>Click name</kbd>
+									<span>Select or clear selection</span>
+								</li>
+								<li>
+									<kbd>Ctrl+Click name</kbd>
+									<span>Select and copy path</span>
+								</li>
+								<li>
+									<kbd>Ctrl + `</kbd>
+									<span>Copy selected file or folder path</span>
+								</li>
+								<li>
+									<kbd>Ctrl+Click triangle</kbd>
+									<span>Expand folder and all matching descendants</span>
+								</li>
+								<li>
+									<kbd>Click path</kbd>
+									<span>Copy path prefix</span>
+								</li>
+								<li>
+									<kbd>Drag path</kbd>
+									<span>Select text</span>
+								</li>
+								<li>
+									<kbd>Enter / Space</kbd>
+									<span>Activate focused control</span>
+								</li>
+								<li>
+									<kbd>Left / Right</kbd>
+									<span>Resize focused divider</span>
+								</li>
+								<li>
+									<kbd>Escape</kbd>
+									<span>Dismiss help</span>
+								</li>
+							</ul>
+						}
+						events={{ hover: true, focus: true, touch: false }}
+						classNames={{ tooltip: styles.helpTooltip }}
+					>
+						<Button className={styles.help} variant="subtle" size="compact-xs" color="gray" aria-label="Keyboard help">
+							⌨︎
+						</Button>
+					</Tooltip>
+				</header>
+
+				<main className={styles.review}>
+					<ChangesNavigator
+						showFolderCounters={showFolderCounters}
+						onToggleFolderCounters={toggleFolderCounters}
+						comparisonKey={identity}
+						comparisonControl={
+							<ComparisonPicker
+								selection={comparison}
+								address={address}
+								initialMrLink={resolvedLink?.identity === identity ? resolvedLink.link : undefined}
+								onOpenMr={openMr}
+								pinChanged={changeSetData.pinChanged}
+								workspace={workspace.data}
+								workspaceFailed={workspace.isError}
+								invalid={!!invalidSelection}
+								catalog={chunkPlans.catalog.data}
+								failed={chunkPlans.catalog.isError}
+								pending={chunkPlans.catalog.isFetching}
+								onSelect={(selection) => onComparisonChange?.(selection)}
+								onRetry={() => void chunkPlans.refresh()}
+							/>
+						}
+						recovery={
+							<>
+								{invalidSelection ? (
+									<div role="alert">
+										Invalid comparison or selection address.{" "}
+										<Button size="compact-xs" onClick={() => onComparisonChange?.(workingChanges)}>
+											Working Changes
+										</Button>
+									</div>
+								) : analysis.isError ? (
+									<div className={styles.analysisError} role="alert">
+										{analysis.data ? "Change summary is stale. " : ""}
+										{changeSetData.localUnavailable ? (
+											<>
+												{comparisonLabel(comparison)} is unavailable. If Git objects are missing, fetch them locally
+												outside Forge before retrying.{" "}
+											</>
+										) : (
+											"Could not load change summary. "
+										)}
+										<Button
+											size="compact-xs"
+											disabled={analysis.isFetching || changeSetData.refreshing}
+											onClick={() => void changeSetData.refresh()}
+										>
+											Retry changes
+										</Button>
+										<span>Change comparison using the selector.</span>
+									</div>
+								) : analysis.isFetching && !refreshing ? (
+									<p role="status">{analysis.data ? "Updating…" : "Loading changes…"}</p>
+								) : null}
+								{workspace.isError && (
+									<div role="alert">
+										{workspace.data ? "Workspace identity is stale. " : ""}Could not load workspace identity.{" "}
+										<Button size="compact-xs" onClick={() => void workspaceData.refresh()}>
+											Retry workspace
+										</Button>
+									</div>
+								)}
+								{!invalidSelection &&
+									analysis.data?.diagnostics?.map((diagnostic, index) => (
+										<div key={"path" in diagnostic ? diagnostic.path : index}>
+											{"path" in diagnostic ? (
+												<button
+													type="button"
+													aria-label={`Select ${diagnostic.path}`}
+													onClick={() => select(diagnostic.path, false)}
+												>
+													{diagnostic.path}
+												</button>
+											) : (
+												<strong>Files entry {diagnostic.entry}</strong>
+											)}{" "}
+											· {diagnostic.action}: {diagnostic.message}
+										</div>
+									))}
+							</>
+						}
+						review={review}
+						analysis={invalidSelection ? undefined : analysis.data}
+						identity={workspace.data}
+						filters={filters}
+						onFiltersChange={setFilters}
+						selectedPath={selectedPath}
+						onSelect={select}
+						signals={signals}
+						onInspect={inspect}
+						revealRequest={revealRequest?.comparison === identity ? revealRequest : undefined}
+					/>
+					<hr {...changes.divider} className={styles.divider} aria-label="Resize changes sidebar" />
+					<SelectionViewerScope>
+						<div className={styles.details}>
+							{copyFeedback && (
+								<div className={styles.copyError}>
+									<span role="alert">{copyFeedback}</span>
+									<Button size="compact-xs" variant="subtle" onClick={() => setCopyFeedback("")}>
+										Dismiss
+									</Button>
+								</div>
+							)}
+							{!invalidSelection && analysis.data ? (
+								<SelectionViewer
+									comparison={comparison}
+									diagnostics={analysis.data.diagnostics}
+									pin={pin}
+									review={review}
+									selectedPath={selectedPath}
+									codebases={analysis.data.codebases}
+									guidance={analysis.data.guidance}
+									onCopyPath={copyPath}
+									signals={signals}
+									inspectionRequest={inspectionRequest?.comparison === identity ? inspectionRequest : undefined}
+									onInspect={inspect}
+									onSourceNavigate={inspect}
+									onFolderNavigate={(path) => {
+										if (path !== selectedPath) select(path, false);
+									}}
+									onReveal={(path) => inspect(path, true)}
+								/>
+							) : (
+								<p>
+									{comparison.kind === "chunk-plan" ? "ChunkPlan · Synthetic preview. " : ""}
+									{invalidSelection ? "Invalid comparison address." : "Waiting for change analysis."}
+								</p>
+							)}
 						</div>
-					)}
-					{!invalidSelection && analysis.data ? (
-						<SelectionViewer
-							comparison={comparison}
-							diagnostics={analysis.data.diagnostics}
-							pin={pin}
-							review={review}
-							selectedPath={selectedPath}
-							codebases={analysis.data.codebases}
-							guidance={analysis.data.guidance}
-							onCopyPath={copyPath}
-							signals={signals}
-							inspectionRequest={inspectionRequest?.comparison === identity ? inspectionRequest : undefined}
-							onInspect={inspect}
-							onSourceNavigate={inspect}
-							onFolderNavigate={(path) => {
-								if (path !== selectedPath) select(path, false);
-							}}
-							onReveal={(path) => inspect(path, true)}
-						/>
-					) : (
-						<p>
-							{comparison.kind === "chunk-plan" ? "ChunkPlan · Synthetic preview. " : ""}
-							{invalidSelection ? "Invalid comparison address." : "Waiting for change analysis."}
-						</p>
-					)}
-				</div>
-			</SelectionViewerScope>
-		</main>
+					</SelectionViewerScope>
+				</main>
+			</div>
+		</div>
 	);
 }

@@ -244,8 +244,9 @@ review remains usable during an outage. The
 defines fields, validation limits and the separate host-observation and consumer-cache
 freshness rules. Reload each process that should adopt shared user-file edits.
 
-The header shows the active server's selected issue directory beside the workspace
-buttons, without tracker links. It is workspace-relative when inside the workspace,
+The collapsible left sidebar lists configured workspaces in registration order.
+The header shows the active workspace name and selected issue directory without
+tracker links. The directory is workspace-relative when inside the workspace,
 otherwise absolute. No selection and unavailable configuration are distinct;
 retained context is marked stale after a failed reload or read. Workspace Refresh
 reloads local configuration (including hub settings), then rereads issue context

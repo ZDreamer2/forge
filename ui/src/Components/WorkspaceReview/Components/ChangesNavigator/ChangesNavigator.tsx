@@ -1,5 +1,5 @@
 import type { WorkspaceAnalysis, WorkspaceIdentity } from "@forge/api-contract";
-import { ActionIcon, Tooltip } from "@mantine/core";
+import { Tooltip } from "@mantine/core";
 import { type ReactNode, useMemo } from "react";
 import type { Filters, ReviewAnalysis } from "../../Internal/changeAnalysis";
 import type { PathRequest } from "../../Internal/pathRequest";
@@ -27,9 +27,6 @@ type TreeBodyProps = {
 type Props = TreeBodyProps & {
 	comparisonKey?: string;
 	comparisonControl?: ReactNode;
-	onRefresh: () => void;
-	updating: boolean;
-	refreshing?: boolean;
 	filters: Filters;
 	onFiltersChange: (filters: Filters) => void;
 	onToggleFolderCounters: () => void;
@@ -38,9 +35,6 @@ type Props = TreeBodyProps & {
 export function ChangesNavigator({
 	comparisonKey,
 	comparisonControl,
-	onRefresh,
-	updating,
-	refreshing,
 	filters,
 	onFiltersChange,
 	onToggleFolderCounters,
@@ -48,24 +42,7 @@ export function ChangesNavigator({
 }: Props) {
 	return (
 		<aside className={styles.sidebar} aria-label="Changes navigator">
-			<div className={styles.comparisonHeader}>
-				{comparisonControl}
-				<span className={styles.refreshStatus} aria-live="polite" role={refreshing ? "status" : undefined}>
-					{refreshing ? "Updating…" : ""}
-				</span>
-				<Tooltip label="Refresh workspace changes, current issue and local configuration.">
-					<ActionIcon
-						variant="subtle"
-						color="gray"
-						size="sm"
-						aria-label="Refresh workspace"
-						disabled={updating}
-						onClick={onRefresh}
-					>
-						↻
-					</ActionIcon>
-				</Tooltip>
-			</div>
+			<div className={styles.comparisonHeader}>{comparisonControl}</div>
 			<ChangeFilters
 				filters={filters}
 				onChange={onFiltersChange}

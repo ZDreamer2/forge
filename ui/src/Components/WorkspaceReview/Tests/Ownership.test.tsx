@@ -98,8 +98,6 @@ it("deduplicates codebase boundaries beside names, removes repository badges and
 			<ChangesNavigator
 				showFolderCounters={false}
 				onToggleFolderCounters={() => {}}
-				onRefresh={() => {}}
-				updating={false}
 				review={analyzeChanges(facts, undefined, filters)}
 				analysis={facts}
 				identity={identity}
@@ -203,8 +201,6 @@ it("prunes empty and filtered repositories while retaining canonical ancestors o
 				<ChangesNavigator
 					showFolderCounters={false}
 					onToggleFolderCounters={() => {}}
-					onRefresh={() => {}}
-					updating={false}
 					review={analyzeChanges(facts, repositories, filters)}
 					analysis={facts}
 					identity={repositories}
@@ -289,8 +285,6 @@ it("retains manual collapse through new descendants and filter hide/restore with
 					<ChangesNavigator
 						showFolderCounters={false}
 						onToggleFolderCounters={() => {}}
-						onRefresh={() => {}}
-						updating={false}
 						review={analyzeChanges(facts, repositories, filters)}
 						analysis={facts}
 						identity={repositories}
@@ -343,8 +337,6 @@ it("reveals a pending address on first resolution without revealing it again on 
 					<ChangesNavigator
 						showFolderCounters={false}
 						onToggleFolderCounters={() => {}}
-						onRefresh={() => {}}
-						updating={false}
 						review={analyzeChanges(facts, undefined, filters)}
 						analysis={facts}
 						identity={undefined}
@@ -433,8 +425,6 @@ it("consumes explicit same-path reveals once while preserving unrelated collapse
 					<ChangesNavigator
 						showFolderCounters={false}
 						onToggleFolderCounters={() => {}}
-						onRefresh={() => {}}
-						updating={false}
 						review={analyzeChanges(facts, undefined, filters)}
 						analysis={facts}
 						identity={undefined}
@@ -487,8 +477,6 @@ it("invalidates an unresolved reveal when a newer address supersedes its target"
 					<ChangesNavigator
 						showFolderCounters={false}
 						onToggleFolderCounters={() => {}}
-						onRefresh={() => {}}
-						updating={false}
 						review={analyzeChanges(facts, undefined, filters)}
 						analysis={facts}
 						identity={undefined}
@@ -650,7 +638,17 @@ it("invalidates pending inspection after leaving its addressed target even when 
 	expect(screen.queryByRole("region", { name: "Signal details" })).not.toBeInTheDocument();
 });
 
-it("restores the sidebar preference across remounts without losing it to temporary viewport bounds", async () => {
+async function resetWidth(user: ReturnType<typeof userEvent.setup>, divider: HTMLElement) {
+	// jsdom lacks pointer capture for the clicks preceding dblclick. Chromium covers dragging.
+	Object.assign(divider, {
+		setPointerCapture() {},
+		hasPointerCapture: () => false,
+		releasePointerCapture() {},
+	});
+	await user.dblClick(divider);
+}
+
+it("retains independent sidebar preferences through temporary bounds and restores live defaults on reset", async () => {
 	const user = userEvent.setup();
 	const facts = analysis([node(".")]);
 	suite.createHttpScenario(
@@ -669,6 +667,11 @@ it("restores the sidebar preference across remounts without losing it to tempora
 			</QueryClientProvider>,
 		);
 	}
+	function resize(width: number) {
+		Object.defineProperty(window, "innerWidth", { configurable: true, value: width });
+		act(() => window.dispatchEvent(new Event("resize")));
+	}
+	resize(1200);
 	window.localStorage.setItem("forge-sidebar-width", "510");
 	let rendered = mount();
 	let divider = screen.getByRole("separator", { name: "Resize changes sidebar" });
@@ -677,31 +680,59 @@ it("restores the sidebar preference across remounts without losing it to tempora
 	await user.keyboard("{ArrowLeft}");
 	expect(divider).toHaveAttribute("aria-valuenow", "490");
 	expect(window.localStorage.getItem("forge-sidebar-width")).toBe("490");
-	Object.defineProperty(window, "innerWidth", { configurable: true, value: 600 });
-	act(() => window.dispatchEvent(new Event("resize")));
+	const rail = screen.getByRole("separator", { name: "Resize workspace sidebar" });
+	expect(rail).toHaveAttribute("aria-valuenow", "244");
+	rail.focus();
+	await user.keyboard("{ArrowRight}{ArrowRight}");
+	expect(rail).toHaveAttribute("aria-valuenow", "284");
+	expect(window.localStorage.getItem("forge-workspace-sidebar-width")).toBe("284");
+	expect(divider).toHaveAttribute("aria-valuenow", "490");
+	resize(1024);
+	expect(rail).toHaveAttribute("aria-valuenow", "264");
+	expect(divider).toHaveAttribute("aria-valuenow", "451");
+	await user.click(screen.getByRole("button", { name: "Collapse sidebar" }));
+	expect(divider).toHaveAttribute("aria-valuenow", "490");
+	await user.click(screen.getByRole("button", { name: "Show sidebar" }));
+	expect(divider).toHaveAttribute("aria-valuenow", "451");
+	expect(window.localStorage.getItem("forge-workspace-sidebar-width")).toBe("284");
+	resize(600);
 	expect(divider).toHaveAttribute("aria-valuenow", "355");
 	expect(window.localStorage.getItem("forge-sidebar-width")).toBe("490");
 	rendered.unmount();
 	rendered = mount();
 	divider = screen.getByRole("separator", { name: "Resize changes sidebar" });
 	expect(divider).toHaveAttribute("aria-valuenow", "355");
-	Object.defineProperty(window, "innerWidth", { configurable: true, value: 1200 });
-	act(() => window.dispatchEvent(new Event("resize")));
+	resize(1440);
+	const restored = screen.getByRole("separator", { name: "Resize workspace sidebar" });
+	expect(restored).toHaveAttribute("aria-valuenow", "284");
 	expect(divider).toHaveAttribute("aria-valuenow", "490");
+	await resetWidth(user, divider);
+	expect(window.localStorage.getItem("forge-sidebar-width")).toBeNull();
+	expect(divider).toHaveAttribute("aria-valuenow", "439");
+	await resetWidth(user, restored);
+	expect(window.localStorage.getItem("forge-workspace-sidebar-width")).toBeNull();
+	expect(restored).toHaveAttribute("aria-valuenow", "244");
+	expect(divider).toHaveAttribute("aria-valuenow", "454");
+	await user.click(screen.getByRole("button", { name: "Collapse sidebar" }));
+	expect(divider).toHaveAttribute("aria-valuenow", "547");
+	await user.click(screen.getByRole("button", { name: "Show sidebar" }));
+	resize(1024);
+	expect(divider).toHaveAttribute("aria-valuemax", "463");
 	rendered.unmount();
 	for (const saved of ["", " ", "not-a-width", "Infinity", "0", "-20"]) {
 		window.localStorage.setItem("forge-sidebar-width", saved);
 		rendered = mount();
-		expect(screen.getByRole("separator")).toHaveAttribute("aria-valuenow", "480");
+		expect(screen.getByRole("separator", { name: "Resize changes sidebar" })).toHaveAttribute("aria-valuenow", "400");
 		rendered.unmount();
 	}
 	for (const [saved, displayed] of [
 		["1", "240"],
-		["900", "835"],
+		["900", "463"],
 	] as const) {
 		window.localStorage.setItem("forge-sidebar-width", saved);
 		rendered = mount();
-		expect(screen.getByRole("separator")).toHaveAttribute("aria-valuenow", displayed);
+		divider = screen.getByRole("separator", { name: "Resize changes sidebar" });
+		expect(divider).toHaveAttribute("aria-valuenow", displayed);
 		expect(window.localStorage.getItem("forge-sidebar-width")).toBe(saved);
 		rendered.unmount();
 	}
@@ -717,14 +748,17 @@ it("keeps resizing usable when storage access, reads or writes are blocked", asy
 		http.get("http://localhost/api/workspace", () => Response.json(identity)),
 		http.get("http://localhost/api/changes/analysis", () => Response.json(facts)),
 	);
-	for (const failure of ["access", "read", "write"]) {
+	for (const failure of ["access", "read", "write", "remove"]) {
 		window.localStorage.removeItem("forge-sidebar-width");
+		window.localStorage.removeItem("forge-workspace-sidebar-width");
+		window.localStorage.removeItem("forge-workspace-sidebar-collapsed");
 		const blocked = () => {
 			throw new DOMException("Storage blocked", "SecurityError");
 		};
 		if (failure === "access") vi.spyOn(window, "localStorage", "get").mockImplementation(blocked);
 		if (failure === "read") vi.spyOn(Storage.prototype, "getItem").mockImplementation(blocked);
 		if (failure === "write") vi.spyOn(Storage.prototype, "setItem").mockImplementation(blocked);
+		if (failure === "remove") vi.spyOn(Storage.prototype, "removeItem").mockImplementation(blocked);
 		const rendered = render(
 			<QueryClientProvider client={client}>
 				<ForgeTheme env="test">
@@ -733,12 +767,23 @@ it("keeps resizing usable when storage access, reads or writes are blocked", asy
 			</QueryClientProvider>,
 		);
 		const divider = screen.getByRole("separator", { name: "Resize changes sidebar" });
-		expect(divider).toHaveAttribute("aria-valuenow", "480");
+		expect(divider).toHaveAttribute("aria-valuenow", "400");
 		divider.focus();
 		await user.keyboard("{ArrowRight}");
-		expect(divider).toHaveAttribute("aria-valuenow", "500");
-		await user.keyboard("{ArrowLeft}{ArrowLeft}");
-		expect(divider).toHaveAttribute("aria-valuenow", "460");
+		expect(divider).toHaveAttribute("aria-valuenow", "420");
+		const rail = screen.getByRole("separator", { name: "Resize workspace sidebar" });
+		rail.focus();
+		await user.keyboard("{ArrowLeft}");
+		expect(rail).toHaveAttribute("aria-valuenow", "224");
+		await user.click(screen.getByRole("button", { name: "Collapse sidebar" }));
+		expect(screen.queryByRole("separator", { name: "Resize workspace sidebar" })).not.toBeInTheDocument();
+		await user.click(screen.getByRole("button", { name: "Show sidebar" }));
+		expect(rail).toHaveAttribute("aria-valuenow", "224");
+		expect(divider).toHaveAttribute("aria-valuenow", "420");
+		await resetWidth(user, rail);
+		await resetWidth(user, divider);
+		expect(rail).toHaveAttribute("aria-valuenow", "244");
+		expect(divider).toHaveAttribute("aria-valuenow", "400");
 		rendered.unmount();
 		vi.restoreAllMocks();
 	}
@@ -801,8 +846,6 @@ it("shows source Markdown KiB size indicators beside canonical Markdown files wh
 				<ChangesNavigator
 					showFolderCounters={false}
 					onToggleFolderCounters={() => {}}
-					onRefresh={() => {}}
-					updating={false}
 					review={analyzeChanges(facts, identity, filters)}
 					analysis={facts}
 					identity={identity}

@@ -102,7 +102,7 @@ async function expectPortal(page: Page, trigger: Locator, inspectTooltip?: (tool
 		await new Promise((resolve) => setTimeout(resolve, 50));
 	}
 	assert.equal(
-		await tooltip.evaluate((element) => !element.closest("main")),
+		await tooltip.evaluate((element) => !element.closest("[data-workspace-shell]")),
 		true,
 		"Production tooltips must use their portal",
 	);
@@ -137,6 +137,18 @@ async function expectNoTooltip(page: Page, target: Locator, focusable = false) {
 		assert.equal(await target.evaluate((element) => element.matches("button, [tabindex]")), false);
 	}
 	await page.mouse.move(1090, 1);
+}
+
+async function dragDivider(page: Page, divider: Locator, width: number) {
+	const bounds = await divider.boundingBox();
+	assert.ok(bounds);
+	const y = bounds.y + bounds.height / 2;
+	const x = bounds.x + bounds.width / 2;
+	const current = Number(await divider.getAttribute("aria-valuenow"));
+	await page.mouse.move(x, y);
+	await page.mouse.down();
+	await page.mouse.move(x + width - current, y);
+	await page.mouse.up();
 }
 
 async function workingGeometry(page: Page) {
@@ -562,8 +574,9 @@ async function treeGeometry(page: Page) {
 	const folder = await icon("app/Tests").boundingBox();
 	const file = await icon("app/tracked.txt").boundingBox();
 	const app = await icon("app").boundingBox();
-	assert.ok(root && app && folder && file);
-	assert.equal(root.x, 19, "Root icon starts 19px from the sidebar edge");
+	const sidebar = await page.getByRole("complementary", { name: "Changes navigator", exact: true }).boundingBox();
+	assert.ok(root && app && folder && file && sidebar);
+	assert.equal(root.x - sidebar.x, 19, "Root icon starts 19px from the sidebar edge");
 	assert.equal(app.x - root.x, 17, "Each tree depth uses one 17px icon step");
 	assert.equal(folder.x, file.x, "Same-depth file and folder icons align");
 	assert.equal(folder.x - app.x, 17);
@@ -587,7 +600,8 @@ async function verifyInstalledCurrentIssue(browser: Browser, address: string, wo
 	try {
 		await page.goto(address);
 		await settled(page);
-		const issue = page.getByRole("status", { name: "Current issue", exact: true });
+		const header = page.locator("header[data-workspace-header]");
+		const issue = header.getByRole("status", { name: "Current issue", exact: true });
 		await issue.getByText("No current issue", { exact: true }).waitFor();
 		mkdirSync(stateDirectory, { recursive: true });
 		const directory = `plans/Team/777-${"long-issue-name-".repeat(15)}`;
@@ -603,13 +617,15 @@ async function verifyInstalledCurrentIssue(browser: Browser, address: string, wo
 			issue: { id: "777", forgeDirectory: directory },
 			stale: false,
 		});
-		const header = page.locator("header[data-workspace-header]");
-		const navigation = header.getByRole("navigation", { name: "Workspaces", exact: true });
-		const navBounds = await navigation.boundingBox();
+		const refresh = await header.getByRole("button", { name: "Refresh workspace", exact: true }).boundingBox();
+		const heading = await header.getByRole("heading", { level: 1 }).boundingBox();
 		const issueBounds = await issue.boundingBox();
-		assert.ok(
-			navBounds && issueBounds && navBounds.x + navBounds.width <= issueBounds.x,
-			"Issue follows switching controls",
+		assert.ok(refresh && heading && issueBounds);
+		assert.ok(refresh.x + refresh.width <= heading.x, "Refresh precedes the workspace name");
+		assert.ok(heading.x + heading.width <= issueBounds.x, "Current issue follows the workspace name");
+		assert.match(
+			await label.evaluate((element) => element.ownerDocument.defaultView.getComputedStyle(element).fontFamily),
+			/JetBrains Mono/,
 		);
 		await page.setViewportSize({ width: 600, height: 800 });
 		assert.equal(
@@ -648,9 +664,8 @@ async function verifyInstalledCurrentIssue(browser: Browser, address: string, wo
 	}
 }
 
-async function verifyInstalledSwitcher(browser: Browser, address: string, screenshots: string) {
-	// Leave room for the issue label plus the deliberately long registration/identity fixtures.
-	const wideViewport = { width: 3200, height: 800 };
+async function verifyInstalledSwitcher(browser: Browser, address: string, workspaceName: string, screenshots: string) {
+	const wideViewport = { width: 1440, height: 800 };
 	const page = await browser.newPage({ viewport: wideViewport });
 	page.setDefaultTimeout(10_000);
 	try {
@@ -665,10 +680,10 @@ async function verifyInstalledSwitcher(browser: Browser, address: string, screen
 			"First destination",
 			"Second <literal>",
 			"A deliberately long workspace destination name for overflow",
-			"Unavailable",
-			"Unknown",
+			"Unobserved destination",
 			"Current workspace WWWWWWWWWWWWWWW",
 			"Current duplicate",
+			"Last destination",
 		];
 		const destination = `${address}/switcher-destination/`;
 		const snapshot: ServerHubSelection = {
@@ -676,11 +691,11 @@ async function verifyInstalledSwitcher(browser: Browser, address: string, screen
 			servers: names.map((name, index) => ({
 				id: `browser-${index}`,
 				name,
-				url: index >= 5 ? `${address}/` : index === 3 ? destination : `${address}/destination-${index}/`,
+				url: index === 6 ? destination : index >= 4 ? `${address}/` : `${address}/destination-${index}/`,
 				availability:
-					index === 3
+					index === 6
 						? { ...observed, status: "unavailable", error: "Probe failed", stale: true }
-						: index === 4
+						: index === 3
 							? { status: "unknown", checkedAt: null, lastReachableAt: null, error: null, stale: true }
 							: observed,
 			})),
@@ -701,142 +716,110 @@ async function verifyInstalledSwitcher(browser: Browser, address: string, screen
 		);
 		await page.goto(`${address}/?path=.#review`);
 		await settled(page);
-		const navigation = page.getByRole("navigation", { name: "Workspaces", exact: true });
-		const tiles = navigation.locator("a:visible");
-		const more = page.getByRole("button", { name: "More workspaces", exact: true });
-		await tiles.nth(names.length - 1).waitFor();
-		assert.deepEqual(await tiles.allTextContents(), names, "Wide strip preserves every registration in order");
-		await expectNoTooltip(page, tiles.first(), true);
-		assert.match((await tiles.first().getAttribute("aria-label")) ?? "", /reachable/i);
-		assert.match((await tiles.nth(3).getAttribute("aria-label")) ?? "", /unavailable.*stale/i);
-		assert.match((await tiles.nth(4).getAttribute("aria-label")) ?? "", /unknown.*stale/i);
-		assert.equal(
-			await navigation.locator('a[aria-current="page"]:visible').count(),
-			2,
-			"Duplicate current URLs both match",
-		);
-		assert.equal(await more.count(), 0);
-		const wideBounds = await navigation.boundingBox();
-		assert.ok(wideBounds);
-		for (const tile of await tiles.all()) {
-			const bounds = await tile.boundingBox();
-			assert.ok(
-				bounds && bounds.x + bounds.width <= wideBounds.x + wideBounds.width + 0.5,
-				"Complete-list measurement includes the heavier current destination font",
-			);
-		}
-		const separator = page.getByRole("separator", { name: "Resize changes sidebar" });
-		await separator.focus();
-		const sidebarWidth = Number(await separator.getAttribute("aria-valuenow"));
-		assert.equal(sidebarWidth, 1280, "Wide desktop defaults to 40% of the viewport");
-		await separator.press("ArrowRight");
-		assert.ok(Number(await separator.getAttribute("aria-valuenow")) > sidebarWidth);
+		const header = page.locator("header[data-workspace-header]");
+		const identity = header.getByRole("heading", { level: 1, name: workspaceName, exact: true });
+		const show = header.getByRole("button", { name: "Show sidebar", exact: true });
+		const rail = page.getByRole("complementary", { name: "Workspace navigation", exact: true });
+		const collapse = rail.getByRole("button", { name: "Collapse sidebar", exact: true });
+		const navigation = rail.getByRole("navigation", { name: "Workspaces", exact: true });
+		const links = navigation.getByRole("link");
+		const unavailable = links.last();
+		const divider = page.getByRole("separator", { name: "Resize workspace sidebar", exact: true });
+		const changes = page.getByRole("separator", { name: "Resize changes sidebar", exact: true });
+		await identity.waitFor();
+		await links.nth(names.length - 1).waitFor();
 		assert.deepEqual(
-			await navigation.boundingBox(),
-			wideBounds,
-			"Sidebar resizing leaves the full-width switcher unchanged",
-		);
-		const tileWidths = await tiles.evaluateAll((elements) =>
-			elements.map((element) => element.getBoundingClientRect().width),
-		);
-		await navigation.evaluate((element) => element.style.setProperty("--destination-gap", "13px"));
-		for (const width of [1000, 1600]) {
-			await page.setViewportSize({ width, height: 800 });
-			await more.waitFor();
-			await page.waitForFunction(
-				({ element, widths }) => {
-					if (!element) return false;
-					const gap = Number.parseFloat(element.ownerDocument.defaultView.getComputedStyle(element).columnGap);
-					const more = element.querySelector('button[aria-label="More workspaces"]');
-					if (gap !== 13 || !more) return false;
-					const available = element.getBoundingClientRect().width - more.getBoundingClientRect().width - gap;
-					let used = 0;
-					let count = 0;
-					for (const width of widths) {
-						const next = used + (count ? gap : 0) + width;
-						if (next > available) break;
-						used = next;
-						count++;
-					}
-					return element.querySelectorAll("a").length === count;
-				},
-				{ element: await navigation.elementHandle(), widths: tileWidths },
-			);
-			const bounds = await navigation.boundingBox();
-			assert.ok(bounds);
-			for (const tile of await tiles.all()) {
-				const tileBounds = await tile.boundingBox();
-				assert.ok(
-					tileBounds && tileBounds.x + tileBounds.width <= bounds.x + bounds.width + 0.5,
-					"Overflow fitting follows the changed CSS gap without algorithm edits",
-				);
-			}
-		}
-		await navigation.evaluate((element) => element.style.removeProperty("--destination-gap"));
-		await page.setViewportSize(wideViewport);
-		await tiles.nth(names.length - 1).waitFor();
-		await page.setViewportSize({ width: 360, height: 740 });
-		await more.waitFor();
-		await more.and(page.locator('[data-current="true"]')).waitFor();
-		const narrowNames = await tiles.allTextContents();
-		assert.ok(narrowNames.length < names.length);
-		assert.deepEqual(narrowNames, names.slice(0, narrowNames.length), "Overflow hides only a trailing suffix");
-		await more.click();
-		const menu = page.getByRole("menu");
-		await menu.waitFor();
-		await page.waitForFunction(
-			(element) => element !== null && element.ownerDocument.defaultView.getComputedStyle(element).opacity === "1",
-			await menu.elementHandle(),
-		);
-		const entries = menu.getByRole("menuitem");
-		assert.equal(await entries.count(), names.length, "More includes visible and overflowing destinations");
-		for (const [index, name] of names.entries()) assert.ok((await entries.nth(index).innerText()).includes(name));
-		assert.equal(await menu.locator('[aria-current="page"]').count(), 2);
-		assert.match(await entries.nth(3).innerText(), /unavailable/i);
-		assert.match(await entries.nth(3).innerText(), /stale/i);
-		assert.match(await entries.nth(4).innerText(), /unknown/i);
-		const menuBounds = await menu.boundingBox();
-		assert.ok(
-			menuBounds && menuBounds.x >= 0 && menuBounds.x + menuBounds.width <= 361,
-			"Menu stays within the narrow viewport",
-		);
-		await page.screenshot({ path: join(screenshots, "switcher-narrow-menu.png") });
-		await page.keyboard.press("Escape");
-		await menu.waitFor({ state: "hidden" });
-		assert.equal(
-			await more.evaluate((element) => element === element.ownerDocument.activeElement),
-			true,
-			"Escape returns focus to More",
-		);
-		await more.press("Enter");
-		await menu.waitFor();
-		await page.keyboard.press("ArrowDown");
-		// Menu focus settles asynchronously after keyboard activation.
-		await page.waitForFunction(
-			(element) => element !== null && element.contains(element.ownerDocument.activeElement),
-			await menu.elementHandle(),
-		);
-		await page.locator('header[data-workspace-header] img[alt="Forge"]').click();
-		await menu.waitFor({ state: "hidden" });
-		await page.setViewportSize({ width: 220, height: 740 });
-		await page.waitForFunction(
-			(element) => element?.querySelectorAll("a").length === 0,
-			await navigation.elementHandle(),
-		);
-		assert.equal(await tiles.count(), 0, "At a More-only width no partial tile is forced into view");
-		assert.equal(await more.isVisible(), true);
-		await page.screenshot({ path: join(screenshots, "switcher-more-only.png") });
-		await page.setViewportSize(wideViewport);
-		await more.waitFor({ state: "hidden" });
-		assert.deepEqual(
-			await tiles.allTextContents(),
+			await links.evaluateAll((rows) => rows.map((row) => row.getAttribute("aria-label")?.split(" · ")[0])),
 			names,
-			"Widening restores the ordered tiles, including the long name",
 		);
-		assert.equal(await navigation.locator('a[aria-current="page"]:visible').count(), 2);
-		assert.equal(reads, 1, "Resizing, menu use and review interaction reuse the initial snapshot");
-		await page.screenshot({ path: join(screenshots, "switcher-wide.png") });
-		const unavailable = tiles.filter({ hasText: "Unavailable" });
+		assert.deepEqual(await navigation.locator('a[aria-current="page"]').allTextContents(), names.slice(4, 6));
+		assert.equal(await links.first().innerText(), names[0]);
+		assert.match((await links.first().getAttribute("aria-label")) ?? "", / · reachable$/i);
+		assert.match((await links.nth(3).getAttribute("aria-label")) ?? "", /unknown.*stale/i);
+		assert.match((await unavailable.getAttribute("aria-label")) ?? "", /unavailable.*stale/i);
+		assert.match(await links.nth(3).innerText(), /unknown.*stale/is);
+		assert.match(await unavailable.innerText(), /unavailable.*stale/is);
+		await expectNoTooltip(page, links.first(), true);
+		assert.equal(
+			await rail.locator("img").evaluate((image) => "naturalWidth" in image && Number(image.naturalWidth) > 0),
+			true,
+			"The installed Forge emblem decodes in the sidebar",
+		);
+		assert.deepEqual(await rail.boundingBox(), { x: 0, y: 0, width: 244, height: wideViewport.height });
+		assert.equal((await header.boundingBox())?.x, 244);
+		assert.equal((await workingGeometry(page))[0]?.width, Math.round((wideViewport.width - 244) * 0.38));
+		await dragDivider(page, changes, 520);
+		assert.equal((await workingGeometry(page))[0]?.width, 520);
+		assert.equal((await rail.boundingBox())?.width, 244);
+		await dragDivider(page, divider, 300);
+		const docked = await workingGeometry(page);
+		assert.equal((await rail.boundingBox())?.width, 300);
+		assert.equal(docked[0]?.x, 300);
+		assert.equal(docked[0]?.width, 520);
+		await page.screenshot({ path: join(screenshots, "sidebar-docked.png") });
+		await collapse.click();
+		await show.waitFor();
+		assert.equal(await rail.isVisible(), false);
+		assert.equal(await divider.isVisible(), false);
+		assert.equal(await identity.isVisible(), true);
+		assert.equal((await header.boundingBox())?.width, wideViewport.width);
+		const collapsed = await workingGeometry(page);
+		assert.equal(collapsed[0]?.x, 0);
+		assert.ok(collapsed[2] && docked[2]);
+		assert.equal(collapsed[2].width, docked[2].width + 300);
+		await show.click();
+		assert.deepEqual(await workingGeometry(page), docked);
+
+		await page.setViewportSize({ width: 600, height: 740 });
+		await show.waitFor();
+		const narrow = await workingGeometry(page);
+		const review = page.locator("main");
+		const beforeOverlay = await review.boundingBox();
+		await show.click();
+		await collapse.and(page.locator(":focus")).waitFor();
+		assert.deepEqual(await review.boundingBox(), beforeOverlay, "Opening the overlay does not shift review");
+		assert.equal(await page.locator("[inert] main").count(), 1);
+		await links.first().hover();
+		await divider.hover();
+		await page.screenshot({ path: join(screenshots, "sidebar-overlay.png") });
+		// Cross both tab boundaries. Chromium may move focus to browser chrome.
+		const boundaries = [
+			[divider, "Tab"],
+			[collapse, "Shift+Tab"],
+		] as const;
+		for (const [boundary, key] of boundaries) {
+			await boundary.focus();
+			await boundary.and(page.locator(":focus")).waitFor();
+			await page.keyboard.press(key);
+			assert.equal(await page.locator("[data-workspace-header] :focus, main :focus").count(), 0);
+		}
+		await collapse.focus();
+		await page.keyboard.press("Escape");
+		await show.and(page.locator(":focus")).waitFor();
+		assert.deepEqual(await workingGeometry(page), narrow);
+		await changes.focus();
+		assert.equal(await changes.and(page.locator(":focus")).count(), 1, "Review is interactive again");
+		await show.click();
+		await collapse.waitFor();
+		await page.mouse.click(550, 350);
+		await show.and(page.locator(":focus")).waitFor();
+
+		await page.setViewportSize({ width: wideViewport.width, height: 180 });
+		await rail.waitFor();
+		await links.first().hover();
+		const short = await workingGeometry(page);
+		const beforeScroll = await unavailable.boundingBox();
+		assert.ok(beforeScroll && beforeScroll.y + beforeScroll.height > 180);
+		await page.mouse.wheel(0, 1000);
+		await page.waitForFunction(
+			(element) => {
+				const bounds = element?.getBoundingClientRect();
+				return bounds && bounds.top >= 0 && bounds.bottom <= 180;
+			},
+			await unavailable.elementHandle(),
+		);
+		assert.deepEqual(await workingGeometry(page), short, "Scrolling destinations does not move review panes");
+		assert.equal(reads, 1, "Resize and collapse reuse the initial snapshot");
 		assert.equal(await unavailable.getAttribute("href"), destination);
 		assert.equal(
 			new URL(page.url()).searchParams.get("path"),
@@ -851,8 +834,7 @@ async function verifyInstalledSwitcher(browser: Browser, address: string, screen
 			destination,
 			"Unavailable destinations navigate in the same tab without the old selection or fragment",
 		);
-		// Reload with a different snapshot: unmatched identity and a retained-list
-		// warning compete with More for the same narrow header space.
+		// A replacement snapshot retains links but no longer matches the active workspace.
 		snapshot.servers =
 			snapshot.servers?.map((server, index) => ({
 				...server,
@@ -863,45 +845,19 @@ async function verifyInstalledSwitcher(browser: Browser, address: string, screen
 		snapshot.stale = true;
 		await page.setViewportSize({ width: 320, height: 740 });
 		await page.goto(`${address}/?path=.#review`);
-		const header = page.locator("header[data-workspace-header]");
-		const warning = header.locator('[data-warning="true"]');
-		await warning.waitFor();
-		for (const width of [320, 220]) {
-			await page.setViewportSize({ width, height: 740 });
-			await more.waitFor();
-			assert.equal(await header.getByRole("heading").isVisible(), true, "Unmatched identity remains present");
-			const navBounds = await navigation.boundingBox();
-			const moreBounds = await more.boundingBox();
-			const warningBounds = await warning.boundingBox();
-			assert.ok(navBounds && moreBounds && warningBounds);
-			assert.ok(
-				moreBounds.x >= navBounds.x && moreBounds.x + moreBounds.width <= navBounds.x + navBounds.width + 0.5,
-				"More stays inside its reserved navigation width",
-			);
-			assert.ok(moreBounds.x + moreBounds.width <= warningBounds.x, "More does not overlap source feedback");
-			await expectPortal(page, warning, async (tooltip) => {
-				assert.match(await tooltip.innerText(), /Hub offline.*Reload the page/s);
-				const bounds = await tooltip.boundingBox();
-				assert.ok(bounds && bounds.width <= width - 16, "Failure help fits the narrow viewport");
-			});
-			await more.click();
-			await menu.waitFor();
-			assert.equal(
-				await menu.getByRole("menuitem").count(),
-				names.length,
-				"All retained destinations remain actionable",
-			);
-			assert.equal(await menu.locator('[aria-current="page"]').count(), 0);
-			await page.keyboard.press("Escape");
-			await menu.waitFor({ state: "hidden" });
-		}
+		await identity.waitFor();
+		await show.click();
+		const warning = rail.locator('[data-warning="true"]');
+		await expectPortal(page, warning, async (tooltip) => {
+			assert.match(await tooltip.innerText(), /Hub offline.*(reload|refresh)/is);
+			const bounds = await tooltip.boundingBox();
+			assert.ok(bounds && bounds.width <= 320 - 16, "Failure help fits the narrow viewport");
+		});
+		assert.equal(await links.count(), names.length, "All retained destinations remain actionable");
+		assert.equal(await navigation.locator('[aria-current="page"]').count(), 0);
 		await page.setViewportSize(wideViewport);
-		await more.waitFor({ state: "hidden" });
-		assert.deepEqual(
-			await tiles.allTextContents(),
-			names,
-			"Retained destinations reappear beside identity and warning",
-		);
+		await divider.and(page.locator('[aria-valuenow="300"]')).waitFor();
+		assert.equal(await identity.isVisible(), true, "Unmatched workspace identity remains present");
 		assert.equal(reads, 2, "Only the explicit document reload acquires the replacement snapshot");
 	} finally {
 		await page.close();
@@ -1000,8 +956,12 @@ async function verifyInstalledCommits(browser: Browser, address: string, baselin
 	page.setDefaultTimeout(10_000);
 	const path = "app/tracked.txt";
 	const viewer = page.getByRole("region", { name: "Selection details", exact: true });
-	const trigger = page.getByRole("button", { name: "Change comparison", exact: true });
-	const refresh = page.getByRole("button", { name: "Refresh workspace", exact: true });
+	const trigger = page
+		.getByRole("complementary", { name: "Changes navigator", exact: true })
+		.getByRole("button", { name: "Change comparison", exact: true });
+	const refresh = page
+		.locator("header[data-workspace-header]")
+		.getByRole("button", { name: "Refresh workspace", exact: true });
 	const dialog = page.getByRole("dialog", { name: "Compare commits", exact: true });
 	const repository = dialog.getByRole("combobox", { name: "Repository", exact: true });
 	const notice = page.getByText("New commit pair", { exact: true });
@@ -1096,8 +1056,8 @@ async function verifyInstalledCommits(browser: Browser, address: string, baselin
 		const refreshBounds = await refresh.boundingBox();
 		const sidebar = bounds[0];
 		assert.ok(sidebar && selectorBounds && refreshBounds);
-		assert.ok(selectorBounds.x + selectorBounds.width <= refreshBounds.x);
-		assert.ok(refreshBounds.x + refreshBounds.width <= sidebar.x + sidebar.width);
+		assert.ok(selectorBounds.x >= sidebar.x && selectorBounds.x + selectorBounds.width <= sidebar.x + sidebar.width);
+		assert.ok(refreshBounds.y + refreshBounds.height <= sidebar.y);
 
 		await page.goBack();
 		await waitSelected(page, path);
@@ -1228,8 +1188,8 @@ export async function verifyInstalledUi({ address, workspace, workspaceName, sou
 		await settled(page);
 		assert.equal(
 			Number(await page.getByRole("separator", { name: "Resize changes sidebar" }).getAttribute("aria-valuenow")),
-			480,
-			"Ordinary desktop default retains the 480px floor",
+			400,
+			"Ordinary desktop default retains the 400px floor",
 		);
 		const favicon = await page.locator('link[rel="icon"]').getAttribute("href");
 		assert.ok(favicon);
@@ -1906,19 +1866,18 @@ export async function verifyInstalledUi({ address, workspace, workspaceName, sou
 			detailTop,
 			"Sidebar scrolling leaves detail scroll unchanged",
 		);
+		await page.setViewportSize({ width: 1440, height: 800 });
 		const separator = page.getByRole("separator", { name: "Resize changes sidebar" });
+		await separator.and(page.locator('[aria-valuenow="454"]')).waitFor();
 		await separator.focus();
 		const initialWidth = Number(await separator.getAttribute("aria-valuenow"));
 		await separator.press("ArrowRight");
 		assert.ok(Number(await separator.getAttribute("aria-valuenow")) > initialWidth);
 		await separator.press("ArrowLeft");
 		assert.equal(Number(await separator.getAttribute("aria-valuenow")), initialWidth);
-		const bounds = await separator.boundingBox();
-		assert.ok(bounds);
-		await page.mouse.move(bounds.x + bounds.width / 2, bounds.y + 100);
-		await page.mouse.down();
-		await page.mouse.move(650, bounds.y + 100);
-		await page.mouse.up();
+		const rail = await page.getByRole("complementary", { name: "Workspace navigation" }).boundingBox();
+		assert.ok(rail && rail.width === 244);
+		await dragDivider(page, separator, 650);
 		assert.equal(
 			Number(await separator.getAttribute("aria-valuenow")),
 			650,
@@ -1928,8 +1887,8 @@ export async function verifyInstalledUi({ address, workspace, workspaceName, sou
 		assert.ok(viewerBounds && viewerBounds.width >= 360, "Desktop resize preserves usable viewer space");
 		const header = await page.locator("header[data-workspace-header]").boundingBox();
 		assert.ok(header);
-		assert.equal(header.x, 0);
-		assert.equal(header.width, 1100, "Unified header spans the viewport independently of the body divider");
+		assert.equal(header.x, rail.width);
+		assert.equal(header.width, 1440 - rail.width, "Header spans the workspace beside the docked sidebar");
 		const bodyDivider = await separator.boundingBox();
 		assert.ok(bodyDivider && bodyDivider.y >= header.y + header.height, "Body divider starts below the header");
 		const sharedWidth = await page
@@ -1937,7 +1896,7 @@ export async function verifyInstalledUi({ address, workspace, workspaceName, sou
 			.evaluate((element) =>
 				element.ownerDocument.defaultView.getComputedStyle(element).getPropertyValue("--sidebar-width"),
 			);
-		assert.ok(Math.abs(bodyDivider.x - Number.parseFloat(sharedWidth)) < 3, "Body divider follows the sidebar width");
+		assert.ok(Math.abs(bodyDivider.x - header.x - Number.parseFloat(sharedWidth)) < 3, "Divider follows tree width");
 
 		const preferredWidth = Number(await separator.getAttribute("aria-valuenow"));
 		assert.equal(await page.evaluate(() => localStorage.getItem("forge-sidebar-width")), String(preferredWidth));
@@ -1966,11 +1925,13 @@ export async function verifyInstalledUi({ address, workspace, workspaceName, sou
 			String(preferredWidth),
 			"Narrow reload does not overwrite preference",
 		);
+		await page.setViewportSize({ width: 1440, height: 800 });
+		await separator.and(page.locator(`[aria-valuenow="${preferredWidth}"]`)).waitFor();
 		await page.setViewportSize({ width: 1100, height: 800 });
-		await page.waitForFunction(({ element, expected }) => Number(element?.getAttribute("aria-valuenow")) === expected, {
-			element: await separator.elementHandle(),
-			expected: preferredWidth,
-		});
+		await separator.and(page.locator('[aria-valuenow="508"]')).waitFor();
+		const reviewWidth = 440;
+		await dragDivider(page, separator, reviewWidth);
+		assert.equal(Number(await separator.getAttribute("aria-valuenow")), reviewWidth);
 		await page.addInitScript(() => {
 			if (sessionStorage.getItem("forge-test-block-storage") === "yes")
 				Object.defineProperty(globalThis, "localStorage", {
@@ -1983,7 +1944,7 @@ export async function verifyInstalledUi({ address, workspace, workspaceName, sou
 		await page.evaluate(() => sessionStorage.setItem("forge-test-block-storage", "yes"));
 		await page.reload();
 		await settled(page);
-		assert.equal(Number(await separator.getAttribute("aria-valuenow")), 480, "Blocked storage getter uses fallback");
+		assert.equal(Number(await separator.getAttribute("aria-valuenow")), 400, "Blocked storage getter uses fallback");
 		const blockedFolderToggle = page.getByRole("button", { name: "Show folder counters", exact: true });
 		assert.equal(await blockedFolderToggle.getAttribute("aria-pressed"), "false");
 		await blockedFolderToggle.click();
@@ -1998,22 +1959,17 @@ export async function verifyInstalledUi({ address, workspace, workspaceName, sou
 		await separator.press("ArrowRight");
 		assert.equal(
 			Number(await separator.getAttribute("aria-valuenow")),
-			500,
+			420,
 			"Keyboard resize survives blocked storage",
 		);
-		const blockedBounds = await separator.boundingBox();
-		assert.ok(blockedBounds);
-		await page.mouse.move(blockedBounds.x + blockedBounds.width / 2, blockedBounds.y + 100);
-		await page.mouse.down();
-		await page.mouse.move(blockedBounds.x + 40, blockedBounds.y + 100);
-		await page.mouse.up();
-		assert.ok(Number(await separator.getAttribute("aria-valuenow")) > 500, "Pointer resize survives blocked storage");
+		await dragDivider(page, separator, 460);
+		assert.equal(Number(await separator.getAttribute("aria-valuenow")), 460, "Pointer resize survives blocked storage");
 		await page.evaluate(() => sessionStorage.removeItem("forge-test-block-storage"));
 		await page.reload();
 		await settled(page);
 		assert.equal(
 			Number(await separator.getAttribute("aria-valuenow")),
-			preferredWidth,
+			reviewWidth,
 			"Blocked access did not destroy the stored width",
 		);
 		await page.evaluate(() =>
@@ -2028,12 +1984,12 @@ export async function verifyInstalledUi({ address, workspace, workspaceName, sou
 		await separator.press("ArrowRight");
 		assert.equal(
 			Number(await separator.getAttribute("aria-valuenow")),
-			preferredWidth + 20,
+			reviewWidth + 20,
 			"Write failures leave resizing usable",
 		);
 		await page.evaluate(() => Reflect.deleteProperty(localStorage, "setItem"));
 		await separator.press("ArrowLeft");
-		assert.equal(Number(await separator.getAttribute("aria-valuenow")), preferredWidth);
+		assert.equal(Number(await separator.getAttribute("aria-valuenow")), reviewWidth);
 		await expectPathHelp(page, page.getByRole("button", { name: `Copy ${unusual}`, exact: true }));
 
 		const folderToggle = page.getByRole("button", { name: "Show folder counters", exact: true });
@@ -2170,7 +2126,7 @@ export async function verifyInstalledUi({ address, workspace, workspaceName, sou
 			await page
 				.getByRole("heading", { name: workspaceName, exact: true })
 				.evaluate((element) => element.ownerDocument.defaultView.getComputedStyle(element).fontSize),
-			"20px",
+			"15px",
 		);
 		await page.screenshot({ path: join(screenshots, "narrow.png") });
 		await page.setViewportSize({ width: 1100, height: 800 });
@@ -2180,6 +2136,10 @@ export async function verifyInstalledUi({ address, workspace, workspaceName, sou
 		await inspect(page, "app/tracked.txt", "warnings").click();
 		await signalDetails(page).getByText("Tracked source warning", { exact: true }).waitFor();
 		const beforeRefreshFailure = await workingGeometry(page);
+		const workspaceHeader = page.locator("header[data-workspace-header]");
+		const heading = workspaceHeader.getByRole("heading", { name: workspaceName, exact: true });
+		const beforeHeading = await heading.boundingBox();
+		assert.ok(beforeHeading);
 		renameSync(nested, suspended);
 		moved = true;
 		let releaseRefresh = () => {};
@@ -2193,11 +2153,11 @@ export async function verifyInstalledUi({ address, workspace, workspaceName, sou
 		});
 		try {
 			await refresh.click();
-			await page
-				.getByRole("complementary", { name: "Changes navigator", exact: true })
-				.getByRole("status")
+			await workspaceHeader
+				.getByRole("status", { name: "Refresh status", exact: true })
 				.filter({ hasText: "Updating…" })
 				.waitFor();
+			assert.deepEqual(await heading.boundingBox(), beforeHeading, "Updating leaves the workspace name fixed");
 			assert.deepEqual(
 				await workingGeometry(page),
 				beforeRefreshFailure,
@@ -2322,10 +2282,10 @@ export async function verifyInstalledUi({ address, workspace, workspaceName, sou
 
 		await verifyInstalledCurrentIssue(browser, address, workspace, screenshots);
 		await verifyInstalledChunkPlans(browser, { address, workspace, workspaceName, sourceState, run }, screenshots);
-		await verifyInstalledSwitcher(browser, address, screenshots);
+		await verifyInstalledSwitcher(browser, address, workspaceName, screenshots);
 
 		console.log(
-			`Installed Chromium navigator: source-produced signed Markdown character markers, Unicode code points, unavailable/zero semantics, accessible meaning and desktop/narrow long-name geometry, real guide policies, importance defaults, expansion-visible Shown totals/help, filters/counts, mixed direct/descendant signals, hidden source navigation/reveal, located rename messages, bounded signal details, repository placeholders, ownership/rename/transition, encoded direct loads/history, fresh/stale recovery, retained help portals, name/counter tooltip absence, matching folder matrix/zero/empty/overflow states, authoritative guide context/order/tooltips and root navigation, deduplicated adjacent codebase badges, copyable native-selectable path prefixes, larger bold file counters, bold Shown totals, muted aggregate counters, persisted folder-counter toggle with reserved space and blocked-storage fallback, compact tree geometry, page-load workspace switching, responsive ordered tile/More overflow and restoration, duplicate current destinations, menu keyboard/focus dismissal, same-tab unavailable destination navigation, full-width header independence, local assets and persisted/blocked-storage resize/scroll/narrow layout passed. Screenshots: ${screenshots}`,
+			`Installed Chromium navigator: source-produced signed Markdown character markers, Unicode code points, unavailable/zero semantics, accessible meaning and desktop/narrow long-name geometry, real guide policies, importance defaults, expansion-visible Shown totals/help, filters/counts, mixed direct/descendant signals, hidden source navigation/reveal, located rename messages, bounded signal details, repository placeholders, ownership/rename/transition, encoded direct loads/history, fresh/stale recovery, retained help portals, name/counter tooltip absence, matching folder matrix/zero/empty/overflow states, authoritative guide context/order/tooltips and root navigation, deduplicated adjacent codebase badges, copyable native-selectable path prefixes, larger bold file counters, bold Shown totals, muted aggregate counters, persisted folder-counter toggle with reserved space and blocked-storage fallback, compact tree geometry, page-load workspace switching, independent docked sidebar resizing, collapse and overlay dismissal, keyboard containment, duplicate current destinations, scrollable same-tab unavailable destination navigation, workspace header stability, local assets and persisted/blocked-storage resize/scroll/narrow layout passed. Screenshots: ${screenshots}`,
 		);
 	} finally {
 		try {

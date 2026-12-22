@@ -124,7 +124,7 @@ function DiffView({
 			{mismatched && (
 				<p role="alert">
 					This file response does not match the {comparison.kind === "git-commits" ? "commit pair" : "saved diff"} in
-					the change summary. Use Refresh beside the comparison selector.
+					the change summary. Use Refresh in the workspace header.
 				</p>
 			)}
 			{observation && (
@@ -188,7 +188,7 @@ function FullFileView({
 			{mismatched && (
 				<p role="alert">
 					This file response does not match the {comparison.kind === "git-commits" ? "commit pair" : "saved diff"} in
-					the change summary. Use Refresh beside the comparison selector.
+					the change summary. Use Refresh in the workspace header.
 				</p>
 			)}
 			{observation && (
@@ -322,7 +322,7 @@ function ObservationFacts({ observation, summary }: { observation: FileObservati
 			{observation.baseline.kind === "synthetic" && <p className={styles.notice}>Synthetic preview</p>}
 			{differs && (
 				<p className={styles.notice}>
-					The analysis summary describes an older observation. Use Refresh beside the comparison selector.
+					The analysis summary describes an older observation. Use Refresh in the workspace header.
 				</p>
 			)}
 			<details className={styles.facts}>

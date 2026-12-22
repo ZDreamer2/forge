@@ -5,39 +5,57 @@
 	font-display: swap;
 }
 
-.review {
+.shell {
 	--review-header-height: 44px;
 	--tree-row-height: 25px;
 	--tree-font: "JetBrains Mono", Consolas, monospace;
 	--count-column-width: 46px;
 	height: 100dvh;
 	min-width: 0;
-	display: grid;
-	grid-template-columns: var(--sidebar-width) 5px minmax(0, 1fr);
-	grid-template-rows: 58px minmax(0, 1fr);
+	display: flex;
 	background: #fff;
 	color: #30343b;
 	font-size: 13px;
 	overflow: hidden;
 }
 
+.workspaceBody {
+	display: flex;
+	flex-direction: column;
+	min-width: 0;
+	flex: 1;
+	isolation: isolate;
+}
+.review {
+	flex: 1;
+	min-height: 0;
+	display: grid;
+	grid-template-columns: var(--sidebar-width) 5px minmax(0, 1fr);
+	grid-template-rows: minmax(0, 1fr);
+}
 .header {
-	grid-column: 1 / -1;
+	flex: 0 0 48px;
 	display: flex;
 	align-items: center;
-	gap: 12px;
+	gap: 8px;
 	padding: 8px 14px;
 	border-bottom: 1px solid #dce0e5;
 	background: #fbfcfd;
 	min-width: 0;
 }
-.emblem {
-	flex-shrink: 0;
+.separator {
+	color: #b5c0ba;
+}
+.refreshStatus {
+	font-size: 12px;
+	white-space: nowrap;
+	text-align: right;
+	flex: 0 0 72px;
 }
 .identity {
 	min-width: 0;
 	max-width: 240px;
-	font-size: 20px;
+	font-size: 15px;
 	font-weight: 650;
 	margin: 0;
 	white-space: nowrap;
@@ -45,16 +63,34 @@
 	text-overflow: ellipsis;
 }
 
+.backdrop {
+	position: fixed;
+	inset: 0;
+	z-index: 34;
+	background: #18322324;
+}
+.railDivider {
+	position: fixed;
+	inset: 0 auto 0 calc(var(--workspace-sidebar-width) - 4px);
+	width: 7px;
+	height: 100%;
+	z-index: 36;
+}
+.divider {
+	grid-column: 2;
+	grid-row: 1;
+	background: #e1e4e9;
+}
+.railDivider,
 .divider {
 	border: 0;
 	margin: 0;
-	grid-column: 2;
-	grid-row: 2;
-	background: #e1e4e9;
 	cursor: col-resize;
 	touch-action: none;
 	user-select: none;
 }
+.railDivider:hover,
+.railDivider:focus-visible,
 .divider:hover,
 .divider:focus-visible {
 	background: #8c9ab1;
@@ -63,7 +99,7 @@
 .details {
 	position: relative;
 	grid-column: 3;
-	grid-row: 2;
+	grid-row: 1;
 	display: flex;
 	min-width: 0;
 	min-height: 0;
@@ -96,6 +132,19 @@
 	}
 	.identity {
 		max-width: 140px;
+	}
+}
+
+@media (max-width: 500px) {
+	.header {
+		gap: 3px;
+		padding-inline: 4px;
+	}
+	.identity {
+		max-width: 25vw;
+	}
+	.refreshStatus {
+		flex-basis: 64px;
 	}
 }
 

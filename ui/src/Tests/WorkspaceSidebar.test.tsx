@@ -18,6 +18,7 @@ import {
 	fileHandler,
 	noChunkPlansHandler,
 	noCurrentIssueHandler,
+	unconfiguredHubHandler,
 } from "../Lib/Testing/Testing";
 
 vi.mock(
@@ -27,14 +28,7 @@ vi.mock(
 
 const suite = createTestSuiteLifecycle({
 	browser: { documentAttributes: ["data-mantine-color-scheme"] },
-	beforeCancel: [() => cleanup(), () => vi.restoreAllMocks()],
-	prepare() {
-		// jsdom has no layout; keep destinations in the strip here. Packed Chromium
-		// acceptance owns width measurement, overflow and menu placement.
-		vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
-			return new DOMRect(0, 0, this.getAttribute("aria-label") === "Workspaces" ? 1200 : 0, 0);
-		});
-	},
+	beforeCancel: [() => cleanup(), () => vi.unstubAllGlobals()],
 	runCleanup: (finish) => act(finish),
 });
 const identity: WorkspaceIdentity = {
@@ -107,8 +101,11 @@ function reviewHandlers() {
 function switcher() {
 	return within(screen.getByRole("navigation", { name: "Workspaces" }));
 }
+function sidebar() {
+	return within(screen.getByRole("complementary", { name: "Workspace navigation" }));
+}
 function header() {
-	return within(document.querySelector("[data-workspace-header]") as HTMLElement);
+	return within(document.querySelector("header[data-workspace-header]") as HTMLElement);
 }
 
 it("preserves literal registration order and exact URL matches, refreshing only on explicit Refresh", async () => {
@@ -137,9 +134,11 @@ it("preserves literal registration order and exact URL matches, refreshing only 
 	expect(links.map((link) => link.textContent)).toEqual(entries.map((entry) => entry.name));
 	for (const [index, link] of links.entries()) {
 		expect(link).toHaveAttribute("href", entries[index]?.url);
+		expect(link).toHaveAccessibleName(`${entries[index]?.name} · Reachable`);
 		expect(link.getAttribute("aria-current")).toBe(index === 0 || index === 2 ? "page" : null);
 	}
-	expect(screen.queryByRole("heading", { name: identity.workspace.name })).not.toBeInTheDocument();
+	expect(await header().findByRole("heading", { level: 1, name: identity.workspace.name })).toBeVisible();
+	expect(sidebar().getByRole("heading", { name: "Workspaces" })).toBeVisible();
 	expect(document.querySelector("img[onerror]")).toBeNull();
 	await user.click(screen.getByRole("button", { name: "Select b.ts" }));
 	await act(async () => window.history.back());
@@ -169,7 +168,7 @@ it("preserves literal registration order and exact URL matches, refreshing only 
 	expect(reads).toBe(3);
 });
 
-it("retires an initial pending hub inspection before reading the post-reload selection", async () => {
+it("keeps the initial inspection pending on collapse and replaces it on Refresh while hidden", async () => {
 	const user = userEvent.setup();
 	const network = suite.createHttpScenario(...reviewHandlers());
 	const initial = network.deferResponse();
@@ -189,11 +188,80 @@ it("retires an initial pending hub inspection before reading the post-reload sel
 	);
 	render(<App queryClient={suite.createQueryClient()} env="test" />);
 	await waitFor(() => expect(initial.request).toBeDefined());
-	await waitFor(() => expect(screen.getByRole("button", { name: "Refresh workspace" })).toBeEnabled());
-	await user.click(screen.getByRole("button", { name: "Refresh workspace" }));
-	await switcher().findByRole("link", { name: /After reload/ });
+	const navigation = screen.getByRole("complementary", { name: "Workspace navigation" });
+	await user.click(sidebar().getByRole("button", { name: "Collapse sidebar" }));
+	expect(navigation).not.toBeVisible();
+	expect(await header().findByRole("heading", { level: 1, name: identity.workspace.name })).toBeVisible();
+	const refresh = header().getByRole("button", { name: "Refresh workspace" });
+	await waitFor(() => expect(refresh).toBeEnabled());
+	expect(initial.state).toBe("pending");
+	await user.click(refresh);
+	await within(navigation).findByText("After reload");
 	expect(initial.state).toBe("cancelled");
+	await user.click(header().getByRole("button", { name: "Show sidebar" }));
+	expect(switcher().getByRole("link", { name: /After reload/ })).toBeVisible();
 	expect(reads).toBe(2);
+});
+
+it("remembers desktop collapse across remounts and hands focus back only on explicit toggles", async () => {
+	const user = userEvent.setup();
+	suite.createHttpScenario(...reviewHandlers(), unconfiguredHubHandler());
+	const client = suite.createQueryClient();
+	const mount = () => render(<App queryClient={client} env="test" />);
+	const mounted = mount();
+	const collapse = await screen.findByRole("button", { name: "Collapse sidebar" });
+	expect(collapse).not.toHaveFocus();
+	await user.click(collapse);
+	expect(header().getByRole("button", { name: "Show sidebar" })).toHaveFocus();
+	mounted.unmount();
+	const collapsed = mount();
+	const show = await screen.findByRole("button", { name: "Show sidebar" });
+	expect(show).not.toHaveFocus();
+	expect(screen.queryByRole("complementary", { name: "Workspace navigation" })).not.toBeInTheDocument();
+	await user.click(show);
+	expect(sidebar().getByRole("button", { name: "Collapse sidebar" })).toHaveFocus();
+	collapsed.unmount();
+	mount();
+	expect(await screen.findByRole("complementary", { name: "Workspace navigation" })).toBeVisible();
+});
+
+it("dismisses the narrow overlay without changing the desktop preference or stealing focus on resize", async () => {
+	const user = userEvent.setup();
+	suite.createHttpScenario(...reviewHandlers(), unconfiguredHubHandler());
+	function resize(width: number) {
+		vi.stubGlobal("innerWidth", width);
+		act(() => window.dispatchEvent(new Event("resize")));
+	}
+	resize(1000);
+	render(<App queryClient={suite.createQueryClient()} env="test" />);
+	const main = await screen.findByRole("main");
+	const desktop = window.localStorage.getItem("forge-workspace-sidebar-collapsed");
+	for (const dismissal of ["Escape", "backdrop", "collapse"]) {
+		await user.click(header().getByRole("button", { name: "Show sidebar" }));
+		const collapse = sidebar().getByRole("button", { name: "Collapse sidebar" });
+		expect(collapse).toHaveFocus();
+		expect(main.closest("[inert]")).not.toBeNull();
+		expect(window.localStorage.getItem("forge-workspace-sidebar-collapsed")).toBe(desktop);
+		if (dismissal === "Escape") await user.keyboard("{Escape}");
+		else if (dismissal === "backdrop") {
+			await user.click(document.querySelector("[data-workspace-backdrop]") as HTMLElement);
+		} else await user.click(collapse);
+		expect(main.closest("[inert]")).toBeNull();
+		expect(header().getByRole("button", { name: "Show sidebar" })).toHaveFocus();
+		expect(window.localStorage.getItem("forge-workspace-sidebar-collapsed")).toBe(desktop);
+	}
+	await user.click(header().getByRole("button", { name: "Show sidebar" }));
+	resize(1001);
+	expect(main.closest("[inert]")).toBeNull();
+	const refresh = header().getByRole("button", { name: "Refresh workspace" });
+	await waitFor(() => expect(refresh).toBeEnabled());
+	refresh.focus();
+	resize(1000);
+	expect(header().getByRole("button", { name: "Show sidebar" })).toBeVisible();
+	expect(refresh).toHaveFocus();
+	resize(1001);
+	expect(sidebar().getByRole("button", { name: "Collapse sidebar" })).toBeVisible();
+	expect(refresh).toHaveFocus();
 });
 
 it("keeps actual unmatched identity when filters hide the root and resolves deferred local inspection independently", async () => {
@@ -204,14 +272,14 @@ it("keeps actual unmatched identity when filters hide the root and resolves defe
 	render(<App queryClient={suite.createQueryClient()} env="test" />);
 	await screen.findByRole("heading", { name: identity.workspace.name });
 	await waitFor(() => expect(pending.request).toBeDefined());
-	expect(header().getByText(/loading/i)).toBeInTheDocument();
+	expect(sidebar().getByText(/loading/i)).toBeInTheDocument();
 	await user.click(screen.getByRole("button", { name: "Code" }));
 	expect(screen.queryByRole("button", { name: "Select ." })).not.toBeInTheDocument();
 	expect(screen.getByRole("heading", { name: identity.workspace.name })).toBeVisible();
 	await act(async () =>
 		pending.release(Response.json(snapshot(null, { source: { status: "unconfigured", url: null } }))),
 	);
-	expect(await header().findByText("Switcher not configured")).toBeInTheDocument();
+	expect(await sidebar().findByText("Switcher not configured")).toBeInTheDocument();
 	expect(screen.getByRole("heading", { name: identity.workspace.name })).toBeVisible();
 	expect(screen.getByRole("button", { name: "Refresh workspace" })).toBeEnabled();
 });
@@ -236,17 +304,18 @@ it("keeps retained destinations and each recorded stale status actionable throug
 		const link = switcher().getByRole("link", { name: new RegExp(entry.name) });
 		expect(link).toHaveAttribute("href", entry.url);
 		expect(link).toHaveAccessibleName(new RegExp(`${entry.availability.status}.*stale observation`, "i"));
+		expect(link).toHaveTextContent(new RegExp(`${entry.name}.*stale`, "i"));
 		await user.hover(link);
 		expect(screen.queryByRole("tooltip")).not.toBeInTheDocument();
 		await user.unhover(link);
-		await user.tab();
+		link.focus();
 		expect(link).toHaveFocus();
 		expect(screen.queryByRole("tooltip")).not.toBeInTheDocument();
 	}
-	await user.hover(header().getByText(/Hub list unavailable/i));
+	await user.hover(sidebar().getByText(/Hub list unavailable/i));
 	expect(await screen.findByRole("tooltip")).toHaveTextContent("<script>hub offline</script>");
 	expect(screen.getByRole("tooltip")).toHaveTextContent(/reload the page/i);
-	await user.unhover(header().getByText(/Hub list unavailable/i));
+	await user.unhover(sidebar().getByText(/Hub list unavailable/i));
 	expect(screen.getByRole("heading", { name: identity.workspace.name })).toBeVisible();
 	expect(screen.getByRole("button", { name: "Select a.ts" })).toBeEnabled();
 	expect(document.querySelector("script")).toBeNull();
@@ -272,18 +341,17 @@ it("distinguishes waiting, an empty list, unavailable configuration and old-serv
 		network.use(http.get("http://localhost/api/server-hub/selection", scenario.response));
 		const mounted = render(<App queryClient={suite.createQueryClient()} env="test" />);
 		await screen.findByRole("heading", { name: identity.workspace.name });
-		await header().findByText(scenario.label);
-		expect(header().queryByText("Switcher not configured")).not.toBeInTheDocument();
+		await sidebar().findByText(scenario.label);
+		expect(sidebar().queryByText("Switcher not configured")).not.toBeInTheDocument();
 		expect(screen.getByRole("button", { name: "Select a.ts" })).toBeEnabled();
-		expect(switcher().queryByRole("button", { name: /refresh|retry/i })).not.toBeInTheDocument();
+		expect(sidebar().queryByRole("button", { name: /refresh|retry/i })).not.toBeInTheDocument();
 		mounted.unmount();
 	}
 	network.use(http.get("http://localhost/api/workspace", () => new Response("failed", { status: 503 })));
 	render(<App queryClient={suite.createQueryClient()} env="test" />);
 	await screen.findByRole("button", { name: "Retry workspace" });
 	expect(screen.getByRole("heading", { name: "Workspace" })).toBeVisible();
-	expect(await header().findByText(/unavailable/i)).toBeInTheDocument();
-	const warning = header().getByText(/unavailable/i);
+	const warning = await sidebar().findByText(/unavailable/i);
 	await user.hover(warning);
 	expect(await screen.findByRole("tooltip")).toHaveTextContent("404");
 	expect(screen.getByRole("tooltip")).toHaveTextContent(/reload the page/i);
@@ -296,5 +364,5 @@ it("distinguishes waiting, an empty list, unavailable configuration and old-serv
 	network.use(http.get("http://localhost/api/workspace", () => Response.json(identity)));
 	await user.click(screen.getByRole("button", { name: "Retry workspace" }));
 	expect(await screen.findByRole("heading", { name: identity.workspace.name })).toBeVisible();
-	expect(header().getByText(/unavailable/i)).toBeInTheDocument();
+	expect(sidebar().getByText(/unavailable/i)).toBeInTheDocument();
 });

@@ -1,6 +1,6 @@
 import type { ConfigurationReload } from "@forge/api-contract";
 import { useIsMutating, useMutation, useQueryClient } from "@tanstack/react-query";
-import { refreshServerHubSelection } from "../../Components/ServerSwitcher/ServerSwitcherApi";
+import { refreshServerHubSelection } from "../../Components/WorkspaceSidebar/WorkspaceSidebarApi";
 import { configurationMutations } from "../../Internal/configurationMutationKeys";
 import { refreshChunkPlans } from "../ChunkPlansData/ChunkPlansData";
 import { refreshCurrentIssue, useSelectCurrentIssue } from "../CurrentIssueData/CurrentIssueData";

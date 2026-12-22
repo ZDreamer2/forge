@@ -207,9 +207,8 @@ it("retains observations through online and offline Refresh failures and accepts
 		await user.click(screen.getByRole("button", { name: "Refresh workspace" }));
 		await waitFor(() => expect(failed.request).toBeDefined());
 		expect(screen.getByRole("button", { name: "Refresh workspace" })).toBeDisabled();
-		expect(
-			within(screen.getByRole("complementary", { name: "Changes navigator" })).getByRole("status"),
-		).toHaveTextContent("Updating");
+		const header = within(document.querySelector("header[data-workspace-header]") as HTMLElement);
+		expect(header.getByRole("status", { name: "Refresh status" })).toHaveTextContent("Updating…");
 		await workspaceSummary(3);
 		await act(async () => failed.release(new Response("failed", { status: 500 })));
 		expect(await screen.findByRole("alert")).toHaveTextContent("Change summary is stale.");

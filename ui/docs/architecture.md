@@ -26,18 +26,20 @@ URL is the only record of comparison and selected path. Plain `/` selects Workin
 | Owned LocalConfigurationData | Full local-configuration reload, per-concern reconciliation, and mutual exclusion with current-issue writes independent of comparison work |
 | CurrentIssue | Active server's selected directory, absent/unavailable/stale context and explicit issue-chooser interaction |
 | Owned ChangeSetData | MR and commit link resolution, comparison analysis, short/complete patch reads, full-file content reads, and coordinated Refresh |
-| ServerSwitcher | Configured destination navigation, responsive overflow and header-local hub feedback; owned ServerHubData reads the selected-hub inspection |
+| WorkspaceSidebar | Configured destinations in registration order and sidebar-local hub feedback; owned ServerHubData reads the selected-hub inspection |
 | ChangesNavigator | Controlled filters, hierarchy presentation, private tree projection and expansion/reveal lifecycle |
 | SelectionViewer | Canonical selected-entry metadata, folder Context and Type-by-Importance matrix, path-prefix controls, signal details/disclosure and no-selection orientation, independently of navigator rows |
 | ChangesSummary | Shared informational file and line counters used by navigator and viewer |
 | SignalSummary | Shared warning/notice indicators and complete informational tooltip lists |
+
+WorkspaceReview docks the collapsible WorkspaceSidebar on the left. The change tree sizes against the remaining review area. The two preferred widths are independent; space constraints clamp them without overwriting them. On narrow screens the sidebar overlays the review without changing the desktop collapse preference. It stays mounted when hidden so collapse never interrupts hub inspection or Refresh.
 
 ## Data and derived state
 
 The DataLibs use the same QueryClient and manual/offline policy. They own endpoint
 and query definitions. The review coordinates WorkspaceData and ChangeSetData
 refresh operations rather than maintaining another cache or refresh controller.
-ServerHubData belongs to ServerSwitcher and reads its same-origin hub
+ServerHubData belongs to WorkspaceSidebar and reads its same-origin hub
 snapshot through ordinary query caching. Explicit workspace Refresh reloads local
 configuration, then starts current-issue context, selected-hub inspection and catalog reads independently.
 Review navigation, focus and reconnect do not refresh these snapshots. The reload
@@ -143,7 +145,7 @@ header control shares only that presentation scope. Query caches renderer-neutra
 API responses; mutable Pierre models stay inside FileDiff. File-response sides,
 modes, ownership and baseline describe the displayed patch; analysis continues to
 own the canonical tree, signals and totals. A disagreement labels the older summary
-and points to the single workspace **Refresh** beside the comparison picker. That operation independently refreshes workspace identity and comparison analysis/patch while LocalConfigurationData owns configuration and catalog reconciliation.
+and points to **Refresh** in the workspace header. That operation independently refreshes workspace identity and comparison analysis/patch while LocalConfigurationData owns configuration and catalog reconciliation.
 
 Complete context is a separate observation of live or historical content. Before hydrating short Git hunks, the presentation checks the historical pin when present. The adapter verifies canonical side and baseline identity, changed-block coordinates, payload and EOF, and every represented short context line against reconstructed full sides. Hunk merging alone is compatible. A complete-context mismatch preserves the accepted short view and offers **Reload file**.
 The accepted analysis pin governs every successful short historical result, including
@@ -169,7 +171,7 @@ The picker’s MR dialog owns the pasted draft and its cancellable submission. C
 
 Comparison identity scopes analysis and short/complete patch keys, cancellation, observation counters and refresh coalescing. A refresh belongs to one active occurrence of a comparison. Switching away retires its continuation, including when navigation subsequently returns to the same selection. Source switches reset comparison-specific expansion, signal inspection and renderer sessions while retaining layout, filters and display preferences. Patch data is released after leaving.
 
-The navigator owns comparison loading, failure, stale recovery and diagnostics beside the ordinary tree. Diagnostics add no tree nodes, statistics or signals. Path diagnostics are selectable; entry-number diagnostics stay visible without invented paths. The viewer resolves diagnostic and missing paths before no-selection orientation, retaining the URL and valid siblings. ChunkPlan overview and patches identify Synthetic preview. File failures and context recovery stay file-local. Header issue/switcher concerns stay header-local. Refresh reports progress beside its control without shifting either pane. Clipboard failure gets a dismissible notice in the selection pane; there are no timed notifications.
+The navigator owns comparison loading, failure, stale recovery and diagnostics beside the ordinary tree. Diagnostics add no tree nodes, statistics or signals. Path diagnostics are selectable; entry-number diagnostics stay visible without invented paths. The viewer resolves diagnostic and missing paths before no-selection orientation, retaining the URL and valid siblings. ChunkPlan overview and patches identify Synthetic preview. File failures and context recovery stay file-local. Issue feedback stays in the header beside the active workspace name. Workspace Refresh precedes that name and reports progress at the right without shifting either pane. Clipboard failure gets a dismissible notice in the selection pane; there are no timed notifications.
 
 Workspace Refresh and navigator Retry changes share the comparison refresh operation. Retry
 is disabled until that operation settles, including the selected short patch read.
