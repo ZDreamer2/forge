@@ -750,18 +750,97 @@ async function verifyInstalledCurrentIssue(browser: Browser, address: string, wo
 	}
 }
 
+const observed = {
+	status: "reachable" as const,
+	checkedAt: "2026-11-16T10:00:00.000Z",
+	lastReachableAt: "2026-11-16T10:00:00.000Z",
+	error: null,
+	stale: false,
+};
+
+type WithPeer = (port: number, visit: (address: string, root: string) => Promise<void>) => Promise<void>;
+
+async function verifyInstalledCrossOriginResume(
+	browser: Browser,
+	address: string,
+	workspace: string,
+	withPeer: WithPeer,
+) {
+	const page = await browser.newPage();
+	page.setDefaultTimeout(10_000);
+	const key = (root: string) => `forge-workspace-location:v1:${root}`;
+	const saved = (root: string) =>
+		page.locator("body").evaluate((body, name) => body.ownerDocument.defaultView.localStorage.getItem(name), key(root));
+	const navigation = page.getByRole("navigation", { name: "Workspaces", exact: true });
+	async function switchTo(origin: string) {
+		const url = `${origin}/?resume=1`;
+		const [response] = await Promise.all([page.waitForResponse(url), navigation.locator(`a[href="${url}"]`).click()]);
+		assert.equal(response.status(), 200);
+	}
+	try {
+		const file = "app/tracked.txt";
+		const review = `${address}/?path=${encodeURIComponent(file)}`;
+		let port = 0;
+		let firstRoot = "";
+		let firstRecord: string | null = null;
+		await withPeer(0, async (peer, root) => {
+			port = Number(new URL(peer).port);
+			firstRoot = root;
+			const snapshot: ServerHubSelection = {
+				source: { status: "selected", url: `${address}/` },
+				servers: [address, peer].map((origin, i) => ({
+					id: `server-${i}`,
+					name: `Server ${i}`,
+					url: `${origin}/`,
+					availability: observed,
+				})),
+				lastSuccessAt: observed.checkedAt,
+				error: null,
+				stale: false,
+			};
+			await page.route("**/api/server-hub/selection", (route) => route.fulfill({ json: snapshot }));
+			await page.goto(review);
+			await waitSelected(page, file);
+			await page.locator("header[data-workspace-header]").getByTitle(workspace, { exact: true }).waitFor();
+			assert.ok(await saved(workspace));
+			await switchTo(peer);
+			await page.waitForURL(`${peer}/`);
+			await waitSelected(page);
+			assert.equal(await saved(workspace), null);
+			await select(page, "peer.txt").click();
+			await waitSelected(page, "peer.txt");
+			firstRecord = await saved(root);
+			assert.ok(firstRecord?.includes("peer.txt"));
+			await switchTo(address);
+			await page.waitForURL(review);
+			await waitSelected(page, file);
+			assert.equal(await saved(root), null);
+			await page.goBack();
+			await page.waitForURL(`${peer}/?path=peer.txt`);
+			await waitSelected(page, "peer.txt");
+			await page.goForward();
+			await page.waitForURL(review);
+			await waitSelected(page, file);
+		});
+		// The same origin and display name now belong to a different checkout.
+		await withPeer(port, async (peer, root) => {
+			assert.notEqual(root, firstRoot);
+			await switchTo(peer);
+			await page.waitForURL(`${peer}/`);
+			await waitSelected(page);
+			assert.ok(await saved(root));
+			assert.equal(await saved(firstRoot), firstRecord);
+		});
+	} finally {
+		await page.close();
+	}
+}
+
 async function verifyInstalledSwitcher(browser: Browser, address: string, workspaceName: string, screenshots: string) {
 	const wideViewport = { width: 1440, height: 800 };
 	const page = await browser.newPage({ viewport: wideViewport });
 	page.setDefaultTimeout(10_000);
 	try {
-		const observed = {
-			status: "reachable" as const,
-			checkedAt: "2026-11-16T10:00:00.000Z",
-			lastReachableAt: "2026-11-16T10:00:00.000Z",
-			error: null,
-			stale: false,
-		};
 		const names = [
 			"First destination",
 			"Second <literal>",
@@ -771,13 +850,14 @@ async function verifyInstalledSwitcher(browser: Browser, address: string, worksp
 			"Current duplicate",
 			"Last destination",
 		];
-		const destination = `${address}/switcher-destination/`;
+		const base = `${address}/switcher-destination/`;
+		const destination = `${address}/switcher-destination?resume=1`;
 		const snapshot: ServerHubSelection = {
 			source: { status: "selected", url: `${address}/` },
 			servers: names.map((name, index) => ({
 				id: `browser-${index}`,
 				name,
-				url: index === 6 ? destination : index >= 4 ? `${address}/` : `${address}/destination-${index}/`,
+				url: index === 6 ? base : index >= 4 ? `${address}/` : `${address}/destination-${index}/`,
 				availability:
 					index === 6
 						? { ...observed, status: "unavailable", error: "Probe failed", stale: true }
@@ -946,7 +1026,7 @@ async function verifyInstalledSwitcher(browser: Browser, address: string, worksp
 		assert.equal(await identity.isVisible(), true, "Unmatched workspace identity remains present");
 		await collapse.click();
 		await show.waitFor();
-		const second = `${address}/retained-1/`;
+		const second = `${address}/retained-1?resume=1`;
 		await page.route(second, (route) =>
 			route.fulfill({ contentType: "text/html", body: "<h1>Second destination loaded</h1>" }),
 		);
@@ -1223,7 +1303,10 @@ async function verifyInstalledCommits(browser: Browser, address: string, baselin
 	}
 }
 
-export async function verifyInstalledUi({ address, workspace, workspaceName, sourceState, run }: Deps) {
+export async function verifyInstalledUi(
+	{ address, workspace, workspaceName, sourceState, run }: Deps,
+	withPeer: WithPeer,
+) {
 	const tracked = join(workspace, "app/tracked.txt");
 	const original = readFileSync(tracked);
 	const originalTransition = readFileSync(join(workspace, "app/transition"));
@@ -1349,6 +1432,7 @@ export async function verifyInstalledUi({ address, workspace, workspaceName, sou
 		const edited = sourceState(workspace);
 		const refresh = page.getByRole("button", { name: "Refresh workspace", exact: true });
 		const analysis = await refreshAnalysis(page);
+		await verifyInstalledCrossOriginResume(browser, address, workspace, withPeer);
 		await verifyInstalledMergeRequest(browser, address, analysis);
 		await verifyInstalledCommits(browser, address, run("git", ["rev-parse", "HEAD"], workspace).trim());
 		const shrinkBase = Buffer.byteLength("before shrink 🧪\n");

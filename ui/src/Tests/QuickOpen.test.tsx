@@ -89,7 +89,7 @@ it("shares the collapsed sidebar snapshot and traverses filtered views and retai
 	expect(links.map((link) => link.textContent)).toEqual(["Zeta", "Alpha"]);
 	expect(links[0]).toHaveAccessibleName("Zeta · Reachable");
 	expect(links[0]).toHaveAttribute("aria-current", "page");
-	expect(links[1]).toHaveAttribute("href", "http://localhost:4201/");
+	expect(links[1]).toHaveAttribute("href", "http://localhost:4201/?resume=1");
 	await user.keyboard("a{ArrowDown}");
 	expect(dialog.getByRole("button", { name: /ChunkPlan/ })).toHaveFocus();
 	await user.keyboard("{ArrowDown}");
@@ -112,6 +112,11 @@ it("shares the collapsed sidebar snapshot and traverses filtered views and retai
 	await user.clear(input);
 	await user.keyboard("working{Enter}");
 	expect(screen.queryByRole("dialog", quick)).not.toBeInTheDocument();
+	await user.keyboard(shortcut);
+	await palette();
+	await user.keyboard("zeta{Enter}");
+	expect(screen.queryByRole("dialog", quick)).not.toBeInTheDocument();
+	expect(location.search).toBe("");
 	expect(reads).toBe(1);
 });
 

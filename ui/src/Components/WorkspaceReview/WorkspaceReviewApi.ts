@@ -1,8 +1,1 @@
-export {
-	type Destination,
-	destinationSearchFields,
-	isGitRevision,
-	isPlanPath,
-	reviewPath,
-	segments,
-} from "./Internal/comparisonSelection";
+export { destinationSearchFields, parseAddress, workingChanges } from "./Internal/comparisonSelection";

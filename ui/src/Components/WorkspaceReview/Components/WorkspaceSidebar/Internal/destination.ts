@@ -8,6 +8,10 @@ export function baseUrl(value: string) {
 	return url.href;
 }
 
+export function resumeUrl(value: string) {
+	return `${baseUrl(value)}?resume=1`;
+}
+
 export function availabilityText(availability: ServerHubAvailability) {
 	const status = { unknown: "Availability unknown", reachable: "Reachable", unavailable: "Unavailable" };
 	return `${status[availability.status]}${availability.stale ? " · stale observation" : ""}`;

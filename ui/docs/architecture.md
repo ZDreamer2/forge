@@ -12,7 +12,22 @@ authority boundary; [build guidance](forge/on-build.md) owns tooling and accepta
 
 `App.tsx` owns providers and router integration; `Routes/` validates addresses and
 passes selection/navigation through the review component's public interface. The
-URL identifies either an Issue document or a review comparison and optional selected path. `/?view=issue` opens the roadmap and `/?view=issue&document=spec` opens the specification. Mixing Issue and review parameters invalidates the address. Plain `/` selects Working Changes. Exact-path ChunkPlan URLs restore synthetic previews. MR URLs name the declared repository and IID. Commits URLs name the declared repository, mode and exact requested revisions. Both use literal Git paths for selected files. Invalid, duplicate or mixed comparison inputs stay invalid and issue no fallback working-change request. Explicit source switches clear the file path; history and direct links preserve it.
+URL identifies either an Issue document or a review comparison and optional selected path. `/?view=issue` opens the roadmap and `/?view=issue&document=spec` opens the specification. Mixing Issue and review parameters invalidates the address. Plain `/` selects Working Changes. Exact-path ChunkPlan URLs restore synthetic previews. MR URLs name the declared repository and IID. Commits URLs name the declared repository, mode and exact requested revisions. Both use literal Git paths for selected files. Invalid, duplicate or mixed comparison inputs stay invalid and issue no fallback working-change request. History and direct links always use the addressed selection.
+
+WorkspaceReview remembers the last location, Issue document and up to 50 recent
+comparison selections per canonical `workspace.root` in this origin's local storage.
+Switching views restores the remembered document or file. Each new comparison
+starts at its overview, and visiting an overview clears that comparison's selection.
+Explicit document links take precedence. Failed writes retain changes for this mount.
+If Refresh reports another checkout, persistence stops until the page reloads.
+
+WorkspaceSidebar and QuickOpen link to `/?resume=1` on the destination server.
+This parameter must appear alone. The destination waits for workspace identity
+before accessing saved locations or loading a comparison, then replaces the handoff
+in history with the canonical saved address (default `/`). If identity fails, the
+user can retry or choose Working Changes. An ordinary click on the current workspace
+keeps a valid view in place. After a checkout change, the link reloads the destination
+to establish a new identity.
 
 `ui/src/Components/WorkspaceReview/` owns the review experience:
 

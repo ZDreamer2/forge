@@ -27,6 +27,7 @@ import {
 } from "./Internal/layoutPreferences";
 import type { PathRequest } from "./Internal/pathRequest";
 import { analyzeSignals } from "./Internal/signalAnalysis";
+import { type DestinationChange, useWorkspaceNavigation } from "./Internal/useWorkspaceNavigation";
 import { useChangeSetAnalysis } from "./Lib/ChangeSetData/ChangeSetData";
 import { useChunkPlans } from "./Lib/ChunkPlansData/ChunkPlansData";
 import { useCurrentIssue } from "./Lib/CurrentIssueData/CurrentIssueData";
@@ -44,7 +45,8 @@ type ScopedPathRequest = PathRequest & { comparison: string };
 
 type Props = {
 	destination?: Destination;
-	onDestinationChange?: (selection: Destination) => void;
+	onDestinationChange?: DestinationChange;
+	resuming?: boolean;
 	selectedPath?: string | undefined;
 	invalidSelection?: boolean | undefined;
 	address?: string | undefined;
@@ -54,6 +56,7 @@ type Props = {
 export function WorkspaceReview({
 	selectedPath,
 	invalidSelection,
+	resuming = false,
 	onNavigate,
 	destination = workingChanges,
 	onDestinationChange,
@@ -63,7 +66,7 @@ export function WorkspaceReview({
 	const comparison = issueView ? workingChanges : destination;
 	const documentsFetching = useIssueDocumentsFetching();
 	const workspaceData = useWorkspaceIdentity();
-	const changeSetData = useChangeSetAnalysis(comparison, !invalidSelection && !issueView);
+	const changeSetData = useChangeSetAnalysis(comparison, !resuming && !invalidSelection && !issueView);
 	const chunkPlans = useChunkPlans();
 	const hub = useServerHubSelection();
 	const quickTrigger = useRef<HTMLButtonElement>(null);
@@ -87,7 +90,17 @@ export function WorkspaceReview({
 	const { workspace } = workspaceData;
 	const { analysis, pin } = changeSetData;
 	const [resolvedLink, setResolvedLink] = useState<{ identity: string; link: string }>();
-	const changeAnalysis = issueView || invalidSelection ? undefined : analysis.data;
+	const navigation = useWorkspaceNavigation({
+		address,
+		destination,
+		selectedPath,
+		invalid: !!invalidSelection,
+		resuming,
+		root: workspace.data?.workspace.root,
+		pending: workspace.isPending,
+		onDestinationChange,
+	});
+	const changeAnalysis = resuming || issueView || invalidSelection ? undefined : analysis.data;
 	const [refreshing, setRefreshing] = useState(false);
 	const updating =
 		refreshing ||
@@ -170,6 +183,7 @@ export function WorkspaceReview({
 	}, [identity]);
 
 	function inspect(path: string, reveal = false) {
+		navigation.cancelReturn();
 		const request = { path, occurrence: ++requestOccurrence.current, comparison: identity };
 		setInspectionRequest(request);
 		setRevealRequest(reveal ? request : undefined);
@@ -185,6 +199,7 @@ export function WorkspaceReview({
 	}
 
 	function select(path: string, copy: boolean) {
+		navigation.cancelReturn();
 		setInspectionRequest(undefined);
 		setRevealRequest(undefined);
 		setCopyFeedback("");
@@ -273,7 +288,7 @@ export function WorkspaceReview({
 	function openMr(selection: GitLabMrSelection, link: string) {
 		const next = comparisonIdentity(selection);
 		setResolvedLink({ identity: next, link });
-		onDestinationChange?.(selection);
+		navigation.choose(selection);
 	}
 
 	const refresh = async () => {
@@ -294,6 +309,11 @@ export function WorkspaceReview({
 			<Button size="compact-xs" onClick={() => void workspaceData.refresh()}>
 				Retry workspace
 			</Button>
+			{resuming && (
+				<Button size="compact-xs" onClick={() => navigation.navigate(workingChanges)}>
+					Working Changes
+				</Button>
+			)}
 		</div>
 	);
 	return (
@@ -315,7 +335,13 @@ export function WorkspaceReview({
 					}}
 				/>
 			)}
-			<WorkspaceSidebar open={sidebarOpen} overlay={overlayOpen} collapseRef={collapseRef} onCollapse={toggleSidebar} />
+			<WorkspaceSidebar
+				onWorkspaceClick={navigation.onWorkspaceClick}
+				open={sidebarOpen}
+				overlay={overlayOpen}
+				collapseRef={collapseRef}
+				onCollapse={toggleSidebar}
+			/>
 			<hr
 				{...rail.divider}
 				hidden={!sidebarOpen}
@@ -433,17 +459,19 @@ export function WorkspaceReview({
 				{quickOpen && (
 					<QuickOpen
 						hub={hub}
+						onWorkspaceClick={navigation.onWorkspaceClick}
 						catalog={chunkPlans.catalog.data}
 						failed={chunkPlans.catalog.isError}
 						onClose={closeQuickOpen}
 						onSelect={(selection) => {
 							closeQuickOpen();
-							onDestinationChange?.(selection);
+							navigation.choose(selection);
 						}}
 						onDialogChange={changeDialog}
 					/>
 				)}
 				<ComparisonPicker
+					resuming={resuming}
 					quickOpen={quickOpen}
 					activeDialog={dialog?.kind === "quick" ? undefined : dialog?.kind}
 					onDialogChange={changeDialog}
@@ -458,17 +486,21 @@ export function WorkspaceReview({
 					catalog={chunkPlans.catalog.data}
 					failed={chunkPlans.catalog.isError}
 					pending={chunkPlans.catalog.isFetching}
-					onSelect={(selection) => onDestinationChange?.(selection)}
+					onSelect={navigation.choose}
 					onRetry={() => void chunkPlans.refresh()}
 				/>
 
 				<SelectionViewerScope>
-					{issueView ? (
+					{resuming ? (
+						<main className={styles.resume}>
+							{workspace.isError ? workspaceError : <p role="status">Resuming workspace…</p>}
+						</main>
+					) : issueView ? (
 						<IssueView
 							document={destination.document}
 							header={issueData}
 							workspaceError={workspaceError}
-							onSelect={(next) => onDestinationChange?.(next)}
+							onSelect={(next) => (next.kind === "issue" ? navigation.navigate(next) : navigation.choose(next))}
 						/>
 					) : (
 						<main className={styles.review}>
@@ -481,7 +513,7 @@ export function WorkspaceReview({
 										{invalidSelection ? (
 											<div role="alert">
 												Invalid comparison or selection address.{" "}
-												<Button size="compact-xs" onClick={() => onDestinationChange?.(workingChanges)}>
+												<Button size="compact-xs" onClick={() => navigation.navigate(workingChanges)}>
 													Working Changes
 												</Button>
 											</div>

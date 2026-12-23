@@ -6,11 +6,13 @@ import {
 	availabilityText,
 	baseUrl,
 	hubStatus,
+	resumeUrl,
 	type useServerHubSelection,
 } from "../WorkspaceSidebar/WorkspaceSidebarApi";
 import styles from "./QuickOpen.module.css";
 
 type Props = {
+	onWorkspaceClick: (event: React.MouseEvent<HTMLAnchorElement>) => boolean;
 	hub: ReturnType<typeof useServerHubSelection>;
 	catalog: ChunkPlanCatalog | undefined;
 	failed: boolean;
@@ -19,7 +21,7 @@ type Props = {
 	onDialogChange: (kind: "mr" | "commits") => void;
 };
 
-export function QuickOpen({ hub, catalog, failed, onClose, onSelect, onDialogChange }: Props) {
+export function QuickOpen({ onWorkspaceClick, hub, catalog, failed, onClose, onSelect, onDialogChange }: Props) {
 	const [filter, setFilter] = useState("");
 	const input = useRef<HTMLInputElement>(null);
 	const results = useRef<HTMLDivElement>(null);
@@ -96,7 +98,10 @@ export function QuickOpen({ hub, catalog, failed, onClose, onSelect, onDialogCha
 							return (
 								<a
 									key={id}
-									href={url}
+									href={resumeUrl(url)}
+									onClick={(event) => {
+										if (onWorkspaceClick(event)) onClose();
+									}}
 									aria-current={baseUrl(url) === current ? "page" : undefined}
 									aria-label={`${name} · ${status}`}
 								>

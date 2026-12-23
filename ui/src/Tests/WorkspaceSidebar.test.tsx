@@ -133,7 +133,10 @@ it("preserves literal registration order and exact URL matches, refreshing only 
 	const links = switcher().getAllByRole("link");
 	expect(links.map((link) => link.textContent)).toEqual(entries.map((entry) => entry.name));
 	for (const [index, link] of links.entries()) {
-		expect(link).toHaveAttribute("href", entries[index]?.url);
+		expect(link).toHaveAttribute(
+			"href",
+			index === 3 ? "http://localhost/other?resume=1" : new URL("?resume=1", entries[index]?.url).href,
+		);
 		expect(link).toHaveAccessibleName(`${entries[index]?.name} · Reachable`);
 		expect(link.getAttribute("aria-current")).toBe(index === 0 || index === 2 ? "page" : null);
 	}
@@ -302,7 +305,7 @@ it("keeps retained destinations and each recorded stale status actionable throug
 	await switcher().findByRole("link", { name: /Stale unknown/ });
 	for (const entry of entries) {
 		const link = switcher().getByRole("link", { name: new RegExp(entry.name) });
-		expect(link).toHaveAttribute("href", entry.url);
+		expect(link).toHaveAttribute("href", `${entry.url}?resume=1`);
 		expect(link).toHaveAccessibleName(new RegExp(`${entry.availability.status}.*stale observation`, "i"));
 		expect(link).toHaveTextContent(new RegExp(`${entry.name}.*stale`, "i"));
 		await user.hover(link);
@@ -365,4 +368,56 @@ it("distinguishes waiting, an empty list, unavailable configuration and old-serv
 	await user.click(screen.getByRole("button", { name: "Retry workspace" }));
 	expect(await screen.findByRole("heading", { name: identity.workspace.name })).toBeVisible();
 	expect(sidebar().getByText(/unavailable/i)).toBeInTheDocument();
+});
+
+it("resumes invalid addresses locally only for a verified current checkout and stops saving after a root swap", async () => {
+	const user = userEvent.setup();
+	const key = "forge-workspace-location:v1:/fixture";
+	localStorage.setItem(
+		key,
+		JSON.stringify({ lastLocation: { path: "a.ts" }, issueDocument: "roadmap", comparisonPaths: { "{}": "a.ts" } }),
+	);
+	const network = suite.createHttpScenario(
+		...reviewHandlers(),
+		http.get("http://localhost/api/server-hub/selection", () =>
+			Response.json(snapshot([server("Here", "http://localhost/")])),
+		),
+	);
+	const pending = network.deferResponse();
+	network.use(http.get("http://localhost/api/workspace", ({ request }) => pending.handle(request)));
+	history.replaceState({}, "", "/?resume=1&path=b.ts");
+	render(<App queryClient={suite.createQueryClient()} env="test" />);
+	await screen.findByText("Invalid comparison address.");
+	const link = await screen.findByRole("link", { name: /Here/ });
+	async function intercepted() {
+		let handled = false;
+		// Observe React's decision before suppressing jsdom's unsupported page load.
+		document.addEventListener(
+			"click",
+			(event) => {
+				handled = event.defaultPrevented;
+				event.preventDefault();
+			},
+			{ once: true },
+		);
+		await user.click(link);
+		return handled;
+	}
+	expect(await intercepted()).toBe(false);
+	await act(async () => pending.release(Response.json(identity)));
+	await screen.findByRole("heading", { name: identity.workspace.name });
+	expect(await intercepted()).toBe(true);
+	await screen.findByRole("button", { name: "Select a.ts", pressed: true });
+	const saved = localStorage.getItem(key);
+	expect(await intercepted()).toBe(true);
+	expect(location.search).toBe("?path=a.ts");
+	for (const workspace of [{ name: "Replacement", root: "/replacement" }, identity.workspace]) {
+		network.use(http.get("http://localhost/api/workspace", () => Response.json({ ...identity, workspace })));
+		await user.click(screen.getByRole("button", { name: "Refresh workspace" }));
+		await screen.findByRole("heading", { name: workspace.name });
+		expect(await intercepted()).toBe(false);
+		await user.click(screen.getByRole("button", { name: "Select b.ts" }));
+		expect(localStorage.getItem(key)).toBe(saved);
+		expect(localStorage.getItem("forge-workspace-location:v1:/replacement")).toBeNull();
+	}
 });

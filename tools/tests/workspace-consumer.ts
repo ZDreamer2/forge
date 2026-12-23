@@ -220,6 +220,35 @@ async function installedServer(
 }
 
 async function verifyServer(executable: string, consumer: string) {
+	async function withPeer(port: number, visit: (address: string, root: string) => Promise<void>) {
+		const root = mkdtempSync(join(temporary, "resume-peer-"));
+		try {
+			mkdirSync(join(root, "docs/forge/workspace"), { recursive: true });
+			writeFileSync(
+				join(root, "docs/forge/workspace/forge-workspace.yaml"),
+				"display_name: Peer\nrepositories: [.]\ncodebases: []\n",
+			);
+			run("git", ["init", "-q"], root);
+			run("git", ["add", "."], root);
+			run(
+				"git",
+				["-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "commit", "-qm", "baseline"],
+				root,
+			);
+			writeFileSync(join(root, "peer.txt"), "Peer change\n");
+			const reservation = await portReservation(port);
+			await reservation.close();
+			const peer = await installedServer(executable, consumer, root, reservation.port);
+			try {
+				await visit(peer.address, root);
+			} finally {
+				await peer.stop("SIGKILL");
+			}
+		} finally {
+			rmSync(root, { recursive: true, force: true });
+		}
+	}
+
 	const workspace = join(consumer, "fixture");
 	const workspaceName = `Fixture <workspace> & "name" ${"x".repeat(180)}`;
 	mkdirSync(join(workspace, "docs/forge/workspace"), { recursive: true });
@@ -481,7 +510,7 @@ codebases:
 			assert.deepEqual(await unknown.json(), { error: { code: "not_found", message: "Not found" } });
 			assert.deepEqual(sourceState(workspace), beforeStartup);
 			if (signal === "SIGTERM") {
-				await verifyInstalledUi({ address: server.address, workspace, workspaceName, sourceState, run });
+				await verifyInstalledUi({ address: server.address, workspace, workspaceName, sourceState, run }, withPeer);
 				assert.deepEqual(await (await request("/api/changes")).json(), { codebases: {}, changes: [] });
 				assert.deepEqual(sourceState(workspace), beforeStartup);
 				writeFileSync(join(workspace, "app/tracked.txt"), "staged\n");

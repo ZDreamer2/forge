@@ -26,6 +26,11 @@
 	flex: 1;
 	isolation: isolate;
 }
+.resume {
+	flex: 1;
+	padding: 24px;
+	color: #596572;
+}
 .review {
 	flex: 1;
 	min-height: 0;

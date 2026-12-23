@@ -1,18 +1,19 @@
 import { ActionIcon, Tooltip } from "@mantine/core";
 import type { Ref } from "react";
 import emblem from "../../Internal/Assets/forge-emblem.svg";
-import { availabilityText, baseUrl, hubStatus } from "./Internal/destination";
+import { availabilityText, baseUrl, hubStatus, resumeUrl } from "./Internal/destination";
 import { useServerHubSelection } from "./Lib/ServerHubData/ServerHubData";
 import styles from "./WorkspaceSidebar.module.css";
 
 type Props = {
+	onWorkspaceClick?: (event: React.MouseEvent<HTMLAnchorElement>) => boolean;
 	open: boolean;
 	overlay: boolean;
 	onCollapse: () => void;
 	collapseRef: Ref<HTMLButtonElement>;
 };
 
-export function WorkspaceSidebar({ open, overlay, onCollapse, collapseRef }: Props) {
+export function WorkspaceSidebar({ onWorkspaceClick, open, overlay, onCollapse, collapseRef }: Props) {
 	const inspection = useServerHubSelection();
 	const servers = inspection.data?.servers ?? [];
 	const current = baseUrl(window.location.href);
@@ -47,7 +48,10 @@ export function WorkspaceSidebar({ open, overlay, onCollapse, collapseRef }: Pro
 					return (
 						<a
 							key={id}
-							href={url}
+							href={resumeUrl(url)}
+							onClick={(event) => {
+								if (onWorkspaceClick?.(event) && overlay) onCollapse();
+							}}
 							className={styles.destination}
 							aria-current={baseUrl(url) === current ? "page" : undefined}
 							aria-label={`${name} · ${status}`}

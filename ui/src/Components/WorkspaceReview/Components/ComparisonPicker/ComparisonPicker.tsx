@@ -19,6 +19,7 @@ export function ComparisonPicker({
 	quickOpen,
 	selection,
 	invalid = false,
+	resuming = false,
 	catalog,
 	failed,
 	pending,
@@ -36,6 +37,7 @@ export function ComparisonPicker({
 	quickOpen: boolean;
 	selection: Destination;
 	invalid?: boolean;
+	resuming?: boolean;
 	catalog: ChunkPlanCatalog | undefined;
 	failed: boolean;
 	pending: boolean;
@@ -79,7 +81,7 @@ export function ComparisonPicker({
 					: catalog.status === "unlistable"
 						? "Current issue cannot be listed"
 						: "No ChunkPlans in the current issue";
-	const current = invalid ? undefined : selection.kind;
+	const current = invalid || resuming ? undefined : selection.kind;
 	const label = invalid ? "Invalid comparison" : selection.kind === "issue" ? "Issue" : comparisonLabel(selection);
 	return (
 		<>
@@ -191,7 +193,7 @@ export function ComparisonPicker({
 						)}
 					</Popover.Dropdown>
 				</Popover>
-				{current !== "issue" && current !== "working-changes" && (
+				{!resuming && current !== "issue" && current !== "working-changes" && (
 					<span
 						className={styles.identity}
 						title={!invalid && selection.kind === "chunk-plan" ? selection.planPath : label}
@@ -207,7 +209,7 @@ export function ComparisonPicker({
 						)}
 					</span>
 				)}
-				{(selection.kind === "gitlab-mr" || selection.kind === "git-commits") && (
+				{!resuming && (selection.kind === "gitlab-mr" || selection.kind === "git-commits") && (
 					<span className={styles.notice} aria-live="polite">
 						{pinChanged &&
 							(selection.kind === "gitlab-mr" ? (
