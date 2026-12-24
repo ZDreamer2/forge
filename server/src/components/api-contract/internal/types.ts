@@ -54,6 +54,16 @@ export type WorkspaceSummary = {
 	outgoingCommits: WorkspaceOutgoingCommits;
 };
 
+export type WorkspaceSummaryEntry = { readonly id: string; readonly name: string; readonly url: string } & (
+	| { readonly status: "available"; readonly summary: WorkspaceSummary; readonly error: null }
+	| { readonly status: "unavailable"; readonly summary: null; readonly error: string }
+);
+
+export type WorkspaceSummaries = {
+	readonly current: WorkspaceSummary;
+	readonly servers: readonly WorkspaceSummaryEntry[] | null;
+};
+
 export type ApiErrorCode =
 	| "invalid_request"
 	| "forbidden"

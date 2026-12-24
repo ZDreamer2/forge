@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import fs, { mkdir, mkdtemp, readdir, readFile, realpath, rm, symlink, writeFile } from "node:fs/promises";
-import { request } from "node:http";
+import { createServer as createHttpServer, request } from "node:http";
 import { syncBuiltinESMExports } from "node:module";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
@@ -14,6 +14,7 @@ import type {
 	WorkspaceAnalysis,
 	WorkspaceChanges,
 	WorkspaceFileDiff,
+	WorkspaceSummaries,
 	WorkspaceSummary,
 } from "../../components/api-contract/index.ts";
 import { rootedCodebases } from "../../components/workspace-config/index.ts";
@@ -974,8 +975,8 @@ test("protected reload recovers independent local concerns while startup declara
 	assert.equal((await fetch(`${server.address}/api/changes`)).status, 200);
 });
 
-async function readHub(address: string) {
-	const response = await fetch(`${address}/api/server-hub/servers`, { signal: AbortSignal.timeout(2000) });
+async function readHub(address: string, send = fetch) {
+	const response = await send(`${address}/api/server-hub/servers`, { signal: AbortSignal.timeout(2000) });
 	assert.equal(response.status, 200);
 	return (await response.json()) as import("../../components/server-hub/index.ts").ServerHubSnapshot;
 }
@@ -983,9 +984,10 @@ async function readHub(address: string) {
 async function waitForHub(
 	address: string,
 	accept: (snapshot: import("../../components/server-hub/index.ts").ServerHubSnapshot) => boolean,
+	send = fetch,
 ) {
 	for (let attempt = 0; attempt < 200; attempt++) {
-		const snapshot = await readHub(address);
+		const snapshot = await readHub(address, send);
 		if (accept(snapshot)) return snapshot;
 		await new Promise((resolve) => setTimeout(resolve, 10));
 	}
@@ -1208,8 +1210,8 @@ test("occupied-port host startup creates no probe or consumer work or signal han
 	assert.deepEqual(signalListeners(), previous);
 });
 
-async function readSelection(address: string) {
-	const response = await fetch(`${address}/api/server-hub/selection`, { signal: AbortSignal.timeout(2000) });
+async function readSelection(address: string, send = fetch) {
+	const response = await send(`${address}/api/server-hub/selection`, { signal: AbortSignal.timeout(2000) });
 	assert.equal(response.status, 200);
 	return (await response.json()) as import("../../components/server-hub/index.ts").SelectedHubSnapshot;
 }
@@ -1217,18 +1219,19 @@ async function readSelection(address: string) {
 async function waitForSelection(
 	address: string,
 	accept: (snapshot: import("../../components/server-hub/index.ts").SelectedHubSnapshot) => boolean,
+	send = fetch,
 ) {
 	const deadline = Date.now() + 2000;
 	while (Date.now() < deadline) {
-		const snapshot = await readSelection(address);
+		const snapshot = await readSelection(address, send);
 		if (accept(snapshot)) return snapshot;
 		await new Promise((resolve) => setTimeout(resolve, 10));
 	}
 	throw new Error("Selected hub observation timed out");
 }
 
-async function reloadAt(address: string) {
-	const response = await fetch(`${address}/api/configuration/reload`, {
+async function reloadAt(address: string, send = fetch) {
+	const response = await send(`${address}/api/configuration/reload`, {
 		method: "POST",
 		headers: { "content-type": "application/json" },
 		body: "{}",
@@ -1237,6 +1240,129 @@ async function reloadAt(address: string) {
 	assert.equal(response.status, 200);
 	return (await response.json()) as import("../../components/configuration/index.ts").ConfigurationReloadResult;
 }
+
+test("workspace summaries read only selected peers and refresh only the active workspace", {
+	timeout: 15_000,
+}, async (t) => {
+	const nativeFetch = globalThis.fetch;
+	const outbound: string[] = [];
+	t.mock.method(globalThis, "fetch", (url: string | URL | Request, options?: RequestInit) => {
+		outbound.push(url instanceof Request ? url.url : String(url));
+		return nativeFetch(url, options);
+	});
+	const legacy = createHttpServer((request, response) => {
+		if (request.url === "/api/workspace") {
+			response.writeHead(200, { "content-type": "application/json" });
+			response.end(JSON.stringify({ workspace: { root: "/legacy", name: "Legacy" }, repositories: [] }));
+		} else {
+			response.writeHead(404);
+			response.end("private legacy diagnostics");
+		}
+	});
+	await new Promise<void>((resolve) => legacy.listen(0, "127.0.0.1", resolve));
+	t.after(async () => {
+		legacy.closeAllConnections();
+		await new Promise<void>((resolve, reject) => legacy.close((error) => (error ? reject(error) : resolve())));
+	});
+	const address = legacy.address();
+	assert.ok(address && typeof address !== "string");
+	const legacyUrl = `http://127.0.0.1:${address.port}/`;
+
+	const commit = (cwd: string) =>
+		execFileSync(
+			"git",
+			["-c", "user.name=Fixture", "-c", "user.email=fixture@example.com", "commit", "--allow-empty", "-qm", "fixture"],
+			{ cwd },
+		);
+	const workspace = async (directory: string) => {
+		const input = await fixture(t);
+		commit(input.root);
+		execFileSync("git", ["update-ref", "refs/remotes/origin/main", "HEAD"], { cwd: input.root });
+		const state = join(input.root, "docs/forge/workspace/.local/state.json");
+		await writeFixtureFile(state, JSON.stringify({ current_issue: { directory } }));
+		return { ...input, state };
+	};
+	const peerInput = await workspace("plans/22-Peer");
+	const peer = await start(peerInput.options);
+	t.after(peer.close);
+	const input = await workspace("plans/11-Active");
+	const user = join(input.directory, "user-config/zd-forge");
+	const selfUrl = `http://127.0.0.1:${input.options.env.ZD_AI_FORGE_PORT}/`;
+	const registrations = [
+		{ id: "self", name: "Active", url: selfUrl },
+		{ id: "peer", name: "Peer B", url: `${peer.address}/` },
+		{ id: "legacy", name: "Legacy", url: legacyUrl },
+		{ id: "alias", name: "Legacy alias", url: legacyUrl },
+	];
+	await writeFixtureFile(join(user, "server-hub.yaml"), JSON.stringify({ servers: registrations }));
+	const active = await start({ ...input.options, serverHub: true });
+	t.after(active.close);
+	await waitForHub(
+		active.address,
+		({ servers }) =>
+			servers.length === registrations.length && servers.every((entry) => entry.availability.status === "reachable"),
+		nativeFetch,
+	);
+	const summaries = async (query = "") => {
+		outbound.length = 0;
+		const response = await nativeFetch(`${active.address}/api/workspaces/summaries${query}`);
+		assert.equal(response.status, 200);
+		return (await response.json()) as WorkspaceSummaries;
+	};
+	const unconfigured = await summaries();
+	assert.deepEqual(outbound, []);
+	assert.equal(unconfigured.servers, null);
+	assert.equal(unconfigured.current.outgoingCommits.max, 0);
+	const selected = { status: "selected", issue: { id: "11", forgeDirectory: "plans/11-Active" }, stale: false };
+	assert.deepEqual(unconfigured.current.currentIssue, selected);
+
+	await writeFile(input.state, "{broken");
+	await writeFixtureFile(join(user, "config.yaml"), `serverHubUrl: ${selfUrl}\n`);
+	assert.equal((await reloadAt(active.address, nativeFetch)).concerns.currentIssue.status, "rejected");
+	const learned = await waitForSelection(active.address, (snapshot) => snapshot.servers !== null, nativeFetch);
+	assert.deepEqual(
+		learned.servers?.map((entry) => entry.availability.status),
+		Array(4).fill("reachable"),
+	);
+	const readSelected = async (query = "") => {
+		const { current, servers } = await summaries(query);
+		assert.deepEqual(
+			outbound.sort(),
+			[`${peer.address}/api/workspace/summary`, `${legacyUrl}api/workspace/summary`].sort(),
+		);
+		assert.deepEqual(current.currentIssue, { ...selected, stale: true });
+		assert.ok(servers);
+		assert.deepEqual(
+			servers.map(({ id, name, url }) => ({ id, name, url })),
+			registrations,
+		);
+		assert.deepEqual(servers[0], { ...registrations[0], status: "available", summary: current, error: null });
+		const remote = servers[1];
+		assert.ok(remote);
+		assert.equal(remote.status, "available");
+		assert.deepEqual(remote.summary.currentIssue, {
+			status: "selected",
+			issue: { id: "22", forgeDirectory: "plans/22-Peer" },
+			stale: false,
+		});
+		for (const entry of servers.slice(2)) {
+			assert.equal(entry.status, "unavailable");
+			assert.equal(entry.summary, null);
+			assert.ok(entry.error && entry.error.length <= 320);
+			assert.doesNotMatch(entry.error, /private/);
+		}
+		return { current, peer: remote.summary };
+	};
+	const initial = await readSelected();
+	assert.equal(initial.current.outgoingCommits.max, 0);
+	assert.equal(initial.peer.outgoingCommits.max, 0);
+	commit(input.root);
+	commit(peerInput.root);
+	const refreshed = await readSelected("?refresh=1");
+	assert.equal(refreshed.current.outgoingCommits.max, 1);
+	assert.deepEqual(refreshed.peer, initial.peer);
+	assert.deepEqual(await readSelection(active.address, nativeFetch), learned);
+});
 
 test("selected hub applies independent accepted reloads, retains identical sources and clears on absence", {
 	timeout: 10000,

@@ -50,6 +50,7 @@ export function createHttpApp({
 	issueDocumentRequests,
 	inspectCurrentIssue,
 	readOutgoingCommits,
+	readWorkspaceSummaries,
 	listIssueChoices,
 	selectCurrentIssue,
 	inspectSelectedHub,
@@ -77,7 +78,7 @@ export function createHttpApp({
 	app.route("/api", createCurrentIssueRoutes({ inspectCurrentIssue, listIssueChoices, selectCurrentIssue }));
 	app.route("/api", createChunkPlanRoutes({ listChunkPlans, catalogRequests, inspectCurrentIssue }));
 	app.route("/api", createIssueDocumentRoutes({ readIssueDocuments, issueDocumentRequests, inspectCurrentIssue }));
-	app.route("/api", createWorkspaceSummaryRoutes({ inspectCurrentIssue, readOutgoingCommits }));
+	app.route("/api", createWorkspaceSummaryRoutes({ inspectCurrentIssue, readOutgoingCommits, readWorkspaceSummaries }));
 	app.route("/api", createSelectedHubRoutes({ inspectSelectedHub }));
 	if (serverHub) app.route("/api", createServerHubRoutes(serverHub));
 	app.route(

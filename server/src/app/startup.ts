@@ -20,7 +20,7 @@ import { createSelectedHub, createServerHub, type SelectedHubSource } from "../c
 import { AnalysisHandlerError, createTreeAnalyzer } from "../components/tree-analysis/index.ts";
 import { loadWorkspaceConfig, rootedCodebases } from "../components/workspace-config/index.ts";
 import { resolveRepositories } from "../components/workspace-repositories/index.ts";
-import { createWorkspaceSummary } from "../components/workspace-summary/index.ts";
+import { createWorkspaceSummaries, createWorkspaceSummary } from "../components/workspace-summary/index.ts";
 import { createGitProcess, createLocalRevisions, createRevisionStore } from "../lib/git/index.ts";
 import { createAnalysis } from "./analysis.ts";
 import { createCollection } from "./collection.ts";
@@ -168,6 +168,13 @@ export async function start(options: Options) {
 		return accepted.value === undefined ? { status: "unconfigured" } : { status: "selected", url: accepted.value };
 	}
 	const selectedHub = createSelectedHub({ source: selectedSource() });
+	const inspectCurrentIssue = () => resolveCurrentIssue(config.root, configuration.observeCurrentIssue());
+	const workspaceSummaries = createWorkspaceSummaries({
+		selfUrl: `http://127.0.0.1:${config.port}/`,
+		inspectTargets: () => selectedHub.inspect().servers,
+		inspectCurrentIssue,
+		readOutgoingCommits: workspaceSummary.readOutgoingCommits,
+	});
 	let reloadTail: Promise<unknown> = Promise.resolve();
 	function reloadConfiguration() {
 		// Storage serialization alone cannot order application of the accepted snapshot.
@@ -192,7 +199,8 @@ export async function start(options: Options) {
 			issueDocumentRequests,
 			readIssueDocuments: (signal, context) => issueDocuments.read(context, signal),
 			listChunkPlans: (signal, context) => chunkPlans.list(context, signal),
-			inspectCurrentIssue: () => resolveCurrentIssue(config.root, configuration.observeCurrentIssue()),
+			inspectCurrentIssue,
+			readWorkspaceSummaries: workspaceSummaries.readWorkspaceSummaries,
 			readOutgoingCommits: workspaceSummary.readOutgoingCommits,
 			listIssueChoices: (clientSignal) =>
 				issueChoiceRequests.run((signal, own) => own(issueChoices.list(signal)), clientSignal),
@@ -253,6 +261,7 @@ export async function start(options: Options) {
 					gitLabLinkRequests.close(),
 					catalogRequests.close(),
 					issueDocumentRequests.close(),
+					workspaceSummaries.close(),
 					workspaceSummary.close(),
 					collection.close(),
 					listener?.close(),
@@ -280,6 +289,7 @@ export async function start(options: Options) {
 			gitLabLinkRequests.close(),
 			catalogRequests.close(),
 			issueDocumentRequests.close(),
+			workspaceSummaries.close(),
 			workspaceSummary.close(),
 			collection.close(),
 			listener?.close(),

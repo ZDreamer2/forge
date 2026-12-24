@@ -45,5 +45,7 @@ export type {
 	WorkspaceOutgoingCommits,
 	WorkspaceOutgoingRepository,
 	WorkspaceOutgoingUnavailableReason,
+	WorkspaceSummaries,
 	WorkspaceSummary,
+	WorkspaceSummaryEntry,
 } from "./internal/types.ts";

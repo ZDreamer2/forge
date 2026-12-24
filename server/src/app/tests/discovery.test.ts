@@ -7,14 +7,13 @@ import { type TestContext, test } from "node:test";
 import type { WorkspaceAnalysis, WorkspaceFileDiff } from "../../components/api-contract/index.ts";
 import { createWorkingComparison, type DiscoveredComparison } from "../../components/comparison/index.ts";
 import { apiError } from "../../components/http-api/index.ts";
-import { createTreeAnalyzer } from "../../components/tree-analysis/index.ts";
 import type { RepositoryResolution } from "../../components/workspace-repositories/index.ts";
 import { createGitProcess, type GitProcess } from "../../lib/git/index.ts";
 import { createAnalysis } from "../analysis.ts";
 import { createCollection } from "../collection.ts";
 import { createFileRequests } from "../file-requests.ts";
-import { createHttpApp } from "../http.ts";
 import { createRequestRuns } from "../request-runs.ts";
+import { createTestHttpApp } from "./support/http-app.ts";
 
 const env = {
 	PATH: "/usr/bin:/bin",
@@ -60,40 +59,14 @@ async function fixture(
 		await close();
 		await rm(root, { recursive: true, force: true });
 	});
-	const app = createHttpApp({
-		listChunkPlans: async () => ({ status: "none", issue: null, stale: false, entries: [], defaultPlanPath: null }),
-		catalogRequests: { run: (work) => work(new AbortController().signal, (pending) => pending) },
-		readIssueDocuments: async () => ({ status: "none", issue: null, stale: false, documents: null }),
-		issueDocumentRequests: { run: (work) => work(new AbortController().signal, (pending) => pending) },
-		listIssueChoices: async () => ({ status: "unavailable", plansDirectory: null, entries: [] }),
-		selectCurrentIssue: async () => {
-			throw new Error("Unexpected current issue write");
-		},
-		inspectCurrentIssue: () => ({ status: "none", issue: null, stale: false }),
-		readOutgoingCommits: async () => ({ observedAt: new Date(0).toISOString(), max: 0, repositories: [] }),
-		inspectSelectedHub: () => ({
-			source: { status: "unconfigured", url: null },
-			servers: null,
-			lastSuccessAt: null,
-			error: null,
-			stale: false,
-		}),
-		reloadConfiguration: async () => {
-			throw new Error("Unexpected configuration reload");
-		},
-		guidance: { workspace: [], codebases: {} },
+	const app = createTestHttpApp({
 		root,
 		name: "Fixture",
 		repositories,
-		port: 43210,
 		discoverComparison: collection.collect,
 		analysis,
 		fileRequests,
 		changesRequests,
-		analyze: createTreeAnalyzer({
-			config: { workspace: { guide: "/guide", parents: [] }, guides: [], repositories: [], unavailable: [] },
-			extensions: [],
-		}).analyze,
 	});
 	return {
 		root,

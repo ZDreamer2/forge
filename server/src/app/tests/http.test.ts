@@ -3,9 +3,8 @@ import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { createTreeAnalyzer } from "../../components/tree-analysis/index.ts";
 import { createWorkspaceTree } from "../../components/workspace-tree/index.ts";
-import { createHttpApp } from "../http.ts";
+import { createTestHttpApp } from "./support/http-app.ts";
 
 test("HTTP page and API operations have consistent routing failures", async (t) => {
 	const uiDirectory = await mkdtemp(join(tmpdir(), "forge-http-assets-"));
@@ -26,40 +25,9 @@ test("HTTP page and API operations have consistent routing failures", async (t) 
 	const commitResolve = `/api/changes/git-commits/resolve?${new URLSearchParams({ url: commitLink })}`;
 	let resolutions = 0;
 	let commitResolutions = 0;
-	const app = createHttpApp({
+	const app = createTestHttpApp({
 		prototypeDirectory,
-		readOutgoingCommits: async () => ({ observedAt: new Date(0).toISOString(), max: 0, repositories: [] }),
-		listChunkPlans: async () => ({ status: "none", issue: null, stale: false, entries: [], defaultPlanPath: null }),
-		catalogRequests: { run: (work) => work(new AbortController().signal, (pending) => pending) },
-		readIssueDocuments: async () => ({ status: "none", issue: null, stale: false, documents: null }),
-		issueDocumentRequests: { run: (work) => work(new AbortController().signal, (pending) => pending) },
-		listIssueChoices: async () => ({ status: "unavailable", plansDirectory: null, entries: [] }),
-		selectCurrentIssue: async () => {
-			throw new Error("Unexpected current issue write");
-		},
-		inspectCurrentIssue: () => ({ status: "none", issue: null, stale: false }),
-		inspectSelectedHub: () => ({
-			source: { status: "unconfigured", url: null },
-			servers: null,
-			lastSuccessAt: null,
-			error: null,
-			stale: false,
-		}),
-		reloadConfiguration: async () => {
-			throw new Error("Unexpected configuration reload");
-		},
-		guidance: { workspace: [], codebases: {} },
 		uiDirectory,
-		fileRequests: { run: (work) => work(new AbortController().signal, (pending) => pending) },
-		root: "/selected",
-		name: "Selected",
-		repositories: [],
-		port: 43210,
-		analysis: { run: (work) => work(new AbortController().signal, (pending) => pending) },
-		analyze: createTreeAnalyzer({
-			config: { workspace: { guide: "/guide", parents: [] }, guides: [], repositories: [], unavailable: [] },
-			extensions: [],
-		}).analyze,
 		discoverComparison: async () => ({
 			materialize: async () => {
 				collections++;
@@ -86,11 +54,15 @@ test("HTTP page and API operations have consistent routing failures", async (t) 
 				commit: "0123456789abcdef0123456789abcdef01234567",
 			};
 		},
-		changesRequests: { run: (work) => work(new AbortController().signal, (pending) => pending) },
 	});
 	const headers = { host: "127.0.0.1:43210" };
 	for (const method of ["GET", "HEAD"]) {
-		for (const path of ["/api/issues/current/chunk-plans", "/api/issues/current/documents", "/api/workspace/summary"]) {
+		for (const path of [
+			"/api/issues/current/chunk-plans",
+			"/api/issues/current/documents",
+			"/api/workspace/summary",
+			"/api/workspaces/summaries",
+		]) {
 			const response = await app.request(path, { method, headers });
 			assert.equal(response.status, 200);
 			assert.equal(response.headers.get("cache-control"), "no-store");
@@ -100,6 +72,7 @@ test("HTTP page and API operations have consistent routing failures", async (t) 
 	}
 	const selection = await app.request("/api/server-hub/selection", { headers });
 	assert.equal(selection.status, 200);
+	assert.equal(selection.headers.get("cache-control"), null);
 	assert.deepEqual(await selection.json(), {
 		source: { status: "unconfigured", url: null },
 		servers: null,
@@ -112,6 +85,7 @@ test("HTTP page and API operations have consistent routing failures", async (t) 
 	assert.equal(await selectionHead.text(), "");
 	const response = await app.request("/api/workspace", { headers });
 	assert.equal(response.status, 200);
+	assert.equal(response.headers.get("cache-control"), null);
 	assert.deepEqual(await response.json(), { workspace: { root: "/selected", name: "Selected" }, repositories: [] });
 	assert.equal(response.headers.get("access-control-allow-origin"), null);
 	for (const path of [
@@ -119,6 +93,7 @@ test("HTTP page and API operations have consistent routing failures", async (t) 
 		"/changes",
 		"/api/unknown",
 		"/api/workspace/summary/extra",
+		"/api/workspaces/summaries/extra",
 		"/api/current-issue",
 		"/api/current-issue/chunk-plans",
 		"/api/issues/42",
@@ -144,6 +119,7 @@ test("HTTP page and API operations have consistent routing failures", async (t) 
 		"/prototype/index.html",
 		"/api/workspace",
 		"/api/workspace/summary",
+		"/api/workspaces/summaries",
 		"/api/changes",
 		"/api/issues/current/chunk-plans",
 		"/api/issues/current/documents",
@@ -239,18 +215,15 @@ test("access rejection precedes all paths and unexpected failures reveal no diag
 	let inspections = 0;
 	let selectedInspections = 0;
 	let outgoingReads = 0;
-	const app = createHttpApp({
+	let summaryReads = 0;
+	const app = createTestHttpApp({
+		readWorkspaceSummaries: async () => {
+			summaryReads++;
+			throw new Error("Unexpected workspace summaries read");
+		},
 		readOutgoingCommits: async () => {
 			outgoingReads++;
 			return { observedAt: new Date(0).toISOString(), max: 0, repositories: [] };
-		},
-		listChunkPlans: async () => ({ status: "none", issue: null, stale: false, entries: [], defaultPlanPath: null }),
-		catalogRequests: { run: (work) => work(new AbortController().signal, (pending) => pending) },
-		readIssueDocuments: async () => ({ status: "none", issue: null, stale: false, documents: null }),
-		issueDocumentRequests: { run: (work) => work(new AbortController().signal, (pending) => pending) },
-		listIssueChoices: async () => ({ status: "unavailable", plansDirectory: null, entries: [] }),
-		selectCurrentIssue: async () => {
-			throw new Error("Unexpected current issue write");
 		},
 		inspectCurrentIssue: () => {
 			throw new Error("secret issue failure");
@@ -275,18 +248,7 @@ test("access rejection precedes all paths and unexpected failures reveal no diag
 			reloads++;
 			throw new Error("secret configuration failure");
 		},
-		guidance: { workspace: [], codebases: {} },
 		uiDirectory,
-		fileRequests: { run: (work) => work(new AbortController().signal, (pending) => pending) },
-		root: "/selected",
-		name: "Selected",
-		repositories: [],
-		port: 43210,
-		analysis: { run: (work) => work(new AbortController().signal, (pending) => pending) },
-		analyze: createTreeAnalyzer({
-			config: { workspace: { guide: "/guide", parents: [] }, guides: [], repositories: [], unavailable: [] },
-			extensions: [],
-		}).analyze,
 		discoverComparison: async () => ({
 			materialize: async () => {
 				collections++;
@@ -295,7 +257,6 @@ test("access rejection precedes all paths and unexpected failures reveal no diag
 			fileDiff: async () => ({ kind: "not_changed" }),
 			fileContent: async () => ({ kind: "not_changed" }),
 		}),
-		changesRequests: { run: (work) => work(new AbortController().signal, (pending) => pending) },
 		reportError: (error) => reported.push(error),
 	});
 	let reached = false;
@@ -315,6 +276,8 @@ test("access rejection precedes all paths and unexpected failures reveal no diag
 		"/api/workspace",
 		"/api/workspace/summary",
 		"/api/workspace/summary/extra",
+		"/api/workspaces/summaries",
+		"/api/workspaces/summaries/extra",
 		"/api/changes",
 		"/api/issues/current/chunk-plans",
 		"/api/issues/current/documents",
@@ -350,6 +313,7 @@ test("access rejection precedes all paths and unexpected failures reveal no diag
 	assert.equal(inspections, 0);
 	assert.equal(selectedInspections, 0);
 	assert.equal(outgoingReads, 0);
+	assert.equal(summaryReads, 0);
 	const hubHeaders = { host: "127.0.0.1:43210" };
 	const selected = await app.request("/api/server-hub/selection", { headers: hubHeaders });
 	assert.equal(selected.status, 200);

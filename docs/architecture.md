@@ -41,7 +41,7 @@ its design context.
 | `current-issue` | Pure tracker-neutral interpretation of accepted issue observations and a separate filesystem capability for chooser eligibility | None |
 | `server-hub` | Independent hosted observations and selected-hub consumption; background refresh and reconciliation | configuration (type-only) |
 | `workspace-repositories` | Observed participating repositories: startup resolution, status, path participation | workspace-config |
-| `workspace-summary` | [On-demand local outgoing commit observations](../server/src/components/workspace-summary/docs/UnitGuide.md), scan coalescing and cache | workspace-repositories |
+| `workspace-summary` | [Workspace summaries](../server/src/components/workspace-summary/docs/UnitGuide.md): coalesced local Git scans, local cache and on-demand peer reads | workspace-repositories; current-issue (type-only) |
 | `workspace-tree` | Canonical tree vocabulary, ownership and derived review data | workspace-config |
 | `comparison` | Owns the comparison contract and concrete sources for change discovery, tree materialization and bounded file reads | workspace-tree, workspace-repositories, workspace-config |
 | `tree-analysis` | Schedules applicable guide hooks per node over a run-local tree facade and finalizes review metadata | workspace-tree, workspace-config |
@@ -69,9 +69,10 @@ admitted selection writes through completion, including on disconnect or shutdow
 App captures the accepted issue with its freshness once per catalog or document read.
 `chunk-plans` and `issue-documents` apply repository participation to that scope.
 Each has independent admission, cancellation and shutdown drainage.
-For workspace summaries, `http-api` reads accepted issue state after the local
-Git observation settles. Only `workspace-summary` caches that observation; app
-drains its workers at shutdown. These reads never invoke hub or comparison work.
+Workspace summaries combine cached local Git observations with accepted issue
+state read at response time. For aggregate reads, `app` supplies `workspace-summary`
+with the selected hub's in-memory registrations. There is no peer cache, hub
+refresh, probe or comparison work. Shutdown drains both local scans and peer reads.
 Hosting and consuming are independent. Consumption uses only an explicitly
 selected URL, including for self.
 HTTP inspection maps each owner separately, so hosting never relays a learned list

@@ -124,6 +124,26 @@ Refresh forces a scan started after the request, coalescing queued refreshes.
 The 15-second scan budget can yield an uncached partial result. Reads never
 contact peers, fetch, inspect working-tree changes or reload configuration.
 
+#### Read workspace summaries
+
+`GET /workspaces/summaries` and HEAD follow the [local summary](#read-local-workspace-summary)
+query, method and cache rules. `?refresh=1` forces only the active server's Git
+scan. The 200 response is `{current, servers}`:
+
+- `current`: the active workspace's local summary, even without a hub or matching
+  registration. Its issue is read after local and peer observations settle.
+- `servers`: `null` without a learned selected-hub list, otherwise an array in
+  registration order (possibly empty). Each `{id, name, url}` adds either
+  `{status: "available", summary, error: null}` with the same local summary shape,
+  or `{status: "unavailable", summary: null, error}` with a sanitized diagnostic
+  of at most 320 characters. Matching self URLs reuse `current`; duplicate URLs
+  share one read. No synthetic registration is added.
+
+A missing endpoint, malformed response or expired peer budget affects only the
+corresponding entries. Issue staleness and repository failures are independent
+of summary availability. Read `/server-hub/selection` separately for registration
+freshness and reachability; summary reads neither refresh nor update them.
+
 ### Current issue
 
 All `/issues/*` operations follow the [current-issue contract](issues.md). They

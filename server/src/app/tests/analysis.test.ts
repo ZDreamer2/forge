@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { createTreeAnalyzer } from "../../components/tree-analysis/index.ts";
 import { createWorkspaceTree } from "../../components/workspace-tree/index.ts";
 import { createAnalysis } from "../analysis.ts";
-import { createHttpApp } from "../http.ts";
+import { createTestHttpApp } from "./support/http-app.ts";
 
 // Held promises make cancellation deterministic without waiting on handler cooperation.
 test("analysis requests have independent signals and cancellation never cancels shared work", async () => {
@@ -103,22 +103,7 @@ test("a failed size candidate aborts and drains the other probe before releasing
 			},
 		],
 	});
-	const app = createHttpApp({
-		inspectSelectedHub: () => ({
-			source: { status: "unconfigured", url: null },
-			servers: null,
-			lastSuccessAt: null,
-			error: null,
-			stale: false,
-		}),
-		reloadConfiguration: async () => {
-			throw new Error("Unexpected configuration reload");
-		},
-		fileRequests: { run: (work) => work(new AbortController().signal, (pending) => pending) },
-		root: "/selected",
-		name: "Selected",
-		repositories: [],
-		port: 43210,
+	const app = createTestHttpApp({
 		analysis: owner,
 		discoverComparison: async () => ({
 			materialize: async () => ({
@@ -134,19 +119,7 @@ test("a failed size candidate aborts and drains the other probe before releasing
 			fileDiff: async () => ({ kind: "not_changed" }),
 			fileContent: async () => ({ kind: "not_changed" }),
 		}),
-		changesRequests: { run: (work) => work(new AbortController().signal, (pending) => pending) },
 		analyze: analyzer.analyze,
-		guidance: { workspace: [], codebases: {} },
-		listChunkPlans: async () => ({ status: "none", issue: null, stale: false, entries: [], defaultPlanPath: null }),
-		catalogRequests: { run: (work) => work(new AbortController().signal, (pending) => pending) },
-		readIssueDocuments: async () => ({ status: "none", issue: null, stale: false, documents: null }),
-		issueDocumentRequests: { run: (work) => work(new AbortController().signal, (pending) => pending) },
-		listIssueChoices: async () => ({ status: "unavailable", plansDirectory: null, entries: [] }),
-		selectCurrentIssue: async () => {
-			throw new Error("Unexpected current issue write");
-		},
-		inspectCurrentIssue: () => ({ status: "none", issue: null, stale: false }),
-		readOutgoingCommits: async () => ({ observedAt: new Date(0).toISOString(), max: 0, repositories: [] }),
 	});
 	let requestSettled = false;
 	const request = Promise.resolve(app.request("/api/changes/analysis", { headers: { host: "127.0.0.1:43210" } })).then(
@@ -197,22 +170,7 @@ test("shutdown keeps a cancelled analysis registered until its source probe is r
 			},
 		],
 	});
-	const app = createHttpApp({
-		inspectSelectedHub: () => ({
-			source: { status: "unconfigured", url: null },
-			servers: null,
-			lastSuccessAt: null,
-			error: null,
-			stale: false,
-		}),
-		reloadConfiguration: async () => {
-			throw new Error("Unexpected configuration reload");
-		},
-		fileRequests: { run: (work) => work(new AbortController().signal, (pending) => pending) },
-		root: "/selected",
-		name: "Selected",
-		repositories: [],
-		port: 43210,
+	const app = createTestHttpApp({
 		analysis: owner,
 		discoverComparison: async () => ({
 			materialize: async () => ({
@@ -226,19 +184,7 @@ test("shutdown keeps a cancelled analysis registered until its source probe is r
 			fileDiff: async () => ({ kind: "not_changed" }),
 			fileContent: async () => ({ kind: "not_changed" }),
 		}),
-		changesRequests: { run: (work) => work(new AbortController().signal, (pending) => pending) },
 		analyze: analyzer.analyze,
-		guidance: { workspace: [], codebases: {} },
-		listChunkPlans: async () => ({ status: "none", issue: null, stale: false, entries: [], defaultPlanPath: null }),
-		catalogRequests: { run: (work) => work(new AbortController().signal, (pending) => pending) },
-		readIssueDocuments: async () => ({ status: "none", issue: null, stale: false, documents: null }),
-		issueDocumentRequests: { run: (work) => work(new AbortController().signal, (pending) => pending) },
-		listIssueChoices: async () => ({ status: "unavailable", plansDirectory: null, entries: [] }),
-		selectCurrentIssue: async () => {
-			throw new Error("Unexpected current issue write");
-		},
-		inspectCurrentIssue: () => ({ status: "none", issue: null, stale: false }),
-		readOutgoingCommits: async () => ({ observedAt: new Date(0).toISOString(), max: 0, repositories: [] }),
 	});
 	const request = app.request("/api/changes/analysis", { headers: { host: "127.0.0.1:43210" } });
 	await started.promise;

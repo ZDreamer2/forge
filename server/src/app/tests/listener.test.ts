@@ -3,10 +3,8 @@ import { once } from "node:events";
 import { Agent, request } from "node:http";
 import { connect } from "node:net";
 import { test } from "node:test";
-import { createTreeAnalyzer } from "../../components/tree-analysis/index.ts";
-import { createWorkspaceTree } from "../../components/workspace-tree/index.ts";
-import { createHttpApp } from "../http.ts";
 import { createListener } from "../listener.ts";
+import { createTestHttpApp } from "./support/http-app.ts";
 
 test("shutdown bounds an active request drain", { timeout: 5000 }, async () => {
 	const entered = Promise.withResolvers<void>();
@@ -77,49 +75,7 @@ test("real adapter preserves Host and Origin restrictions including spoofed forw
 	let port = 0;
 	const listener = await createListener({
 		port: 0,
-		fetch: (incoming) =>
-			createHttpApp({
-				listChunkPlans: async () => ({ status: "none", issue: null, stale: false, entries: [], defaultPlanPath: null }),
-				catalogRequests: { run: (work) => work(new AbortController().signal, (pending) => pending) },
-				readIssueDocuments: async () => ({ status: "none", issue: null, stale: false, documents: null }),
-				issueDocumentRequests: { run: (work) => work(new AbortController().signal, (pending) => pending) },
-				listIssueChoices: async () => ({ status: "unavailable", plansDirectory: null, entries: [] }),
-				selectCurrentIssue: async () => {
-					throw new Error("Unexpected current issue write");
-				},
-				inspectCurrentIssue: () => ({ status: "none", issue: null, stale: false }),
-				readOutgoingCommits: async () => ({ observedAt: new Date(0).toISOString(), max: 0, repositories: [] }),
-				inspectSelectedHub: () => ({
-					source: { status: "unconfigured", url: null },
-					servers: null,
-					lastSuccessAt: null,
-					error: null,
-					stale: false,
-				}),
-				reloadConfiguration: async () => {
-					throw new Error("Unexpected configuration reload");
-				},
-				guidance: { workspace: [], codebases: {} },
-				fileRequests: { run: (work) => work(new AbortController().signal, (pending) => pending) },
-				root: "/selected",
-				name: "Selected",
-				repositories: [],
-				port,
-				analysis: { run: (work) => work(new AbortController().signal, (pending) => pending) },
-				analyze: createTreeAnalyzer({
-					config: { workspace: { guide: "/guide", parents: [] }, guides: [], repositories: [], unavailable: [] },
-					extensions: [],
-				}).analyze,
-				discoverComparison: async () => ({
-					materialize: async () => ({
-						tree: createWorkspaceTree({ root: "/selected", repositories: [], codebases: [] }),
-						currentByteSize: async () => 0,
-					}),
-					fileDiff: async () => ({ kind: "not_changed" }),
-					fileContent: async () => ({ kind: "not_changed" }),
-				}),
-				changesRequests: { run: (work) => work(new AbortController().signal, (pending) => pending) },
-			}).fetch(incoming),
+		fetch: (incoming) => createTestHttpApp({ port }).fetch(incoming),
 	});
 	port = Number(new URL(listener.address).port);
 	try {

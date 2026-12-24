@@ -57,7 +57,7 @@ export default {
 			"server-hub": ["configuration"],
 			"chunk-plans": ["workspace-repositories"],
 			"issue-documents": ["workspace-repositories"],
-			"workspace-summary": ["workspace-repositories"],
+			"workspace-summary": ["workspace-repositories", "current-issue"],
 			"workspace-repositories": ["workspace-config"],
 			"workspace-tree": ["workspace-config"],
 			comparison: ["workspace-tree", "workspace-repositories", "workspace-config"],
@@ -122,6 +122,12 @@ export default {
 			severity: "error",
 			from: { path: "^src/components/http-api/" },
 			to: { path: "^src/components/issue-documents/", dependencyTypesNot: ["type-only"] },
+		},
+		{
+			name: "workspace-summary-current-issue-types-only",
+			severity: "error",
+			from: { path: "^src/components/workspace-summary/" },
+			to: { path: "^src/components/current-issue/", dependencyTypesNot: ["type-only"] },
 		},
 		{
 			name: "http-workspace-summary-types-only",
