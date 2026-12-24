@@ -70,6 +70,7 @@ async function fixture(
 			throw new Error("Unexpected current issue write");
 		},
 		inspectCurrentIssue: () => ({ status: "none", issue: null, stale: false }),
+		readOutgoingCommits: async () => ({ observedAt: new Date(0).toISOString(), max: 0, repositories: [] }),
 		inspectSelectedHub: () => ({
 			source: { status: "unconfigured", url: null },
 			servers: null,

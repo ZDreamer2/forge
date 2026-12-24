@@ -38,7 +38,7 @@ An observation starts unknown and stale. A completed attempt records its time;
 success records the last reachable time and clears errors, while failure preserves
 the previous last reachable time. Staleness begins only when the latest completed
 attempt is older than 90 seconds. Inspection returns an immutable current snapshot
-and never triggers or waits for probes. The [HTTP contract](../../../../docs/protocol/overview.md)
+and never triggers or waits for probes. The [HTTP contract](../../../../docs/protocol/server-hub.md#inspect-hosted-server-hub)
 owns its wire shape and unavailable-configuration response.
 
 ## Reconciliation and scheduling
@@ -78,5 +78,5 @@ fixed diagnostic. No learned data is persisted. The consumer's clock ages its lo
 copy independently of remote observation timestamps: effective entry staleness is
 the host's flag OR local-list staleness. It preserves host timestamps and never
 infers probe freshness from clock comparisons between machines. The
-[selected inspection contract](../../../../docs/protocol/overview.md#inspect-selected-server-hub)
+[selected inspection contract](../../../../docs/protocol/server-hub.md#inspect-selected-server-hub)
 owns wire fields, refresh/deadline limits and freshness thresholds.

@@ -14,6 +14,7 @@ import type {
 	WorkspaceAnalysis,
 	WorkspaceChanges,
 	WorkspaceFileDiff,
+	WorkspaceSummary,
 } from "../../components/api-contract/index.ts";
 import { rootedCodebases } from "../../components/workspace-config/index.ts";
 import { start } from "../startup.ts";
@@ -288,6 +289,80 @@ test("startup loads one configuration and publishes an ordered repository snapsh
 	assert.strictEqual(server.close(), server.close());
 	await server.close();
 	assert.deepEqual(signalListeners(), previous);
+});
+
+test("workspace summary combines cached counts with live issue state and refreshes without changing Git state", async (t) => {
+	const input = await fixture(t);
+	const nested = join(input.root, "nested");
+	const forgeDirectory = "plans/Dev/42-Alpha";
+	await mkdir(join(input.root, forgeDirectory), { recursive: true });
+	await writeFile(join(input.root, ".env"), "BC_AI_AGENT_DEV_NAME=Dev\n");
+	await writeFile(input.configPath, "repositories: [nested, absent, '.']\ncodebases: []\n");
+	const git = (cwd: string, ...args: string[]) => execFileSync("git", ["--no-optional-locks", ...args], { cwd });
+	const commit = (cwd: string) =>
+		git(cwd, "-c", "user.name=Fixture", "-c", "user.email=fixture@example.com", "commit", "-qm", "fixture");
+	git(input.root, "init", "-q", nested);
+	for (const cwd of [input.root, nested]) {
+		await writeFile(join(cwd, "tracked.txt"), "baseline\n");
+		git(cwd, "add", "tracked.txt");
+		commit(cwd);
+		git(cwd, "update-ref", "refs/remotes/origin/main", "HEAD");
+	}
+	const server = await start(input.options);
+	t.after(server.close);
+	const summary = async (query = "") => {
+		const response = await fetch(`${server.address}/api/workspace/summary${query}`);
+		assert.equal(response.status, 200);
+		return (await response.json()) as WorkspaceSummary;
+	};
+	const initial = await summary();
+	assert.deepEqual(initial.currentIssue, { status: "none", issue: null, stale: false });
+	const available = { status: "available", count: 0, base: "origin-main" };
+	assert.equal(initial.outgoingCommits.max, 0);
+	assert.deepEqual(initial.outgoingCommits.repositories, [
+		{ path: "nested", ...available },
+		{ path: ".", ...available },
+	]);
+	const tracked = join(input.root, "tracked.txt");
+	await writeFile(tracked, "committed\n");
+	git(input.root, "add", "tracked.txt");
+	commit(input.root);
+	const saved = await fetch(`${server.address}/api/issues/current`, {
+		method: "PUT",
+		headers: { "content-type": "application/json" },
+		body: JSON.stringify({ forgeDirectory }),
+	});
+	assert.equal(saved.status, 200);
+	const selected = { status: "selected", issue: { id: "42", forgeDirectory }, stale: false };
+	assert.deepEqual(await saved.json(), selected);
+	assert.deepEqual(await summary(), { currentIssue: selected, outgoingCommits: initial.outgoingCommits });
+	await writeFile(join(input.root, "docs/forge/workspace/.local/state.json"), "{broken");
+	assert.equal((await reloadAt(server.address)).concerns.currentIssue.status, "rejected");
+	const stale = { ...selected, stale: true };
+	assert.deepEqual(await summary(), { currentIssue: stale, outgoingCommits: initial.outgoingCommits });
+
+	await writeFile(tracked, "staged\n");
+	git(input.root, "add", "tracked.txt");
+	await writeFile(tracked, "unstaged\n");
+	const indexPath = join(input.directory, ".git/index");
+	const index = await readFile(indexPath);
+	const status = git(input.directory, "status", "--porcelain=v1");
+	const refreshed = await summary("?refresh=1");
+	assert.deepEqual(await readFile(indexPath), index);
+	assert.deepEqual(git(input.directory, "status", "--porcelain=v1"), status);
+	assert.deepEqual(refreshed.currentIssue, stale);
+	assert.equal(refreshed.outgoingCommits.max, 1);
+	const ahead = { path: ".", ...available, count: 1 };
+	assert.deepEqual(refreshed.outgoingCommits.repositories, [{ path: "nested", ...available }, ahead]);
+
+	await rm(join(nested, ".git"), { recursive: true });
+	const partial = await summary("?refresh=1");
+	assert.deepEqual(partial.currentIssue, stale);
+	assert.equal(partial.outgoingCommits.max, 1);
+	assert.deepEqual(partial.outgoingCommits.repositories, [
+		{ path: "nested", status: "unavailable", reason: "unavailable" },
+		ahead,
+	]);
 });
 
 test("socket requests collect fresh changes with startup routing and fail safely after repository loss", async (t) => {

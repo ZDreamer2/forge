@@ -13,3 +13,5 @@ export { createSelectedHubRoutes } from "./internal/selected-hub-routes.ts";
 export type { ServerHubRouteDeps } from "./internal/server-hub-routes.ts";
 export { createServerHubRoutes } from "./internal/server-hub-routes.ts";
 export { apiError } from "./internal/wire.ts";
+export type { WorkspaceSummaryRouteDeps } from "./internal/workspace-summary-routes.ts";
+export { createWorkspaceSummaryRoutes } from "./internal/workspace-summary-routes.ts";

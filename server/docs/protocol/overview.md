@@ -2,8 +2,9 @@
 
 Contract for the server-owned workspace interface, independent of runtime support
 or release status. Paths are relative to `/api`; HTTP schemas are independent of
-workspace-authoring types and renderer models. Detailed [change and file semantics](changes.md)
-and [analysis semantics](analysis.md) live in companion contracts.
+workspace-authoring types and renderer models. Companion contracts own detailed
+[current-issue operations](issues.md), [server-hub operations](server-hub.md),
+[change and file semantics](changes.md) and [analysis semantics](analysis.md).
 
 ## Shared contract
 
@@ -34,12 +35,16 @@ both are read-only. After access checks, unsupported methods including OPTIONS
 return 405 on known paths and 404 on unknown paths. Startup failures instead emit
 terminal diagnostics and exit nonzero.
 
-### Reload local configuration
+## Operations
+
+### Local configuration
+
+#### Reload local configuration
 
 `POST /configuration/reload` requires `Content-Type: application/json` (optional
 charset allowed), no query parameters and an empty JSON object `{}` of at most
-1024 bytes including whitespace. Invalid requests return 400 before reload. Every
-other method returns 405 with `Allow: POST` after the shared access checks.
+1024 bytes including whitespace. Invalid requests return 400 before reload; other
+methods return 405 with `Allow: POST`.
 
 A completed reload returns 200 `{ok, concerns}` with keys `serverHubUrl`, `servers`
 and `currentIssue`. Each concern contains:
@@ -56,237 +61,14 @@ deletion resets a concern to absence or an empty list. Responses expose no accep
 values, raw documents or unrelated workspace state. Unexpected failures use the
 sanitized 500 envelope.
 
-On an active hub host, reload applies the accepted registration list even when
-another concern rejects. Concurrent reloads apply in order; responses do not wait
-for availability probes or selected-hub fetch success. The same serialization applies
-the accepted hub selection even when another concern rejects, draining superseded
-fetches before returning. An unchanged selected URL preserves work and observations
-without forcing a refresh. Rejected registrations retain the live list. Reload cannot
-toggle hosting, edit configuration files or write current-issue selection.
-Workspace registries, guidance selection, extensions, repositories, ports, GitLab
-origin and credential, the chooser's developer directory and service installation
-are startup-only settings.
-
-### Inspect current issue
-
-Every server exposes `GET /issues/current` and HEAD for inspection, and PUT for
-selection. Other issue selectors and `/current-issue` return 404. Queries return
-400. Unsupported methods return 405 with `Allow: GET, HEAD, PUT`. Shared access
-checks apply. Successful inspection returns 200 with `Cache-Control: no-store`
-and `{status, issue, stale}`:
-
-- `status: "selected"`: `issue` is `{id: string | null, forgeDirectory: string}`.
-  The ID is the leading basename number followed by `-` or the end of the name;
-  leading zeroes are preserved. Nonmatching names have a null ID. The directory
-  is workspace-relative inside the workspace (`.` for its root), otherwise absolute.
-- `status: "none"`: accepted absence, with `issue: null`.
-- `status: "unavailable"`: selection has never been accepted, with `issue: null`
-  and `stale: true`.
-- Selected/absent context has `stale: true` after a rejected current-issue reload
-  retained its accepted value. Successful reload or a successful programmatic
-  selection write clears staleness. Selection value and freshness are observed
-  together from the configuration owner.
-
-Reads expose accepted selection without rereading disk, looking up external
-trackers, parsing IssueSpec, validating existence or writing state. Explicit
-`POST /configuration/reload` rereads selection and other local configuration;
-read current issue afterward for the result. Other concerns' rejection does not
-prevent valid issue context from updating. Responses omit configuration sources,
-diagnostics and unrelated state. Selection denotes intended work, not verified
-issue existence.
-
-### List and select issue directories
-
-`GET /issues/choices` and HEAD return 200 with `Cache-Control: no-store` and
-`{status, plansDirectory, entries}`. Queries return 400 and unsupported methods
-return 405 with `Allow: GET, HEAD`. Unexpected failures use the sanitized 500
-envelope.
-
-- `status: "available"` means the server enumerated its configured
-  `plans/{developer}` successfully, including a successful empty list.
-- `status: "unavailable"` means the developer scope is unconfigured, unusable
-  or exceeds the 4096 immediate-entry limit. It returns empty entries. A known
-  `plansDirectory` is the exact workspace-relative scope, otherwise it is null.
-
-Each entry is `{forgeDirectory: string}`. Entries are immediate ordinary
-directories sorted by exact path ascending. Eligibility uses the literal
-workspace-relative path grammar for [ChunkPlan comparison paths](changes.md#comparison-selection),
-with exactly one child segment below the configured scope. It excludes files,
-symlinks and symlink ancestors. Issue naming and IssueSpec presence have no role. The choice describes
-workspace-contained directory metadata. Catalogs and comparisons apply their own
-repository participation rules.
-
-`PUT /issues/current` accepts `Content-Type: application/json` (optional charset),
-no query parameters and only `{forgeDirectory: string}`. The body is limited to
-4096 bytes including whitespace. The server revalidates the exact target on each
-request. A 400 confirms rejection before state replacement. A successful write
-returns 200 with `Cache-Control: no-store` and the current-context shape for the
-selection accepted by that write. The write changes the saved current issue
-without changing other accepted configuration values.
-
-An unexpected error uses the sanitized 500 envelope. A lost response or 500
-can leave the outcome unconfirmed. Retry the same path or reload local
-configuration and read current context to recover.
-
-### List current-issue ChunkPlans
-
-`GET /issues/current/chunk-plans` and HEAD return a bounded, read-only catalog for
-the accepted current issue. Other issue selectors return 404.
-Queries return 400; other methods return 405 with `Allow: GET, HEAD`. Shared
-access checks apply. Successful inspection returns 200 with `Cache-Control: no-store`
-and `{status, issue, stale, entries, defaultPlanPath}`:
-
-- `status: "available"`: a successful list, including an empty `entries` array.
-- `status: "none"`: accepted absence, with `issue: null`.
-- `status: "unavailable"`: initially unavailable selection configuration, with
-  `issue: null` and `stale: true`.
-- `status: "unlistable"`: a selected issue cannot be safely enumerated, including
-  missing/non-directory or outside-workspace selections and exceeded entry bounds.
-
-`issue` uses the current-issue `{id, forgeDirectory}` vocabulary and identifies the
-selection captured with its freshness at the start of this read. A stale accepted
-selection remains listable. Reads do not reload configuration. Non-available
-states have empty entries and a null default. Unknown operational errors use the
-sanitized 500 envelope rather than an empty successful list.
-
-Only immediate conventional `{NN}-{Name}/ChunkPlan.md` ordinary files under that
-issue participate, with at least two decimal digits. Symbolic links, Git internals,
-excluded repositories, missing plan leaves and unsafe candidates are omitted.
-Each entry contains its exact workspace-relative `planPath`, original digit label
-`chunkNumber` and chunk directory suffix `name`. Entries sort by numeric chunk
-number descending without precision loss, then ascending exact `planPath`; mtime
-has no role. `defaultPlanPath` is the first entry's exact path, or null when empty.
-Enumeration examines at most 4096 immediate directory entries; exceeding this bound
-returns unlistable with no partial catalog or default.
-
-Listing reads metadata, never plan content or baselines, and writes no files or Git
-state. A listed plan can still fail acquisition. The catalog scopes the menu, not
-comparison authority: direct exact-path comparisons outside the selected issue
-remain valid under the [comparison access rules](changes.md#comparison-selection).
-Changing issue selection or refreshing the catalog does not change an open comparison.
-
-### Read current-issue documents
-
-`GET /issues/current/documents` and HEAD inspect the accepted issue under the
-shared access checks. Query parameters return 400 `invalid_request`, other
-methods return 405 with `Allow: GET, HEAD`, and alternate issue or document
-selectors return 404. Responses use `Cache-Control: no-store`.
-
-A 200 response carries `{status, issue, stale, documents}`. Capture
-`issue` (`{id, forgeDirectory}`) and `stale` together once per request. A stale
-accepted issue remains readable. Reads use live files without reloading
-configuration, invoking Git or writing workspace state.
-
-- `none` (accepted absence) and `unavailable` (initial configuration failure)
-  have null `issue` and `documents`.
-- `unlistable` retains the selection with null `documents` when its directory
-  is missing, inaccessible, unsafe or outside participating repositories.
-  The workspace root and participating directories outside the chooser's
-  developer scope are allowed.
-- `available` carries independent `documents.roadmap` (`IssueRoadmap.md`) and
-  `documents.spec` (`IssueSpec.md`) results, even if both files are absent.
-
-Each result includes its exact workspace-relative `path` and a `status` of
-`available`, `missing` or `unreadable`. Only `available` includes `content`,
-preserving the BOM, line endings and final newline state. Only confirmed
-absence of a permitted leaf yields `missing`. An `unreadable` result includes
-one `reason` and no partial text.
-
-- `too_large` includes `limitBytes: 1048576` (1 MiB per file). Size takes
-  precedence over `binary` (NUL), then `encoding` (invalid UTF-8).
-- `unsafe` covers symbolic links and repository boundaries, including vanished
-  declarations. `not_regular` covers other non-file targets.
-- `unreadable` covers ordinary access failures and changes detected during acquisition.
-
-Unexpected operational failures return a sanitized 500 `internal_error`.
-
-### Inspect hosted server hub
-
-On an explicitly activated host, `GET /server-hub/servers` and HEAD return the
-current snapshot; other servers return 404. Queries return 400; other methods return
-405 with `Allow: GET, HEAD`. Shared access rules apply, but server-to-server requests
-omit Origin. Reads neither start nor wait for probes.
-
-Success returns 200 `{servers: [...]}` in accepted registration order. Items contain
-only `id`, `name`, `url` and `availability`:
-
-- `status`: `unknown`, `reachable` or `unavailable`, from the last completed attempt.
-- `checkedAt`: ISO timestamp of the last completed attempt, or null.
-- `lastReachableAt`: ISO timestamp of the last successful identity probe, or null;
-  retained on failure.
-- `error`: sanitized diagnostic of at most 320 characters on failure, otherwise null.
-- `stale`: true before any completed attempt or when `checkedAt` is over 90 seconds old.
-  Initial unknown observations have null timestamps/error.
-
-Availability probes GET `api/workspace` relative to the registered base URL.
-Reachable requires a successful JSON workspace identity with string root/name and
-a repositories array; this proves neither browser reachability nor agent readiness.
-Discard remote identity payloads. Probes preserve base paths, follow no redirects,
-send no application credentials, and have a three-second total deadline and 64-KiB
-decoded-body limit.
-
-Probes begin after listening and on target changes, with at most four in flight.
-Ordinary rounds begin 30 seconds after the prior round settles. Name-only edits
-preserve observations; URL changes reset them; removal cancels work. Superseded
-results cannot replace current observations.
-
-Missing/empty configuration yields an empty list. Initially invalid registrations
-return 503 `{error: {code: "internal_error", message: "Server hub registrations are unavailable; repair configuration and reload"}}`.
-Repair plus explicit reload recovers; review remains usable. Hosting and selecting
-a hub URL are independent, without relaying or list aggregation.
-
-### Inspect selected server hub
-
-Every workspace server exposes `GET /server-hub/selection` and HEAD. Queries
-return 400; other methods return 405 with `Allow: GET, HEAD`. Shared access rules
-apply. Reads return an immediate 200 diagnostic snapshot without fetching:
-
-- `source`: `{status: "unconfigured" | "configuration-unavailable" | "selected", url: string | null}`.
-  Only selected sources have a URL. Accepted absence means unconfigured, including
-  on hosts; initially rejected URL configuration means configuration-unavailable.
-- `servers`: the hosted endpoint's ordered registration/availability vocabulary,
-  or null before a successful fetch for this source. A successful empty list is `[]`.
-- `lastSuccessAt`: canonical ISO timestamp of the consumer's last successful fetch,
-  or null before success.
-- `error`: current bounded diagnostic, or null. Unavailable configuration has a
-  diagnostic; a selected source waiting for its first response MAY have none.
-- `stale`: false for unconfigured; true for unavailable configuration, before first
-  success, on current fetch failure, or more than 90 seconds after last success.
-
-Unconfigured and configuration-unavailable snapshots have null list/time. A later
-fetch failure preserves learned data/time and marks it stale. Effective entry
-`availability.stale` is the host's flag OR local-list staleness. Observation times
-remain unchanged: the host owns probe-age assessment; the consumer owns cache age
-using its own clock, without comparing remote timestamps to local time. Fetch
-failure describes the selected source, not unavailable status for each registration.
-
-Selection is explicit everywhere. A host needs its own URL configured to consume
-itself; hosted data is never a fallback for absence or fetch failure. Hosting and
-consumption can use different lists without relaying, aggregation or self-registration.
-Changing or clearing the accepted URL immediately discards prior learned data and
-cancels superseded requests. Rejected reloads retain the accepted selection.
-
-A selected consumer GETs `api/server-hub/servers` relative to its accepted base URL,
-preserving base paths, omitting Origin and credentials, and refusing redirects.
-It fetches after listening and refreshes 30 seconds after each settled attempt,
-including failure and empty success; at most one fetch and one timer are owned.
-One three-second deadline covers headers and streamed decoded body, limited to
-1 MiB. Wrong media type, malformed UTF-8/JSON, non-success HTTP or incompatible
-payloads produce fixed diagnostics of at most 320 characters, without remote bodies
-or raw transport errors. Inspection and workspace review remain usable throughout.
-
-The whole response is validated before acceptance. Require at most 64 entries with
-unique ASCII slug IDs (128 UTF-8 bytes), literal nonblank names (256 bytes), and
-normalized HTTP(S) base URLs (2048 bytes raw and normalized) without credentials,
-query, fragment, whitespace or backslashes. Duplicate URLs are allowed. Require
-all availability fields: known status, boolean stale, nullable canonical ISO
-timestamps and nullable error of at most 320 characters. Unknown observations have
-null timestamps/error and stale true. Reachable observations have equal nonnull
-attempt/success times and null error. Unavailable observations have a nonnull
-attempt time and error, with optional prior success time no later than that attempt.
-Ignore additional fields; missing or mistyped required fields reject the whole list.
-
-## Operations
+Concurrent reloads serialize without waiting for hub probes or selected-hub
+fetches. Reload cannot toggle hosting, edit configuration files or write
+current-issue selection. Workspace registries, guidance selection, extensions,
+repositories, ports, GitLab origin and credential, the chooser's developer
+directory and service installation are startup-only settings. Follow
+[server-hub reload reconciliation](server-hub.md#reload-reconciliation) and
+[current-issue staleness](issues.md#inspect-current-issue) for concern-specific
+effects.
 
 ### Workspace context
 
@@ -311,6 +93,69 @@ workspace-relative ID. Available repositories include canonical absolute `gitRoo
 (possibly above the workspace for `.`); missing ones omit it. Responses omit
 configuration internals/environment values. Requests neither select workspaces nor
 reload/discover participation.
+
+#### Read local workspace summary
+
+`GET /workspace/summary` and HEAD return 200 with `Cache-Control: no-store`
+and `{currentIssue, outgoingCommits}`. The sole optional query is `?refresh=1`;
+reject unknown keys, duplicates and other values with 400. Other methods return
+405 with `Allow: GET, HEAD`.
+
+`currentIssue` is the [current issue context](issues.md#inspect-current-issue)
+read from accepted server memory once the Git read completes. Only
+`outgoingCommits` is cached:
+
+- `observedAt`: UTC ISO timestamp at scan completion.
+- `repositories`: startup-available declarations only, in declaration order.
+  Each result uses its declared `path`, not a canonical Git root.
+  - `{path, status: "available", count, base}`: nonnegative integer count of
+    commits reachable from HEAD but not the base. Use `"upstream"` when configured;
+    otherwise try `"origin-head"`, `"origin-master"`, `"origin-main"` in order
+    from local remote-tracking refs.
+  - `{path, status: "unavailable", reason}`: `"broken_upstream"` (configured but
+    unresolved; never substitute a fallback), `"no_base"`, `"unborn_head"`, or
+    `"unavailable"` for other failures, including a lost checkout or timeout.
+- `max`: largest known count, `null` if all participating repositories failed,
+  or `0` for an empty participant list. Inspect entries for partial failures even
+  when `max` is zero.
+
+Normal reads share in-flight work or reuse observations younger than 15 seconds.
+Refresh forces a scan started after the request, coalescing queued refreshes.
+The 15-second scan budget can yield an uncached partial result. Reads never
+contact peers, fetch, inspect working-tree changes or reload configuration.
+
+### Current issue
+
+All `/issues/*` operations follow the [current-issue contract](issues.md). They
+return `Cache-Control: no-store`, reject query parameters with 400 and return 404
+for alternate issue or document selectors. `issue` and `stale` are captured
+together from accepted server memory without reloading configuration.
+
+- `GET/HEAD /issues/current`: inspect accepted `{status, issue, stale}` context
+  without disk rereads, tracker lookups or validation.
+- `GET/HEAD /issues/choices` and `PUT /issues/current`: list eligible immediate
+  directories under `plans/{developer}` and revalidate/save one exact
+  `{forgeDirectory}` selection.
+- `GET/HEAD /issues/current/chunk-plans`: list a bounded read-only metadata
+  catalog of immediate `{NN}-{Name}/ChunkPlan.md` files; scopes the menu without
+  restricting [comparison access rules](changes.md#comparison-selection).
+- `GET/HEAD /issues/current/documents`: read live `IssueRoadmap.md` and
+  `IssueSpec.md` under the selected issue with independent per-file status and
+  size/safety limits.
+
+### Server hub
+
+All `/server-hub/*` operations follow the [server-hub contract](server-hub.md).
+Hosting and consuming a hub are independent, without relaying, list aggregation
+or self-registration. Inspection endpoints reject query parameters with 400 and
+return immediate snapshots without starting or waiting for network work.
+
+- `GET/HEAD /server-hub/servers`: exposed only on an explicitly activated host
+  (404 elsewhere); returns accepted registrations and background `api/workspace`
+  probe availability, or 503 when initial registrations are invalid.
+- `GET/HEAD /server-hub/selection`: exposed on every server; returns the selected
+  hub source, validated learned list, last-success timestamp and separate
+  host/local staleness.
 
 ### Workspace changes
 
@@ -339,29 +184,31 @@ and review metadata; use the analyzed tree for structural meaning.
 `GET /changes/analysis` accepts the shared [comparison selection](changes.md#comparison-selection)
 query and returns `{root: ".", nodes, codebases, handlers, guidance}`:
 a path-indexed review tree with side identities, line statistics and totals, Markdown
-character deltas, and handler annotations. Refused synthetic entries appear as
+byte sizes, and handler annotations. Refused synthetic entries appear as
 diagnostics beside valid nodes; genuine analysis failures return no partial result.
-Historical analysis includes the resolved comparison pin. The
-[historical comparison contract](changes.md#historical-comparisons) defines those identities.
+Historical analysis includes the resolved comparison pin defined in the
+[historical comparison contract](changes.md#historical-comparisons).
 
 The [analysis contract](analysis.md) defines the node fields, guidance and failures.
 
 #### Read file diff
 
-`GET /changes/file?path=<canonical-change-path>[&context=3|all]` selects a change
-from retained or newly acquired discovery and returns reconciled sides, statistics, ownership, baseline
-and a kind-specific patch result. Default `context=3` returns three unchanged lines
-around hunks; `all` supplies complete represented context for expansion. An
-unchanged/disappeared working selection has kind `not_changed`; refused synthetic
-entries return `unavailable`. Historical results include the pin used for the read,
-including on `not_changed`. Operation failures return no partial success.
+`GET /changes/file?path=<canonical-change-path>[&context=3|all]` accepts the shared
+[comparison selection](changes.md#comparison-selection) query, selects a change
+from retained or newly acquired discovery, and returns reconciled sides, statistics,
+ownership, baseline and a kind-specific patch result (`text`, `metadata_only`,
+`unsupported`, `not_changed` or synthetic `unavailable`). Historical results include
+the pin used for the read. Malformed selections return 400, forbidden access returns
+403, unavailable selected plans return 500 and recoverable historical refusals return
+503. The [file-diff contract](changes.md#read-file-diff) owns query validation,
+response fields, payload semantics and limits.
 
-Analysis and file reads share [comparison selection](changes.md#comparison-selection).
-Malformed selections return 400, forbidden access returns 403, unavailable selected
-plans return 500 and recoverable historical refusals return 503.
+#### Read full file content
 
-The [file-diff contract](changes.md#read-file-diff) owns query validation, response
-fields, payload semantics and limits.
+`GET /changes/file/content?path=<canonical-change-path>` shares comparison selection,
+discovery reuse, historical pin identity and read-only guarantees with file diffs,
+returning bounded full-file UTF-8 text (`text`) or `unsupported`. Follow the
+[full-file content contract](changes.md#read-full-file-content) for fields and limits.
 
 #### Resolve a GitLab merge request link
 

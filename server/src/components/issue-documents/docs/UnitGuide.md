@@ -22,5 +22,5 @@ metadata around acquisition, then decode strict UTF-8 preserving the BOM.
 Path rechecks mitigate swaps but provide neither descriptor-relative isolation
 nor an atomic snapshot across files. Cancellation and unexpected I/O propagate.
 
-The [API operation](../../../../docs/protocol/overview.md#read-current-issue-documents)
+The [API operation](../../../../docs/protocol/issues.md#read-current-issue-documents)
 defines content limits, refusal reasons and response fields.

@@ -1,30 +1,17 @@
 import { Hono } from "hono";
-import type { CurrentIssueContext, CurrentIssueSelectionInput, IssueChoices } from "../../api-contract/index.ts";
+import type { CurrentIssueSelectionInput, IssueChoices } from "../../api-contract/index.ts";
 import type {
 	IssueChoices as ChoicesSnapshot,
 	CurrentIssueContext as IssueSnapshot,
 } from "../../current-issue/index.ts";
 import { readJsonBody } from "./json-body.ts";
-import { apiError } from "./wire.ts";
+import { apiError, issueContext } from "./wire.ts";
 
 export type CurrentIssueRouteDeps = {
 	inspectCurrentIssue: () => IssueSnapshot;
 	listIssueChoices: (clientSignal: AbortSignal) => Promise<ChoicesSnapshot>;
 	selectCurrentIssue: (input: CurrentIssueSelectionInput, clientSignal: AbortSignal) => Promise<IssueSnapshot | null>;
 };
-
-function issueContext(snapshot: IssueSnapshot): CurrentIssueContext {
-	if (snapshot.status === "selected") {
-		return {
-			status: "selected",
-			issue: { id: snapshot.issue.id, forgeDirectory: snapshot.issue.forgeDirectory },
-			stale: snapshot.stale,
-		};
-	}
-	return snapshot.status === "unavailable"
-		? { status: "unavailable", issue: null, stale: true }
-		: { status: "none", issue: null, stale: snapshot.stale };
-}
 
 function parseSelection(text: string): CurrentIssueSelectionInput | undefined {
 	// Check the single-property shape before JSON.parse would collapse duplicate keys.

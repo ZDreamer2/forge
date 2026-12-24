@@ -146,6 +146,7 @@ test("a failed size candidate aborts and drains the other probe before releasing
 			throw new Error("Unexpected current issue write");
 		},
 		inspectCurrentIssue: () => ({ status: "none", issue: null, stale: false }),
+		readOutgoingCommits: async () => ({ observedAt: new Date(0).toISOString(), max: 0, repositories: [] }),
 	});
 	let requestSettled = false;
 	const request = Promise.resolve(app.request("/api/changes/analysis", { headers: { host: "127.0.0.1:43210" } })).then(
@@ -237,6 +238,7 @@ test("shutdown keeps a cancelled analysis registered until its source probe is r
 			throw new Error("Unexpected current issue write");
 		},
 		inspectCurrentIssue: () => ({ status: "none", issue: null, stale: false }),
+		readOutgoingCommits: async () => ({ observedAt: new Date(0).toISOString(), max: 0, repositories: [] }),
 	});
 	const request = app.request("/api/changes/analysis", { headers: { host: "127.0.0.1:43210" } });
 	await started.promise;

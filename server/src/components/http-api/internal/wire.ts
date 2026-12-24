@@ -2,6 +2,7 @@ import type {
 	AnalysisSide,
 	ApiErrorCode,
 	ApiFailure,
+	CurrentIssueContext,
 	HistoricalComparisonIdentity,
 	WorkspaceAnalysis,
 	WorkspaceChanges,
@@ -9,6 +10,7 @@ import type {
 	WorkspaceIdentity,
 } from "../../api-contract/index.ts";
 import type { MaterializedComparison } from "../../comparison/index.ts";
+import type { CurrentIssueContext as IssueSnapshot } from "../../current-issue/index.ts";
 import type { AnalysisResult } from "../../tree-analysis/index.ts";
 import type { RepositoryResolution } from "../../workspace-repositories/index.ts";
 import type { WorkspaceTree } from "../../workspace-tree/index.ts";
@@ -33,6 +35,19 @@ export function historicalIdentity(identity: HistoricalComparisonIdentity): Hist
 	}
 	const { kind, repository, base, head } = identity;
 	return { kind, repository, base, head };
+}
+
+export function issueContext(snapshot: IssueSnapshot): CurrentIssueContext {
+	if (snapshot.status === "selected") {
+		return {
+			status: "selected",
+			issue: { id: snapshot.issue.id, forgeDirectory: snapshot.issue.forgeDirectory },
+			stale: snapshot.stale,
+		};
+	}
+	return snapshot.status === "unavailable"
+		? { status: "unavailable", issue: null, stale: true }
+		: { status: "none", issue: null, stale: snapshot.stale };
 }
 
 export function workspaceIdentity(

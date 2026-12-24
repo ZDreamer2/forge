@@ -26,5 +26,5 @@ Labels are presentation; only `planPath` identifies a document.
 Known unsafe/unreadable selected scopes and exceeded bounds yield unlistable with
 no partial entries/default. Unknown I/O and cancellation propagate. No selection,
 initial configuration unavailability, successful empty lists and stale accepted
-selection remain distinguishable. The [API operation](../../../../docs/protocol/overview.md#list-current-issue-chunkplans)
+selection remain distinguishable. The [API operation](../../../../docs/protocol/issues.md#list-current-issue-chunkplans)
 owns wire vocabulary and client-visible behavior.

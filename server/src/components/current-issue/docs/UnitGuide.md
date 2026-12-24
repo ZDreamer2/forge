@@ -22,5 +22,5 @@ immediate eligible directories under the configured developer scope, and
 `canSelect` revalidates an exact path at save time using fresh workspace
 containment and directory metadata. The interpreter can still describe manual
 selections outside that scope. Configuration owns state replacement and the
-accepted observation returned by the write. The [HTTP contract](../../../../docs/protocol/overview.md#list-and-select-issue-directories)
+accepted observation returned by the write. The [HTTP contract](../../../../docs/protocol/issues.md#list-and-select-issue-directories)
 owns wire eligibility and failure semantics.

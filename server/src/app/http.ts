@@ -10,6 +10,7 @@ import {
 	createSelectedHubRoutes,
 	createServerHubRoutes,
 	createWorkspaceRoutes,
+	createWorkspaceSummaryRoutes,
 } from "../components/http-api/index.ts";
 import { AnalysisHandlerError } from "../components/tree-analysis/index.ts";
 import { createUiAssetRoutes } from "../components/ui-assets/index.ts";
@@ -18,6 +19,7 @@ import { AccessRejectedError, createRequestGuard } from "../lib/loopback-access/
 type Deps = import("../components/http-api/index.ts").ChunkPlanRouteDeps &
 	import("../components/http-api/index.ts").IssueDocumentRouteDeps &
 	import("../components/http-api/index.ts").WorkspaceRouteDeps &
+	import("../components/http-api/index.ts").WorkspaceSummaryRouteDeps &
 	import("../components/http-api/index.ts").ConfigurationRouteDeps &
 	import("../components/http-api/index.ts").CurrentIssueRouteDeps &
 	import("../components/http-api/index.ts").SelectedHubRouteDeps & {
@@ -47,6 +49,7 @@ export function createHttpApp({
 	readIssueDocuments,
 	issueDocumentRequests,
 	inspectCurrentIssue,
+	readOutgoingCommits,
 	listIssueChoices,
 	selectCurrentIssue,
 	inspectSelectedHub,
@@ -74,6 +77,7 @@ export function createHttpApp({
 	app.route("/api", createCurrentIssueRoutes({ inspectCurrentIssue, listIssueChoices, selectCurrentIssue }));
 	app.route("/api", createChunkPlanRoutes({ listChunkPlans, catalogRequests, inspectCurrentIssue }));
 	app.route("/api", createIssueDocumentRoutes({ readIssueDocuments, issueDocumentRequests, inspectCurrentIssue }));
+	app.route("/api", createWorkspaceSummaryRoutes({ inspectCurrentIssue, readOutgoingCommits }));
 	app.route("/api", createSelectedHubRoutes({ inspectSelectedHub }));
 	if (serverHub) app.route("/api", createServerHubRoutes(serverHub));
 	app.route(

@@ -20,6 +20,7 @@ import { createSelectedHub, createServerHub, type SelectedHubSource } from "../c
 import { AnalysisHandlerError, createTreeAnalyzer } from "../components/tree-analysis/index.ts";
 import { loadWorkspaceConfig, rootedCodebases } from "../components/workspace-config/index.ts";
 import { resolveRepositories } from "../components/workspace-repositories/index.ts";
+import { createWorkspaceSummary } from "../components/workspace-summary/index.ts";
 import { createGitProcess, createLocalRevisions, createRevisionStore } from "../lib/git/index.ts";
 import { createAnalysis } from "./analysis.ts";
 import { createCollection } from "./collection.ts";
@@ -112,6 +113,7 @@ export async function start(options: Options) {
 	const fileRequests = createFileRequests();
 	const chunkPlans = createChunkPlans({ root: config.root, repositories });
 	const issueDocuments = createIssueDocuments({ root: config.root, repositories });
+	const workspaceSummary = createWorkspaceSummary({ root: config.root, repositories, git });
 	const issueChoices = createIssueChoices({ root: config.root, developer: config.developer });
 	const issueChoiceRequests = createRequestRuns({ operation: "Issue choices" });
 	const issueWrites = new Set<Promise<unknown>>();
@@ -191,6 +193,7 @@ export async function start(options: Options) {
 			readIssueDocuments: (signal, context) => issueDocuments.read(context, signal),
 			listChunkPlans: (signal, context) => chunkPlans.list(context, signal),
 			inspectCurrentIssue: () => resolveCurrentIssue(config.root, configuration.observeCurrentIssue()),
+			readOutgoingCommits: workspaceSummary.readOutgoingCommits,
 			listIssueChoices: (clientSignal) =>
 				issueChoiceRequests.run((signal, own) => own(issueChoices.list(signal)), clientSignal),
 			selectCurrentIssue,
@@ -250,6 +253,7 @@ export async function start(options: Options) {
 					gitLabLinkRequests.close(),
 					catalogRequests.close(),
 					issueDocumentRequests.close(),
+					workspaceSummary.close(),
 					collection.close(),
 					listener?.close(),
 					hub?.close(),
@@ -276,6 +280,7 @@ export async function start(options: Options) {
 			gitLabLinkRequests.close(),
 			catalogRequests.close(),
 			issueDocumentRequests.close(),
+			workspaceSummary.close(),
 			collection.close(),
 			listener?.close(),
 			hub?.close(),

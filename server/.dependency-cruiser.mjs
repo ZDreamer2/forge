@@ -49,7 +49,7 @@ export default {
 			from: {
 				path: "^src/components/([^/]+)/",
 				pathNot:
-					"^src/components/(workspace-repositories|workspace-tree|comparison|tree-analysis|guide-extensions|http-api|server-hub|chunk-plans|issue-documents)/",
+					"^src/components/(workspace-repositories|workspace-tree|comparison|tree-analysis|guide-extensions|http-api|server-hub|chunk-plans|issue-documents|workspace-summary)/",
 			},
 			to: { path: "^src/components/", pathNot: "^src/components/$1/" },
 		},
@@ -57,6 +57,7 @@ export default {
 			"server-hub": ["configuration"],
 			"chunk-plans": ["workspace-repositories"],
 			"issue-documents": ["workspace-repositories"],
+			"workspace-summary": ["workspace-repositories"],
 			"workspace-repositories": ["workspace-config"],
 			"workspace-tree": ["workspace-config"],
 			comparison: ["workspace-tree", "workspace-repositories", "workspace-config"],
@@ -72,6 +73,7 @@ export default {
 				"configuration",
 				"server-hub",
 				"current-issue",
+				"workspace-summary",
 				"chunk-plans",
 				"issue-documents",
 			],
@@ -120,6 +122,12 @@ export default {
 			severity: "error",
 			from: { path: "^src/components/http-api/" },
 			to: { path: "^src/components/issue-documents/", dependencyTypesNot: ["type-only"] },
+		},
+		{
+			name: "http-workspace-summary-types-only",
+			severity: "error",
+			from: { path: "^src/components/http-api/" },
+			to: { path: "^src/components/workspace-summary/", dependencyTypesNot: ["type-only"] },
 		},
 		{
 			name: "http-catalog-types-only",

@@ -28,6 +28,7 @@ test("HTTP page and API operations have consistent routing failures", async (t) 
 	let commitResolutions = 0;
 	const app = createHttpApp({
 		prototypeDirectory,
+		readOutgoingCommits: async () => ({ observedAt: new Date(0).toISOString(), max: 0, repositories: [] }),
 		listChunkPlans: async () => ({ status: "none", issue: null, stale: false, entries: [], defaultPlanPath: null }),
 		catalogRequests: { run: (work) => work(new AbortController().signal, (pending) => pending) },
 		readIssueDocuments: async () => ({ status: "none", issue: null, stale: false, documents: null }),
@@ -89,7 +90,7 @@ test("HTTP page and API operations have consistent routing failures", async (t) 
 	});
 	const headers = { host: "127.0.0.1:43210" };
 	for (const method of ["GET", "HEAD"]) {
-		for (const path of ["/api/issues/current/chunk-plans", "/api/issues/current/documents"]) {
+		for (const path of ["/api/issues/current/chunk-plans", "/api/issues/current/documents", "/api/workspace/summary"]) {
 			const response = await app.request(path, { method, headers });
 			assert.equal(response.status, 200);
 			assert.equal(response.headers.get("cache-control"), "no-store");
@@ -117,6 +118,7 @@ test("HTTP page and API operations have consistent routing failures", async (t) 
 		"/workspace",
 		"/changes",
 		"/api/unknown",
+		"/api/workspace/summary/extra",
 		"/api/current-issue",
 		"/api/current-issue/chunk-plans",
 		"/api/issues/42",
@@ -141,6 +143,7 @@ test("HTTP page and API operations have consistent routing failures", async (t) 
 		"/prototype/",
 		"/prototype/index.html",
 		"/api/workspace",
+		"/api/workspace/summary",
 		"/api/changes",
 		"/api/issues/current/chunk-plans",
 		"/api/issues/current/documents",
@@ -235,7 +238,12 @@ test("access rejection precedes all paths and unexpected failures reveal no diag
 	let reloads = 0;
 	let inspections = 0;
 	let selectedInspections = 0;
+	let outgoingReads = 0;
 	const app = createHttpApp({
+		readOutgoingCommits: async () => {
+			outgoingReads++;
+			return { observedAt: new Date(0).toISOString(), max: 0, repositories: [] };
+		},
 		listChunkPlans: async () => ({ status: "none", issue: null, stale: false, entries: [], defaultPlanPath: null }),
 		catalogRequests: { run: (work) => work(new AbortController().signal, (pending) => pending) },
 		readIssueDocuments: async () => ({ status: "none", issue: null, stale: false, documents: null }),
@@ -305,6 +313,8 @@ test("access rejection precedes all paths and unexpected failures reveal no diag
 		"/prototype/missing.js",
 		"/explode",
 		"/api/workspace",
+		"/api/workspace/summary",
+		"/api/workspace/summary/extra",
 		"/api/changes",
 		"/api/issues/current/chunk-plans",
 		"/api/issues/current/documents",
@@ -339,6 +349,7 @@ test("access rejection precedes all paths and unexpected failures reveal no diag
 	}
 	assert.equal(inspections, 0);
 	assert.equal(selectedInspections, 0);
+	assert.equal(outgoingReads, 0);
 	const hubHeaders = { host: "127.0.0.1:43210" };
 	const selected = await app.request("/api/server-hub/selection", { headers: hubHeaders });
 	assert.equal(selected.status, 200);

@@ -32,6 +32,28 @@ export type WorkspaceIdentity = {
 	repositories: ({ path: string; status: "available"; gitRoot: string } | { path: string; status: "missing" })[];
 };
 
+export type WorkspaceOutgoingBase = "upstream" | "origin-head" | "origin-master" | "origin-main";
+export type WorkspaceOutgoingUnavailableReason = "broken_upstream" | "no_base" | "unborn_head" | "unavailable";
+export type WorkspaceOutgoingRepository =
+	| {
+			readonly path: string;
+			readonly status: "available";
+			readonly count: number;
+			readonly base: WorkspaceOutgoingBase;
+	  }
+	| { readonly path: string; readonly status: "unavailable"; readonly reason: WorkspaceOutgoingUnavailableReason };
+
+export type WorkspaceOutgoingCommits = {
+	readonly observedAt: string;
+	readonly max: number | null;
+	readonly repositories: readonly WorkspaceOutgoingRepository[];
+};
+
+export type WorkspaceSummary = {
+	currentIssue: CurrentIssueContext;
+	outgoingCommits: WorkspaceOutgoingCommits;
+};
+
 export type ApiErrorCode =
 	| "invalid_request"
 	| "forbidden"

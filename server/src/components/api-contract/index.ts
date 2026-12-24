@@ -41,4 +41,9 @@ export type {
 	WorkspaceFileDiff,
 	WorkspaceGuidance,
 	WorkspaceIdentity,
+	WorkspaceOutgoingBase,
+	WorkspaceOutgoingCommits,
+	WorkspaceOutgoingRepository,
+	WorkspaceOutgoingUnavailableReason,
+	WorkspaceSummary,
 } from "./internal/types.ts";

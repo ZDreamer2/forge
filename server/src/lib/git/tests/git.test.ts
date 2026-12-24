@@ -4,6 +4,7 @@ import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type TestContext, test } from "node:test";
+import { pathToFileURL } from "node:url";
 import { createGitProcess, preflightRepository } from "../index.ts";
 
 async function fixture(t: TestContext) {
@@ -24,6 +25,7 @@ test("process policy ignores ambient repository overrides and preserves explicit
 		GIT_INDEX_FILE: join(other, "index"),
 		GIT_OBJECT_DIRECTORY: join(other, "objects"),
 		GIT_ALTERNATE_OBJECT_DIRECTORIES: join(other, "alternates"),
+		GIT_ALLOW_PROTOCOL: "file:https",
 		GIT_CONFIG_PARAMETERS: "'forge.fixture=ambient'",
 		GIT_CONFIG_COUNT: "1",
 		GIT_CONFIG_KEY_0: "core.worktree",
@@ -35,6 +37,9 @@ test("process policy ignores ambient repository overrides and preserves explicit
 	assert.equal(result.code, 0);
 	assert.equal(result.stdout.toString(), `${root}\n`);
 	assert.equal((await git(root, ["config", "--get", "forge.fixture"])).stdout.toString(), "isolated\n");
+	const refused = await git(root, ["ls-remote", pathToFileURL(other).href], { localOnly: true });
+	assert.notEqual(refused.code, 0);
+	assert.match(refused.stderr.toString(), /transport 'file' not allowed/);
 });
 
 test("preflight allows trusted clean/process filters without invoking them", async (t) => {
