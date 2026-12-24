@@ -1,12 +1,14 @@
 import { readFile, realpath, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, isAbsolute, join, resolve } from "node:path";
+import type { HerdrCoreConfig } from "../components/workspace-agents/index.ts";
 
 export interface Config {
 	readonly root: string;
 	readonly configPath: string;
 	readonly guidanceDirectory: string;
 	readonly userConfigDirectory: string;
+	readonly herdrCore: HerdrCoreConfig;
 	readonly port: number;
 	readonly developer: string | undefined;
 	readonly gitLabOrigin: string | undefined;
@@ -35,8 +37,11 @@ export async function loadConfig({ workspace, cwd, env }: ConfigInput): Promise<
 	if (!/^[0-9]{1,5}$/.test(value) || Number(value) < 1024 || Number(value) > 65535) {
 		throw new Error("ZD_AI_FORGE_PORT must be an ASCII decimal TCP port from 1024 through 65535");
 	}
+	const home = env.HOME || homedir();
 	const xdg = env.XDG_CONFIG_HOME;
-	const userConfigDirectory = join(xdg && isAbsolute(xdg) ? xdg : join(env.HOME || homedir(), ".config"), "zd-forge");
+	const userConfigDirectory = join(xdg && isAbsolute(xdg) ? xdg : join(home, ".config"), "zd-forge");
+	const state = env.XDG_STATE_HOME;
+	const stateDirectory = state || join(home, ".local", "state");
 	const developer = env.BC_AI_AGENT_DEV_NAME || dotenv.BC_AI_AGENT_DEV_NAME;
 	const gitLabOrigin = gitLabOriginSetting(env.ZD_AI_FORGE_GITLAB_ORIGIN ?? dotenv.ZD_AI_FORGE_GITLAB_ORIGIN);
 	return Object.freeze({
@@ -44,6 +49,12 @@ export async function loadConfig({ workspace, cwd, env }: ConfigInput): Promise<
 		configPath,
 		guidanceDirectory: dirname(configPath),
 		userConfigDirectory,
+		herdrCore: Object.freeze({
+			socket: env.HC_SOCKET,
+			session: env.HC_SESSION,
+			xdgRuntimeDir: env.XDG_RUNTIME_DIR,
+			stateDirectory,
+		}),
 		port: Number(value),
 		developer: developerFolder(developer),
 		gitLabOrigin,

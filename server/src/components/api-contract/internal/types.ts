@@ -49,6 +49,35 @@ export type WorkspaceOutgoingCommits = {
 	readonly repositories: readonly WorkspaceOutgoingRepository[];
 };
 
+export type WorkspaceAgentState = "idle" | "working" | "blocked" | "done" | "error";
+
+export type WorkspaceAgent = {
+	readonly address: string;
+	readonly tabId: string;
+	readonly tabName: string;
+	readonly kind: string | null;
+	readonly state: WorkspaceAgentState;
+};
+
+export type WorkspaceAgentsUnavailableStatus =
+	| "core_unavailable"
+	| "metadata_unavailable"
+	| "no_match"
+	| "ambiguous_match";
+
+export type WorkspaceAgents =
+	| {
+			readonly status: "available";
+			readonly observedAt: string;
+			readonly coreId: string;
+			readonly agents: readonly WorkspaceAgent[];
+	  }
+	| {
+			readonly status: WorkspaceAgentsUnavailableStatus;
+			readonly observedAt: string;
+			readonly diagnostic: string;
+	  };
+
 export type WorkspaceSummary = {
 	currentIssue: CurrentIssueContext;
 	outgoingCommits: WorkspaceOutgoingCommits;

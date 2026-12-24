@@ -108,6 +108,16 @@ allowlist is `ZD_AI_FORGE_PORT`, `BC_AI_AGENT_DEV_NAME`,
 `ZD_AI_FORGE_GITLAB_ORIGIN` and `GITLAB_TOKEN`. Values are literal, without
 interpolation. Unreadable or invalid-encoding files fail startup.
 
+[Local agent discovery](server/docs/protocol/overview.md#read-local-workspace-agents)
+connects only to an existing `herdr-core` Unix socket. It uses the process
+environment at startup, never the checkout's `.env` or Herdr's `config.toml`.
+Set `HC_SOCKET` to the absolute socket path for a custom endpoint. Otherwise
+`HC_SESSION` (default `default`) selects `<session>.sock` under
+`$XDG_RUNTIME_DIR/herdr-core` or, when unset, `/run/user/<uid>/herdr-core`.
+Without a runtime directory the fallback is `$XDG_STATE_HOME/herdr-core/<session>`
+(state home defaults to `~/.local/state`). Invalid selected overrides, including
+relative paths, disable discovery rather than selecting another core.
+
 To enable GitLab MR review, set `ZD_AI_FORGE_GITLAB_ORIGIN` to the trusted HTTPS
 origin and `GITLAB_TOKEN` to a token that can read saved diff versions. Any process
 value for either setting takes precedence over `.env`. Apply changes by restarting

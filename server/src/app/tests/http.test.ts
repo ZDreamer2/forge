@@ -60,6 +60,7 @@ test("HTTP page and API operations have consistent routing failures", async (t) 
 		for (const path of [
 			"/api/issues/current/chunk-plans",
 			"/api/issues/current/documents",
+			"/api/workspace/agents",
 			"/api/workspace/summary",
 			"/api/workspaces/summaries",
 		]) {
@@ -92,6 +93,7 @@ test("HTTP page and API operations have consistent routing failures", async (t) 
 		"/workspace",
 		"/changes",
 		"/api/unknown",
+		"/api/workspace/agents/extra",
 		"/api/workspace/summary/extra",
 		"/api/workspaces/summaries/extra",
 		"/api/current-issue",
@@ -118,6 +120,7 @@ test("HTTP page and API operations have consistent routing failures", async (t) 
 		"/prototype/",
 		"/prototype/index.html",
 		"/api/workspace",
+		"/api/workspace/agents",
 		"/api/workspace/summary",
 		"/api/workspaces/summaries",
 		"/api/changes",
@@ -216,7 +219,12 @@ test("access rejection precedes all paths and unexpected failures reveal no diag
 	let selectedInspections = 0;
 	let outgoingReads = 0;
 	let summaryReads = 0;
+	let agentReads = 0;
 	const app = createTestHttpApp({
+		readWorkspaceAgents: async () => {
+			agentReads++;
+			throw new Error("Unexpected workspace agents read");
+		},
 		readWorkspaceSummaries: async () => {
 			summaryReads++;
 			throw new Error("Unexpected workspace summaries read");
@@ -274,6 +282,8 @@ test("access rejection precedes all paths and unexpected failures reveal no diag
 		"/prototype/missing.js",
 		"/explode",
 		"/api/workspace",
+		"/api/workspace/agents",
+		"/api/workspace/agents/extra",
 		"/api/workspace/summary",
 		"/api/workspace/summary/extra",
 		"/api/workspaces/summaries",
@@ -314,6 +324,7 @@ test("access rejection precedes all paths and unexpected failures reveal no diag
 	assert.equal(selectedInspections, 0);
 	assert.equal(outgoingReads, 0);
 	assert.equal(summaryReads, 0);
+	assert.equal(agentReads, 0);
 	const hubHeaders = { host: "127.0.0.1:43210" };
 	const selected = await app.request("/api/server-hub/selection", { headers: hubHeaders });
 	assert.equal(selected.status, 200);

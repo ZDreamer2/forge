@@ -94,6 +94,32 @@ workspace-relative ID. Available repositories include canonical absolute `gitRoo
 configuration internals/environment values. Requests neither select workspaces nor
 reload/discover participation.
 
+#### Read local workspace agents
+
+`GET /workspace/agents` and HEAD return 200 with `Cache-Control: no-store`.
+Any query parameter (including `refresh`) returns 400 `invalid_request`;
+other methods return 405 with `Allow: GET, HEAD`. Subpaths return 404.
+`observedAt` is the UTC ISO timestamp at observation completion.
+
+- `{status: "available", observedAt, coreId, agents}`: exactly one Herdr App
+  space's original folder matches this checkout. Only this status can establish
+  an empty list. Each `{address, tabId, tabName, kind, state}` describes a live
+  local terminal in native tab and pane order, once per address. `tabName`
+  falls back to the one-based tab number; `kind` is the reported app or `null`.
+  Render both as literal text. `state` is current OSC 7501 activity: `idle`,
+  `working`, `blocked`, `done` or `error`. Missing terminals, conflicting labels
+  and historical reports alone do not qualify. Identify a terminal by `coreId`
+  and `address`, not its tab or position. Discovery does not authorize actions.
+- `{status, observedAt, diagnostic}`: fixed explanatory text and one of
+  `core_unavailable` (connection, protocol or budget failure),
+  `metadata_unavailable` (missing or unusable layout or uncertain match),
+  `no_match` (no matching folder) or `ambiguous_match` (multiple matches).
+
+Reads share one scan and reuse completed results for one second. A three-second
+budget expiry returns uncached `core_unavailable`, as do reads blocked by an
+abandoned filesystem operation. Reads never launch a core, query peers, reload
+configuration or run Git.
+
 #### Read local workspace summary
 
 `GET /workspace/summary` and HEAD return 200 with `Cache-Control: no-store`
@@ -246,7 +272,7 @@ link syntax and recoverable failures.
 ## Future capabilities
 
 Directory listing, arbitrary path-to-codebase lookup, review checkpoints/progress,
-agent interaction and workspace actions remain future contracts. Directory listing
+agent observation streams, messaging and workspace actions remain future contracts. Directory listing
 is intended to return immediate tracked/non-ignored children (workspace root
 default), including required ancestor directories across participants and excluding
 Git internals; links are identified without traversal. Display

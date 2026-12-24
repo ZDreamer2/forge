@@ -1,16 +1,19 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
+import { once } from "node:events";
 import fs, { mkdir, mkdtemp, readdir, readFile, realpath, rm, symlink, writeFile } from "node:fs/promises";
 import { createServer as createHttpServer, request } from "node:http";
 import { syncBuiltinESMExports } from "node:module";
-import { createServer } from "node:net";
+import { createServer, type Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { createInterface } from "node:readline";
 import { type TestContext, test } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 import type {
 	ChunkPlanCatalog,
 	CurrentIssueDocuments,
+	WorkspaceAgents,
 	WorkspaceAnalysis,
 	WorkspaceChanges,
 	WorkspaceFileDiff,
@@ -37,14 +40,14 @@ async function writeFixtureFile(path: string, content: string | Uint8Array) {
 	await writeFile(path, content);
 }
 
-async function fixture(t: TestContext) {
+async function fixture(t: TestContext, { git = true } = {}) {
 	const directory = await mkdtemp(join(tmpdir(), "forge-startup-"));
 	t.after(() => rm(directory, { recursive: true, force: true }));
-	execFileSync("git", ["init", "-q", directory]);
+	if (git) execFileSync("git", ["init", "-q", directory]);
 	const root = join(directory, "workspace");
 	await mkdir(join(root, "docs/forge/workspace"), { recursive: true });
 	const configPath = join(root, "docs/forge/workspace/forge-workspace.yaml");
-	await writeFixtureFile(configPath, "repositories: ['.']\ncodebases: []\n");
+	await writeFixtureFile(configPath, `repositories: ${git ? "['.']" : "[]"}\ncodebases: []\n`);
 	return {
 		directory,
 		root,
@@ -52,10 +55,77 @@ async function fixture(t: TestContext) {
 		options: {
 			workspace: root,
 			cwd: directory,
-			env: { ZD_AI_FORGE_PORT: String(await availablePort()), XDG_CONFIG_HOME: join(directory, "user-config") },
+			env: {
+				ZD_AI_FORGE_PORT: String(await availablePort()),
+				XDG_CONFIG_HOME: join(directory, "user-config"),
+				XDG_RUNTIME_DIR: join(directory, "run"),
+				XDG_STATE_HOME: join(directory, "state"),
+			},
 		},
 	};
 }
+
+test("agent discovery matches a symlink on demand, independently of reload and summary, and drains on shutdown", async (t) => {
+	const input = await fixture(t, { git: false });
+	const folder = join(input.directory, "alias");
+	await symlink(input.root, folder, "dir");
+	const endpoint = join(input.directory, "core.sock");
+	await writeFile(join(input.root, ".env"), `HC_SOCKET=${join(input.directory, "decoy.sock")}\n`);
+	const options = { ...input.options, env: { ...input.options.env, HC_SOCKET: endpoint } };
+	const root = { type: "row", children: [{ type: "block", content: { terminal: "t1" } }] };
+	const spaces = [{ id: "space", folder, tabs: [{ id: "tab", name: "First", root }] }];
+	const terminals = [{ address: "t1", state: "live", labels: {}, status: { state: "idle", app: "Pi" } }];
+	const replies = new Map<string, unknown>([
+		["hello", { generation: 1, framed: false, core: { id: "core" }, methods: ["doc.get", "terminal.list"] }],
+		["doc.get", { version: 1, value: { spaces } }],
+		["terminal.list", { terminals }],
+	]);
+	let connections = 0;
+	let block = false;
+	const core = createServer((socket) => {
+		connections++;
+		if (block) return;
+		createInterface({ input: socket }).on("line", (line) => {
+			const { id, method } = JSON.parse(line);
+			socket.write(`${JSON.stringify({ jsonrpc: "2.0", id, result: replies.get(method) })}\n`);
+		});
+	});
+	core.listen(endpoint);
+	await once(core, "listening");
+	t.after(() => {
+		core.close();
+	});
+	const server = await start(options);
+	t.after(server.close);
+	await reloadAt(server.address);
+	const summary = await fetch(`${server.address}/api/workspace/summary`);
+	assert.equal(summary.status, 200);
+	assert.deepEqual(((await summary.json()) as WorkspaceSummary).outgoingCommits.repositories, []);
+	assert.equal(connections, 0);
+	const response = await fetch(`${server.address}/api/workspace/agents`);
+	assert.equal(response.status, 200);
+	const result = (await response.json()) as WorkspaceAgents;
+	assert.equal(new Date(result.observedAt).toISOString(), result.observedAt);
+	assert.deepEqual(result, {
+		status: "available",
+		observedAt: result.observedAt,
+		coreId: "core",
+		agents: [{ address: "t1", tabId: "tab", tabName: "First", kind: "Pi", state: "idle" }],
+	});
+	assert.equal(connections, 1);
+	await server.close();
+
+	// A fresh owner avoids satisfying the blocked read from the first scan's cache.
+	block = true;
+	const second = await start(options);
+	t.after(second.close);
+	const connected = once(core, "connection", { signal: AbortSignal.timeout(2000) });
+	const pending = fetch(`${second.address}/api/workspace/agents`).catch(() => undefined);
+	const [socket] = (await connected) as [Socket];
+	await once(socket, "data", { signal: AbortSignal.timeout(2000) });
+	const closed = once(socket, "close", { signal: AbortSignal.timeout(1500) });
+	await Promise.all([second.close(), closed, pending]);
+});
 
 function signalListeners() {
 	return { SIGINT: process.listeners("SIGINT"), SIGTERM: process.listeners("SIGTERM") };

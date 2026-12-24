@@ -74,6 +74,7 @@ export default {
 				"server-hub",
 				"current-issue",
 				"workspace-summary",
+				"workspace-agents",
 				"chunk-plans",
 				"issue-documents",
 			],
@@ -128,6 +129,12 @@ export default {
 			severity: "error",
 			from: { path: "^src/components/workspace-summary/" },
 			to: { path: "^src/components/current-issue/", dependencyTypesNot: ["type-only"] },
+		},
+		{
+			name: "http-workspace-agents-types-only",
+			severity: "error",
+			from: { path: "^src/components/http-api/" },
+			to: { path: "^src/components/workspace-agents/", dependencyTypesNot: ["type-only"] },
 		},
 		{
 			name: "http-workspace-summary-types-only",

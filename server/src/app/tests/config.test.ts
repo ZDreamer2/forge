@@ -18,19 +18,29 @@ test("resolves selected workspace from invocation CWD, canonicalizes it and free
 	const input = await fixture(t);
 	await symlink(input.root, join(input.directory, "alias"), "dir");
 	await writeFile(join(input.directory, ".env"), "ZD_AI_FORGE_PORT=invalid");
-	await writeFile(join(input.root, ".env"), "ZD_AI_FORGE_PORT=12345");
+	await writeFile(
+		join(input.root, ".env"),
+		"ZD_AI_FORGE_PORT=12345\nHC_SOCKET=/socket\nHC_SESSION=local\nXDG_RUNTIME_DIR=/run\nXDG_STATE_HOME=/state\n",
+	);
 	const config = await loadConfig({ ...input, workspace: "alias", env: {} });
 	assert.deepEqual(config, {
 		root: await realpath(input.root),
 		configPath: join(await realpath(input.root), "docs/forge/workspace/forge-workspace.yaml"),
 		guidanceDirectory: join(await realpath(input.root), "docs/forge/workspace"),
 		userConfigDirectory: join(homedir(), ".config/zd-forge"),
+		herdrCore: {
+			socket: undefined,
+			session: undefined,
+			xdgRuntimeDir: undefined,
+			stateDirectory: join(homedir(), ".local/state"),
+		},
 		port: 12345,
 		developer: undefined,
 		gitLabOrigin: undefined,
 		gitLabMr: undefined,
 	});
 	assert.equal(Object.isFrozen(config), true);
+	assert.equal(Object.isFrozen(config.herdrCore), true);
 });
 
 test("GitLab settings use workspace dotenv and process values take precedence individually", async (t) => {
@@ -215,13 +225,22 @@ test("existing unreadable and invalid UTF-8 dotenv files fail even with a proces
 test("personal configuration uses absolute XDG or supplied home without creating files", async (t) => {
 	const input = await fixture(t);
 	const home = join(input.directory, "home");
-	for (const [xdg, expected] of [
-		[join(input.directory, "xdg"), join(input.directory, "xdg/zd-forge")],
-		["", join(home, ".config/zd-forge")],
-		["relative", join(home, ".config/zd-forge")],
+	const env = { ...input.env, HOME: home, HC_SOCKET: "/socket", HC_SESSION: "dev", XDG_RUNTIME_DIR: "/runtime" };
+	const state = join(input.directory, "state");
+	for (const [xdg, xdgState, expected, stateDirectory] of [
+		[join(input.directory, "xdg"), state, join(input.directory, "xdg/zd-forge"), state],
+		["", "", join(home, ".config/zd-forge"), join(home, ".local/state")],
+		["relative", "relative", join(home, ".config/zd-forge"), "relative"],
 	] as const) {
-		const config = await loadConfig({ ...input, env: { ...input.env, HOME: home, XDG_CONFIG_HOME: xdg } });
+		const config = await loadConfig({ ...input, env: { ...env, XDG_CONFIG_HOME: xdg, XDG_STATE_HOME: xdgState } });
 		assert.equal(config.userConfigDirectory, expected);
+		assert.deepEqual(config.herdrCore, {
+			socket: "/socket",
+			session: "dev",
+			xdgRuntimeDir: "/runtime",
+			stateDirectory,
+		});
+		if (stateDirectory === state) await assert.rejects(realpath(stateDirectory), { code: "ENOENT" });
 		await assert.rejects(realpath(expected), { code: "ENOENT" });
 	}
 });

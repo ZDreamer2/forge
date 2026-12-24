@@ -18,6 +18,7 @@ import { type CurrentIssueRouteDeps, resolveWorkspaceGuidance } from "../compone
 import { createIssueDocuments } from "../components/issue-documents/index.ts";
 import { createSelectedHub, createServerHub, type SelectedHubSource } from "../components/server-hub/index.ts";
 import { AnalysisHandlerError, createTreeAnalyzer } from "../components/tree-analysis/index.ts";
+import { createWorkspaceAgents } from "../components/workspace-agents/index.ts";
 import { loadWorkspaceConfig, rootedCodebases } from "../components/workspace-config/index.ts";
 import { resolveRepositories } from "../components/workspace-repositories/index.ts";
 import { createWorkspaceSummaries, createWorkspaceSummary } from "../components/workspace-summary/index.ts";
@@ -190,6 +191,7 @@ export async function start(options: Options) {
 		reloadTail = result.catch(() => undefined);
 		return result;
 	}
+	const workspaceAgents = createWorkspaceAgents({ root: config.root, herdrCore: config.herdrCore });
 	let listener: Awaited<ReturnType<typeof createListener>> | undefined;
 	try {
 		const app = createHttpApp({
@@ -200,6 +202,7 @@ export async function start(options: Options) {
 			readIssueDocuments: (signal, context) => issueDocuments.read(context, signal),
 			listChunkPlans: (signal, context) => chunkPlans.list(context, signal),
 			inspectCurrentIssue,
+			readWorkspaceAgents: workspaceAgents.readWorkspaceAgents,
 			readWorkspaceSummaries: workspaceSummaries.readWorkspaceSummaries,
 			readOutgoingCommits: workspaceSummary.readOutgoingCommits,
 			listIssueChoices: (clientSignal) =>
@@ -261,6 +264,7 @@ export async function start(options: Options) {
 					gitLabLinkRequests.close(),
 					catalogRequests.close(),
 					issueDocumentRequests.close(),
+					workspaceAgents.close(),
 					workspaceSummaries.close(),
 					workspaceSummary.close(),
 					collection.close(),
@@ -289,6 +293,7 @@ export async function start(options: Options) {
 			gitLabLinkRequests.close(),
 			catalogRequests.close(),
 			issueDocumentRequests.close(),
+			workspaceAgents.close(),
 			workspaceSummaries.close(),
 			workspaceSummary.close(),
 			collection.close(),
