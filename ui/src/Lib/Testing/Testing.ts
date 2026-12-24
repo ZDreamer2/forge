@@ -1,10 +1,12 @@
 import type {
 	AnalysisWireNode,
 	ConfigurationReload,
+	CurrentIssueContext,
 	ServerHubSelection,
 	WorkspaceAnalysis,
 	WorkspaceFileContent,
 	WorkspaceFileDiff,
+	WorkspaceSummaries,
 } from "@forge/api-contract";
 import type { FileContents, FileDiffMetadata } from "@pierre/diffs";
 import { http } from "msw";
@@ -187,8 +189,36 @@ export function noCurrentIssueHandler() {
 	);
 }
 
+export function workspaceSummariesResult(
+	currentIssue: CurrentIssueContext = { status: "none", issue: null, stale: false },
+): WorkspaceSummaries {
+	return {
+		current: {
+			currentIssue,
+			outgoingCommits: { observedAt: "2026-01-01T00:00:00Z", max: 0, repositories: [] },
+		},
+		servers: null,
+	};
+}
+
+export function workspaceSummariesHandler(currentIssue?: CurrentIssueContext | (() => CurrentIssueContext)) {
+	return http.get("http://localhost/api/workspaces/summaries", () =>
+		Response.json(workspaceSummariesResult(typeof currentIssue === "function" ? currentIssue() : currentIssue)),
+	);
+}
+
+export function emptyWorkspaceSummariesHandler() {
+	return workspaceSummariesHandler();
+}
+
 export function reviewContextHandlers() {
-	return [unconfiguredHubHandler(), noCurrentIssueHandler(), configurationReloadHandler(), noChunkPlansHandler()];
+	return [
+		unconfiguredHubHandler(),
+		emptyWorkspaceSummariesHandler(),
+		noCurrentIssueHandler(),
+		configurationReloadHandler(),
+		noChunkPlansHandler(),
+	];
 }
 
 export function configurationReloadResult(

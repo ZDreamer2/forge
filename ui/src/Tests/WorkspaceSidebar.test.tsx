@@ -5,6 +5,8 @@ import type {
 	ServerHubServers,
 	WorkspaceAnalysis,
 	WorkspaceIdentity,
+	WorkspaceSummaries,
+	WorkspaceSummary,
 } from "@forge/api-contract";
 import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -15,6 +17,7 @@ import App from "../App";
 import {
 	configurationReloadHandler,
 	configurationReloadResult,
+	emptyWorkspaceSummariesHandler,
 	fileHandler,
 	noChunkPlansHandler,
 	noCurrentIssueHandler,
@@ -88,8 +91,16 @@ function snapshot(servers: ServerHubSelection["servers"], extra: Partial<ServerH
 		...extra,
 	};
 }
+function summary(
+	currentIssue: WorkspaceSummary["currentIssue"] = { status: "none", issue: null, stale: false },
+	max: number | null = 0,
+	repositories: WorkspaceSummary["outgoingCommits"]["repositories"] = [],
+): WorkspaceSummary {
+	return { currentIssue, outgoingCommits: { max, repositories, observedAt: "2026-11-01T00:00:00.000Z" } };
+}
 function reviewHandlers() {
 	return [
+		emptyWorkspaceSummariesHandler(),
 		noCurrentIssueHandler(),
 		noChunkPlansHandler(),
 		configurationReloadHandler(),
@@ -125,19 +136,34 @@ it("preserves literal registration order and exact URL matches, refreshing only 
 			return Response.json(snapshot(entries));
 		}),
 	);
+	const unavailable = { status: "unavailable", summary: null, error: "Timed out" } as const;
+	network.use(
+		http.get("http://localhost/api/workspaces/summaries", () =>
+			Response.json({
+				current: summary(),
+				servers: entries.map((entry, index) => {
+					if (index === 1) return { ...entry, ...unavailable, url: "http://localhost:4322/" };
+					if (index === 4) return { ...entry, ...unavailable, id: "old-id" };
+					if (index === 3) return { ...entry, ...unavailable, url: "http://localhost/other" };
+					return { ...entry, ...unavailable };
+				}),
+			} satisfies WorkspaceSummaries),
+		),
+	);
 	window.history.replaceState({}, "", "/?path=a.ts#review-fragment");
 	const client = suite.createQueryClient();
 	const mounted = render(<App queryClient={client} env="test" />);
 	await screen.findByRole("button", { name: "Select a.ts", pressed: true });
-	await switcher().findByRole("link", { name: /Duplicate current/ });
+	await switcher().findByRole("link", { name: /Duplicate current.*No current issue/ });
 	const links = switcher().getAllByRole("link");
-	expect(links.map((link) => link.textContent)).toEqual(entries.map((entry) => entry.name));
+	expect(links).toHaveLength(entries.length);
 	for (const [index, link] of links.entries()) {
 		expect(link).toHaveAttribute(
 			"href",
 			index === 3 ? "http://localhost/other?resume=1" : new URL("?resume=1", entries[index]?.url).href,
 		);
-		expect(link).toHaveAccessibleName(`${entries[index]?.name} · Reachable`);
+		const issue = index === 0 || index === 2 ? " · No current issue" : index === 3 ? " · Summary unavailable" : "";
+		expect(link).toHaveAccessibleName(`${entries[index]?.name} · Reachable${issue}`);
 		expect(link.getAttribute("aria-current")).toBe(index === 0 || index === 2 ? "page" : null);
 	}
 	expect(await header().findByRole("heading", { level: 1, name: identity.workspace.name })).toBeVisible();
@@ -276,6 +302,7 @@ it("keeps actual unmatched identity when filters hide the root and resolves defe
 	await screen.findByRole("heading", { name: identity.workspace.name });
 	await waitFor(() => expect(pending.request).toBeDefined());
 	expect(sidebar().getByText(/loading/i)).toBeInTheDocument();
+	expect(switcher().queryByRole("link")).not.toBeInTheDocument();
 	await user.click(screen.getByRole("button", { name: "Code" }));
 	expect(screen.queryByRole("button", { name: "Select ." })).not.toBeInTheDocument();
 	expect(screen.getByRole("heading", { name: identity.workspace.name })).toBeVisible();
@@ -283,8 +310,133 @@ it("keeps actual unmatched identity when filters hide the root and resolves defe
 		pending.release(Response.json(snapshot(null, { source: { status: "unconfigured", url: null } }))),
 	);
 	expect(await sidebar().findByText("Switcher not configured")).toBeInTheDocument();
+	const local = await switcher().findByRole("link", { name: "Actual checkout · No current issue", current: "page" });
+	expect(local).toHaveAttribute("href", "http://localhost/?resume=1");
+	expect(local.querySelector("[data-status]")).toBeNull();
 	expect(screen.getByRole("heading", { name: identity.workspace.name })).toBeVisible();
 	expect(screen.getByRole("button", { name: "Refresh workspace" })).toBeEnabled();
+});
+
+it("discloses each workspace's outgoing details without navigating or dismissing the narrow overlay", async () => {
+	const user = userEvent.setup();
+	vi.stubGlobal("innerWidth", 1000);
+	const peer = { ...server("Peer", "http://localhost:4301/"), id: "current" };
+	const partial = server("Partial", "http://localhost:4302/");
+	const unknown = server("Unknown", "http://localhost:4303/");
+	const failed = server("Failed", "http://localhost:4304/");
+	const network = suite.createHttpScenario(...reviewHandlers());
+	network.use(
+		http.get("http://localhost/api/server-hub/selection", () =>
+			Response.json(snapshot([peer, partial, unknown, failed])),
+		),
+		http.get("http://localhost/api/workspaces/summaries", () =>
+			Response.json({
+				current: summary(undefined, 7, [
+					{ path: "z/<repo>", status: "available", count: 7, base: "origin-main" },
+					{ path: "app", status: "available", count: 2, base: "upstream" },
+					{ path: "old", status: "unavailable", reason: "broken_upstream" },
+				]),
+				servers: [
+					{
+						...peer,
+						status: "available",
+						summary: summary({
+							status: "selected",
+							issue: { forgeDirectory: "plans/team/42-New", id: "42" },
+							stale: true,
+						}),
+						error: null,
+					},
+					{
+						...partial,
+						status: "available",
+						summary: summary({ status: "unavailable", issue: null, stale: true }, 0, [
+							{ path: ".", status: "available", count: 0, base: "origin-head" },
+							{ path: "new", status: "unavailable", reason: "no_base" },
+						]),
+						error: null,
+					},
+					{
+						...unknown,
+						status: "available",
+						summary: summary(undefined, null, [{ path: "empty", status: "unavailable", reason: "unborn_head" }]),
+						error: null,
+					},
+					{ ...failed, status: "unavailable", summary: null, error: "Peer timed out" },
+				],
+			} satisfies WorkspaceSummaries),
+		),
+	);
+	render(<App queryClient={suite.createQueryClient()} env="test" />);
+	await user.click(await screen.findByRole("button", { name: "Show sidebar" }));
+	const toggle = (name: string) => switcher().getByRole("button", { name: `Outgoing commits for ${name}` });
+	const local = await switcher().findByRole("button", { name: "Outgoing commits for Actual checkout" });
+	expect(switcher().getAllByRole("link")[0]).toHaveAccessibleName("Actual checkout · No current issue");
+	expect(switcher().getByRole("link", { name: "Peer · Reachable · 42-New (stale)" })).toHaveTextContent(
+		"42-New (stale)",
+	);
+	expect(switcher().queryByText(/plans\/team/)).not.toBeInTheDocument();
+	expect(switcher().getByRole("link", { name: /Partial.*Current issue unavailable/ })).toBeVisible();
+	expect(switcher().getByRole("link", { name: "Failed · Reachable · Summary unavailable" })).toBeVisible();
+	expect(local.closest("a")).toBeNull();
+	expect(local.getAttribute("title")).toBeNull();
+	expect(local).toHaveTextContent("↑ 7 ?");
+	expect(local).toHaveAccessibleDescription("Highest known count: 7. Some repositories unavailable");
+	expect(toggle("Partial")).toHaveAccessibleDescription("Some repositories unavailable");
+	expect(toggle("Unknown")).toHaveAccessibleDescription("Outgoing counts unavailable");
+	expect(local).toHaveAttribute("aria-expanded", "false");
+	const url = location.href;
+	await user.click(local);
+	expect(local).toHaveAttribute("aria-expanded", "true");
+	expect(screen.getByRole("navigation", { name: "Workspaces" })).toHaveTextContent(
+		/z\/<repo> · 7 ahead of origin\/main.*app · 2 ahead of upstream.*old · Configured upstream unavailable/,
+	);
+	expect(toggle("Peer")).not.toHaveTextContent(/0|↑/);
+	await user.click(toggle("Peer"));
+	expect(switcher().getByText("No participating repositories.")).toBeVisible();
+	await user.click(local);
+	expect(switcher().queryByText("z/<repo>")).not.toBeInTheDocument();
+	expect(toggle("Peer")).toHaveAttribute("aria-expanded", "true");
+	for (const name of ["Partial", "Unknown", "Failed"]) {
+		expect(toggle(name)).toHaveTextContent("?");
+		expect(toggle(name)).not.toHaveTextContent(/0|↑/);
+		await user.click(toggle(name));
+	}
+	expect(switcher().getByText(/0 ahead of origin\/HEAD/)).toBeVisible();
+	expect(switcher().getByText(/No comparison base/)).toBeVisible();
+	expect(switcher().getByText(/No commits on this branch/)).toBeVisible();
+	expect(switcher().getByText("Peer timed out")).toBeVisible();
+	expect(location.href).toBe(url);
+});
+
+it("contains summary failures separately from hub feedback and recovers retained rows on Refresh", async () => {
+	const user = userEvent.setup();
+	const network = suite.createHttpScenario(...reviewHandlers(), unconfiguredHubHandler());
+	let failed = true;
+	network.use(
+		http.get("http://localhost/api/workspaces/summaries", () =>
+			failed ? new Response(null, { status: 503 }) : Response.json({ current: summary(), servers: null }),
+		),
+	);
+	render(<App queryClient={suite.createQueryClient()} env="test" />);
+	await screen.findByText("Workspace summaries unavailable");
+	expect(await switcher().findByRole("link", { name: "Actual checkout" })).toBeVisible();
+	expect(sidebar().getByText("Switcher not configured")).toBeVisible();
+	async function refresh(fail: boolean) {
+		failed = fail;
+		const button = header().getByRole("button", { name: "Refresh workspace" });
+		await waitFor(() => expect(button).toBeEnabled());
+		await user.click(button);
+	}
+	await refresh(false);
+	const local = await switcher().findByRole("link", { name: "Actual checkout · No current issue" });
+	expect(sidebar().queryByText("Workspace summaries unavailable")).not.toBeInTheDocument();
+	await refresh(true);
+	expect(await sidebar().findByText("Workspace summaries are stale")).not.toHaveAttribute("data-warning", "true");
+	expect(local).toHaveTextContent("No current issue");
+	expect(sidebar().getByText("Switcher not configured")).toBeVisible();
+	await refresh(false);
+	await waitFor(() => expect(sidebar().queryByText("Workspace summaries are stale")).not.toBeInTheDocument());
 });
 
 it("keeps retained destinations and each recorded stale status actionable through a hub failure", async () => {
@@ -368,6 +520,69 @@ it("distinguishes waiting, an empty list, unavailable configuration and old-serv
 	await user.click(screen.getByRole("button", { name: "Retry workspace" }));
 	expect(await screen.findByRole("heading", { name: identity.workspace.name })).toBeVisible();
 	expect(sidebar().getByText(/unavailable/i)).toBeInTheDocument();
+});
+
+it("reconciles an external issue switch while collapsed without replacing the open ChunkPlan", async () => {
+	const user = userEvent.setup();
+	const network = suite.createHttpScenario(...reviewHandlers(), unconfiguredHubHandler());
+	const observation = network.deferResponse();
+	const first = { id: null, forgeDirectory: "plans/First" };
+	const next = { id: null, forgeDirectory: "plans/Next" };
+	let issue = first;
+	let reloads = 0;
+	const planPath = `${first.forgeDirectory}/01-Preview/ChunkPlan.md`;
+	network.use(
+		http.get("http://localhost/api/workspaces/summaries", ({ request }) => observation.handle(request)),
+		http.get("http://localhost/api/issues/current", () => Response.json({ status: "selected", issue, stale: false })),
+		http.get("http://localhost/api/issues/current/chunk-plans", () => {
+			const path = `${issue.forgeDirectory}/01-Preview/ChunkPlan.md`;
+			return Response.json({
+				status: "available",
+				issue,
+				stale: false,
+				entries: [{ planPath: path, name: "Preview", chunkNumber: "1" }],
+				defaultPlanPath: path,
+			});
+		}),
+		http.get("http://localhost/api/changes/analysis", () =>
+			Response.json({ ...analysis, comparison: { kind: "chunk-plan", planPath, synthetic: true } }),
+		),
+		http.post("http://localhost/api/configuration/reload", () => {
+			reloads++;
+			return Response.json(configurationReloadResult());
+		}),
+	);
+	window.history.replaceState({}, "", `/?${new URLSearchParams({ comparison: "chunk-plan", planPath, path: "b.ts" })}`);
+	render(<App queryClient={suite.createQueryClient()} env="test" />);
+	await screen.findByRole("button", { name: "Select b.ts", pressed: true });
+	const views = within(screen.getByRole("navigation", { name: "Workspace views" }));
+	await waitFor(() => expect(views.getByRole("button", { name: "ChunkPlan" })).toBeEnabled());
+	const current = header().getByRole("status", { name: "Current issue" });
+	expect(current).toHaveTextContent(first.forgeDirectory);
+	expect(views.getByText("First / 01-Preview")).toBeVisible();
+	const url = location.href;
+	await user.click(sidebar().getByRole("button", { name: "Collapse sidebar" }));
+	await waitFor(() => expect(observation.request).toBeDefined());
+	issue = next;
+	await act(async () =>
+		observation.release(
+			Response.json({ current: summary({ status: "selected", issue, stale: false }), servers: null }),
+		),
+	);
+	await waitFor(() => expect(current).toHaveTextContent(next.forgeDirectory));
+	await user.click(views.getByRole("button", { name: "More comparisons" }));
+	await user.click(await screen.findByRole("button", { name: "All ChunkPlans" }));
+	expect(
+		await screen.findByRole("button", { name: "Chunk 1: Preview · plans/Next/01-Preview/ChunkPlan.md" }),
+	).toBeVisible();
+	expect(screen.queryByRole("button", { name: `Chunk 1: Preview · ${planPath}` })).not.toBeInTheDocument();
+	expect(location.href).toBe(url);
+	expect(views.getByTitle(planPath)).toHaveTextContent("First / 01-Preview");
+	expect(screen.getByRole("button", { name: "Select b.ts", pressed: true })).toBeVisible();
+	await user.keyboard("{Escape}");
+	await user.click(header().getByRole("button", { name: "Show sidebar" }));
+	expect(switcher().getByRole("link", { name: "Actual checkout · Next", current: "page" })).toBeVisible();
+	expect(reloads).toBe(0);
 });
 
 it("resumes invalid addresses locally only for a verified current checkout and stops saving after a root swap", async () => {

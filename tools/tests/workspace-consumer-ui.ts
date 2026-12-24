@@ -16,6 +16,8 @@ import type {
 	AnalysisWireNode,
 	ServerHubSelection,
 	WorkspaceAnalysis,
+	WorkspaceSummaries,
+	WorkspaceSummary,
 } from "../../server/src/components/api-contract/index.ts";
 import { verifyInstalledDiffs } from "./workspace-consumer-ui-diffs.ts";
 
@@ -836,6 +838,18 @@ async function verifyInstalledCrossOriginResume(
 	}
 }
 
+async function checkSummaryGeometry(navigation: Locator, link: Locator, disclosure: Locator) {
+	const [nav, row, toggle] = await Promise.all([
+		navigation.boundingBox(),
+		link.boundingBox(),
+		disclosure.boundingBox(),
+	]);
+	assert.ok(nav && row && toggle);
+	assert.ok(row.x >= nav.x && row.x + row.width <= toggle.x && toggle.x + toggle.width <= nav.x + nav.width);
+	assert.ok(toggle.y < row.y + row.height && toggle.y + toggle.height > row.y, "Disclosure sits beside its link");
+	assert.ok(await navigation.evaluate((element) => element.scrollWidth <= element.clientWidth));
+}
+
 async function verifyInstalledSwitcher(browser: Browser, address: string, workspaceName: string, screenshots: string) {
 	const wideViewport = { width: 1440, height: 800 };
 	const page = await browser.newPage({ viewport: wideViewport });
@@ -869,6 +883,45 @@ async function verifyInstalledSwitcher(browser: Browser, address: string, worksp
 			error: null,
 			stale: false,
 		};
+		const issueName = `123-${"LongIssueDirectory".repeat(5)}`;
+		const repoPath = `packages/${"LongRepositoryName".repeat(4)}`;
+		const current: WorkspaceSummary = {
+			currentIssue: { status: "none", issue: null, stale: false },
+			outgoingCommits: {
+				observedAt: observed.checkedAt,
+				max: 0,
+				repositories: [{ path: "local", status: "available", count: 0, base: "upstream" }],
+			},
+		};
+		const peer: WorkspaceSummary = {
+			currentIssue: {
+				status: "selected",
+				issue: { id: "123", forgeDirectory: `plans/Browser/${issueName}` },
+				stale: false,
+			},
+			outgoingCommits: {
+				observedAt: observed.checkedAt,
+				max: 12,
+				repositories: [
+					{ path: repoPath, status: "available", count: 12, base: "upstream" },
+					{ path: "other", status: "available", count: 3, base: "origin-main" },
+				],
+			},
+		};
+		await page.route(`${address}/api/workspaces/summaries`, (route) => {
+			const json: WorkspaceSummaries = {
+				current,
+				servers: (snapshot.servers ?? []).map(({ id, name, url }, index) => ({
+					id,
+					name,
+					url,
+					status: "available",
+					summary: index === 0 ? peer : current,
+					error: null,
+				})),
+			};
+			return route.fulfill({ json });
+		});
 		let reads = 0;
 		await page.route(`${address}/api/server-hub/selection`, async (route) => {
 			reads++;
@@ -892,15 +945,35 @@ async function verifyInstalledSwitcher(browser: Browser, address: string, worksp
 		const unavailable = links.last();
 		const divider = page.getByRole("separator", { name: "Resize workspace sidebar", exact: true });
 		const changes = page.getByRole("separator", { name: "Resize changes sidebar", exact: true });
+		const outgoing = (name: string) =>
+			navigation.getByRole("button", { name: `Outgoing commits for ${name}`, exact: true });
+		const counter = outgoing("First destination");
+		const issue = links.first().getByText(issueName, { exact: true });
 		await identity.waitFor();
-		await links.nth(names.length - 1).waitFor();
-		assert.deepEqual(
-			await links.evaluateAll((rows) => rows.map((row) => row.getAttribute("aria-label")?.split(" · ")[0])),
-			names,
+		// Summary reads do not hold Refresh disabled, so wait for the rendered observation.
+		await issue.waitFor();
+		const destinationNames = (rows: Locator) =>
+			rows.evaluateAll((items) => items.map((item) => item.getAttribute("aria-label")?.split(" · ")[0]));
+		const active = navigation.locator('a[aria-current="page"]');
+		assert.deepEqual(await destinationNames(links), names);
+		assert.deepEqual(await destinationNames(active), names.slice(4, 6));
+		assert.ok((await links.first().innerText()).includes("First destination"));
+		assert.match((await links.first().getAttribute("aria-label")) ?? "", /\breachable\b/i);
+		assert.ok(
+			await issue.evaluate((element) => {
+				const style = element.ownerDocument.defaultView.getComputedStyle(element);
+				return (
+					element.getBoundingClientRect().height > 2 * Number.parseFloat(style.fontSize) &&
+					element.scrollWidth <= element.clientWidth &&
+					element.scrollHeight <= element.clientHeight
+				);
+			}),
+			"The full issue basename wraps instead of truncating or overflowing",
 		);
-		assert.deepEqual(await navigation.locator('a[aria-current="page"]').allTextContents(), names.slice(4, 6));
-		assert.equal(await links.first().innerText(), names[0]);
-		assert.match((await links.first().getAttribute("aria-label")) ?? "", / · reachable$/i);
+		assert.match(await counter.innerText(), /↑\s*12/);
+		await checkSummaryGeometry(navigation, links.first(), counter);
+		assert.equal(await counter.getAttribute("title"), null);
+		await expectNoTooltip(page, counter, true);
 		assert.match((await links.nth(3).getAttribute("aria-label")) ?? "", /unknown.*stale/i);
 		assert.match((await unavailable.getAttribute("aria-label")) ?? "", /unavailable.*stale/i);
 		assert.match(await links.nth(3).innerText(), /unknown.*stale/is);
@@ -945,9 +1018,17 @@ async function verifyInstalledSwitcher(browser: Browser, address: string, worksp
 		await collapse.and(page.locator(":focus")).waitFor();
 		assert.deepEqual(await review.boundingBox(), beforeOverlay, "Opening the overlay does not shift review");
 		assert.equal(await page.locator("[inert] main").count(), 1);
-		await links.first().hover();
+		await counter.click();
+		const repository = navigation.getByText(repoPath, { exact: true });
+		await repository.waitFor();
+		assert.equal(await counter.getAttribute("aria-expanded"), "true");
+		assert.ok(await repository.evaluate((element) => element.scrollWidth <= element.clientWidth));
+		await checkSummaryGeometry(navigation, links.first(), counter);
 		await divider.hover();
 		await page.screenshot({ path: join(screenshots, "sidebar-overlay.png") });
+		await counter.click();
+		await repository.waitFor({ state: "hidden" });
+		assert.equal(await counter.getAttribute("aria-expanded"), "false");
 		// Cross both tab boundaries. Chromium may move focus to browser chrome.
 		const boundaries = [
 			[divider, "Tab"],
@@ -1019,8 +1100,16 @@ async function verifyInstalledSwitcher(browser: Browser, address: string, worksp
 			const bounds = await tooltip.boundingBox();
 			assert.ok(bounds && bounds.width <= 320 - 16, "Failure help fits the narrow viewport");
 		});
-		assert.equal(await links.count(), names.length, "All retained destinations remain actionable");
-		assert.equal(await navigation.locator('[aria-current="page"]').count(), 0);
+		const local = outgoing(workspaceName);
+		await local.waitFor();
+		assert.deepEqual((await destinationNames(links)).slice(1), names, "Active workspace precedes retained links");
+		assert.equal(await active.count(), 1);
+		assert.equal(await links.first().getAttribute("aria-current"), "page");
+		assert.ok((await active.innerText()).includes(workspaceName));
+		assert.doesNotMatch(await local.innerText(), /0/);
+		await checkSummaryGeometry(navigation, active, local);
+		await local.click();
+		await navigation.getByText("local", { exact: true }).waitFor();
 		await page.setViewportSize(wideViewport);
 		await divider.and(page.locator('[aria-valuenow="300"]')).waitFor();
 		assert.equal(await identity.isVisible(), true, "Unmatched workspace identity remains present");
@@ -2436,6 +2525,7 @@ export async function verifyInstalledUi(
 		);
 		assert.ok(
 			apiRequests.includes("/api/workspace") &&
+				apiRequests.includes("/api/workspaces/summaries") &&
 				apiRequests.includes("/api/changes/analysis") &&
 				apiRequests.includes("/api/changes/file/content"),
 		);
@@ -2443,6 +2533,7 @@ export async function verifyInstalledUi(
 			apiRequests.every(
 				(path) =>
 					path === "/api/workspace" ||
+					path === "/api/workspaces/summaries" ||
 					path === "/api/changes/analysis" ||
 					path === "/api/changes/file" ||
 					path === "/api/changes/file/content" ||
@@ -2464,7 +2555,8 @@ export async function verifyInstalledUi(
 				(request) =>
 					!(
 						request.error === "net::ERR_ABORTED" &&
-						(new URL(request.url).pathname === "/api/changes/file" ||
+						(new URL(request.url).pathname === "/api/workspaces/summaries" ||
+							new URL(request.url).pathname === "/api/changes/file" ||
 							new URL(request.url).pathname === "/api/changes/file/content" ||
 							(new URL(request.url).pathname.startsWith("/assets/") &&
 								new URL(request.url).pathname.endsWith(".js") &&
@@ -2479,7 +2571,7 @@ export async function verifyInstalledUi(
 		await verifyInstalledSwitcher(browser, address, workspaceName, screenshots);
 
 		console.log(
-			`Installed Chromium navigator: source-produced signed Markdown character markers, Unicode code points, unavailable/zero semantics, accessible meaning and desktop/narrow long-name geometry, real guide policies, importance defaults, expansion-visible Shown totals/help, filters/counts, mixed direct/descendant signals, hidden source navigation/reveal, located rename messages, bounded signal details, repository placeholders, ownership/rename/transition, encoded direct loads/history, fresh/stale recovery, retained help portals, name/counter tooltip absence, matching folder matrix/zero/empty/overflow states, authoritative guide context/order/tooltips and root navigation, deduplicated adjacent codebase badges, copyable native-selectable path prefixes, larger bold file counters, bold Shown totals, muted aggregate counters, persisted folder-counter toggle with reserved space and blocked-storage fallback, compact tree geometry, page-load workspace switching, independent docked sidebar resizing, collapse and overlay dismissal, keyboard containment, duplicate current destinations, scrollable same-tab unavailable destination navigation, workspace header stability, local assets and persisted/blocked-storage resize/scroll/narrow layout passed. Screenshots: ${screenshots}`,
+			`Installed Chromium navigator: source-produced signed Markdown character markers, Unicode code points, unavailable/zero semantics, accessible meaning and desktop/narrow long-name geometry, real guide policies, importance defaults, expansion-visible Shown totals/help, filters/counts, mixed direct/descendant signals, hidden source navigation/reveal, located rename messages, bounded signal details, repository placeholders, ownership/rename/transition, encoded direct loads/history, fresh/stale recovery, retained help portals, name/counter tooltip absence, matching folder matrix/zero/empty/overflow states, authoritative guide context/order/tooltips and root navigation, deduplicated adjacent codebase badges, copyable native-selectable path prefixes, larger bold file counters, bold Shown totals, muted aggregate counters, persisted folder-counter toggle with reserved space and blocked-storage fallback, compact tree geometry, page-load workspace switching, wrapped issue summaries, inline outgoing details, unregistered active workspace, independent docked sidebar resizing, collapse and overlay dismissal, keyboard containment, duplicate current destinations, scrollable same-tab unavailable destination navigation, workspace header stability, local assets and persisted/blocked-storage resize/scroll/narrow layout passed. Screenshots: ${screenshots}`,
 		);
 	} finally {
 		try {

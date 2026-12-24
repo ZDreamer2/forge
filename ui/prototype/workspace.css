@@ -70,19 +70,6 @@
 	border: none;
 	color: #384741;
 }
-#server-list button {
-	grid-template-columns: 14px 16px minmax(0, 1fr) auto;
-}
-[data-work] {
-	display: flex;
-	color: #78877c;
-}
-[data-work="plan"] {
-	color: #856128;
-}
-[data-work="changes"] {
-	color: var(--green);
-}
 #workspace-rail button:hover {
 	background: #e9efeb;
 }
@@ -211,7 +198,6 @@
 #destinations button:focus-visible {
 	outline-offset: -2px;
 }
-[data-work] svg,
 #destinations svg,
 #quick-open svg {
 	width: 16px;

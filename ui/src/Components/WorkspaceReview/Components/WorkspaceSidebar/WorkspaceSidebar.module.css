@@ -32,6 +32,15 @@
 	letter-spacing: 1.1px;
 	color: #67736d;
 }
+.row {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) auto;
+	align-items: center;
+	border-radius: 6px;
+}
+.row:has([aria-current]) {
+	background: #dfece3;
+}
 .destination {
 	display: flex;
 	align-items: center;
@@ -49,7 +58,6 @@
 	background: #e9efeb;
 }
 .destination[aria-current] {
-	background: #dfece3;
 	color: #174e34;
 }
 .destination small {
@@ -58,6 +66,50 @@
 	font-weight: 400;
 	color: #93612d;
 }
+.issue {
+	display: block;
+	font-size: 11px;
+	line-height: 15px;
+	font-weight: 400;
+	color: #50665a;
+}
+.outgoing {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	gap: 4px;
+	min-width: 28px;
+	min-height: 30px;
+	padding: 4px 6px;
+	border: 0;
+	border-radius: 5px;
+	background: transparent;
+	color: #315940;
+	font: inherit;
+	font-size: 12px;
+	font-variant-numeric: tabular-nums;
+	cursor: pointer;
+}
+.outgoing:hover,
+.outgoing[aria-expanded="true"] {
+	background: #cfe2d6;
+}
+.details {
+	grid-column: 1 / -1;
+	padding: 0 10px 8px;
+	color: #384741;
+	font-size: 11px;
+	font-variant-numeric: tabular-nums;
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+}
+.summaryNotice {
+	display: block;
+	margin: 6px 10px;
+	font-size: 11px;
+	color: #875423;
+}
+.outgoing:focus-visible,
 .destination:focus-visible,
 .feedback:focus-visible {
 	outline: 2px solid #708b78;

@@ -1,4 +1,10 @@
-import type { ServerHubAvailability } from "@forge/api-contract";
+import type {
+	CurrentIssueContext,
+	ServerHubAvailability,
+	WorkspaceOutgoingCommits,
+	WorkspaceOutgoingRepository,
+	WorkspaceSummaries,
+} from "@forge/api-contract";
 import type { useServerHubSelection } from "../Lib/ServerHubData/ServerHubData";
 export function baseUrl(value: string) {
 	const url = new URL(value);
@@ -10,6 +16,48 @@ export function baseUrl(value: string) {
 
 export function resumeUrl(value: string) {
 	return `${baseUrl(value)}?resume=1`;
+}
+
+export function matchingSummary(data: WorkspaceSummaries | undefined, id: string, url: string) {
+	const entry = data?.servers?.find((server) => server.id === id && baseUrl(server.url) === baseUrl(url));
+	return entry?.status === "unavailable" ? entry.error : entry?.summary;
+}
+
+export function issueLabel(context: CurrentIssueContext) {
+	let label = "Current issue unavailable";
+	if (context.status === "none") label = "No current issue";
+	if (context.status === "selected") label = context.issue.forgeDirectory.split("/").at(-1) ?? "";
+	return context.stale ? `${label} (stale)` : label;
+}
+
+export function outgoingLabel({ max, repositories }: WorkspaceOutgoingCommits) {
+	if (max === null) return { text: "?", description: "Outgoing counts unavailable" };
+	const partial = repositories.some((repo) => repo.status === "unavailable");
+	return {
+		text: [max > 0 && `↑ ${max}`, partial && "?"].filter(Boolean).join(" "),
+		description:
+			[max > 0 && `Highest known count: ${max}`, partial && "Some repositories unavailable"]
+				.filter(Boolean)
+				.join(". ") || undefined,
+	};
+}
+
+export function repositoryLabel(repo: WorkspaceOutgoingRepository) {
+	if (repo.status === "unavailable") {
+		return {
+			broken_upstream: "Configured upstream unavailable",
+			no_base: "No comparison base",
+			unborn_head: "No commits on this branch",
+			unavailable: "Repository unavailable",
+		}[repo.reason];
+	}
+	const base = {
+		upstream: "upstream",
+		"origin-head": "origin/HEAD",
+		"origin-master": "origin/master",
+		"origin-main": "origin/main",
+	}[repo.base];
+	return `${repo.count} ahead of ${base}`;
 }
 
 export function availabilityText(availability: ServerHubAvailability) {

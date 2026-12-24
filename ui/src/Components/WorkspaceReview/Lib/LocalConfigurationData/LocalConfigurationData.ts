@@ -5,6 +5,11 @@ import { configurationMutations } from "../../Internal/configurationMutationKeys
 import { refreshChunkPlans } from "../ChunkPlansData/ChunkPlansData";
 import { refreshCurrentIssue, useSelectCurrentIssue } from "../CurrentIssueData/CurrentIssueData";
 import { refreshIssueDocuments } from "../IssueDocumentsData/IssueDocumentsData";
+import {
+	bumpSummaryEpoch,
+	refreshWorkspaceSummaries,
+	syncCurrentIssueSummary,
+} from "../WorkspaceSummariesData/WorkspaceSummariesData";
 
 export function useLocalConfigurationActions() {
 	const client = useQueryClient();
@@ -22,9 +27,10 @@ export function useLocalConfigurationActions() {
 			if (!response.ok) throw new Error(`Configuration reload failed (${response.status})`);
 			return response.json();
 		},
-		// Partial concern rejection still accepts other settings. Reconcile every
-		// consumer before completing, even if the initiating view has unmounted.
+		// Partial rejection still accepts other settings. Reconcile local readers
+		// before completing, but never block configuration actions on summary peers.
 		onSuccess: async () => {
+			void refreshWorkspaceSummaries(client, { refresh: true });
 			await Promise.allSettled([
 				refreshChunkPlans(client, false),
 				refreshCurrentIssue(client, false),
@@ -33,6 +39,7 @@ export function useLocalConfigurationActions() {
 			]);
 		},
 		onError: async () => {
+			void refreshWorkspaceSummaries(client, { refresh: true });
 			await Promise.allSettled([
 				refreshChunkPlans(client, true),
 				refreshCurrentIssue(client, true),
@@ -48,7 +55,20 @@ export function useLocalConfigurationActions() {
 	return {
 		savingIssue,
 		reloading,
-		selectIssue: (forgeDirectory: string) => (busy() ? undefined : selection.mutateAsync({ forgeDirectory })),
-		reload: () => (busy() ? undefined : reload.mutateAsync()),
+		selectIssue: (forgeDirectory: string) => {
+			if (busy()) return undefined;
+			bumpSummaryEpoch(client);
+			// Unlike observer callbacks, this continuation survives the selector unmounting.
+			return selection.mutateAsync({ forgeDirectory }).then((currentIssue) => {
+				syncCurrentIssueSummary(client, currentIssue);
+				void refreshWorkspaceSummaries(client, { refresh: false });
+				return currentIssue;
+			});
+		},
+		reload: () => {
+			if (busy()) return undefined;
+			bumpSummaryEpoch(client);
+			return reload.mutateAsync();
+		},
 	};
 }

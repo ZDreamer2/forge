@@ -6,10 +6,12 @@ This contract applies the shared [UiSpec](UiSpec.md) invariants to destination n
 
 Separate two reasons for leaving the current view:
 
-- Workspaces: show configured destinations in registration order. Identify the current workspace and show the full issue directory name, including its number, without parent directories. Report positive outgoing commit counts, not incoming remote changes. Keep this independent of agent activity. Choosing a workspace resumes its own last view and selection in this tab, never the source workspace's path. With no saved location, open Working Changes.
+- Workspaces: show configured destinations in registration order. Highlight the current workspace. If it is not registered, show it first without adding a registration or implying hub reachability. Choosing a workspace resumes its own last view and selection in this tab, never the source workspace's path. With no saved location, open Working Changes.
 - Agents: show workspace, native tab name, agent kind and activity across workspaces. Put agents needing input first without reordering local session tabs. Choosing an agent opens that workspace and terminal directly. Keep the active workspace and selected agent distinct. If a target is gone, retain unsent work and require a new choice rather than redirecting to another terminal.
 
-Show the workspace's uncommitted work independently of its last view, agent state and outgoing commits. The indicator describes what is on disk, not where a workspace click will take the developer. Changes outside `plans/` take precedence over an uncommitted `ChunkPlan.md`. Otherwise use Issue as the neutral state, including edits to other plan documents. When both kinds of work exist, make both discoverable.
+Tier 1 summaries are independent of agent activity and hub reachability. Wrap the full issue directory name, including its number but not its parents, and mark stale context with `(stale)`. Distinguish no selection, unavailable issue context and an unavailable workspace summary.
+
+Show the largest known outgoing commit count across participating repositories only when positive (`↑ 3`). Flag partial or unknown results. Keep a separate disclosure beside the link even when the maximum is zero or unknown. Clicking it reveals repository paths in declaration order with counts and comparison bases or reasons for unavailable results, without navigating or dismissing the overlay. Use no counter tooltip.
 
 Use the same activity indicator for a workspace as for its highest-priority agent across all local sessions, not just the selected one. Leave the indicator empty when there are no agents; that is distinct from an idle agent.
 
@@ -47,7 +49,7 @@ Switching issues changes a saved workspace setting. Open the chooser only on exp
 
 On initial load, read the server's selected-hub inspection using the existing manual/offline policy and ordinary query caching. Do not force exactly one request across remounts or eviction, poll, retry automatically, refresh on focus/reconnect or review navigation, or add switcher-specific Refresh/Retry controls. Explicit Refresh and page reload provide recovery.
 
-Keep all registrations, including duplicate URLs, in central order. Mark current registrations by exact normalized equality with the browser page's base URL: exclude review query/fragment and normalize trailing slash while preserving origin, port, and path distinctions. Do not infer equivalent hostnames or match workspace names. Highlight every match. Without a match, retain actual workspace identity, including generic fallback and identity-error recovery.
+Keep all registrations, including duplicate URLs, in central order. Mark current registrations by exact normalized equality with the browser page's base URL: exclude review query/fragment and normalize trailing slash while preserving origin, port, and path distinctions. Do not infer equivalent hostnames or match workspace names. Highlight every match. Once inspection settles, show the active workspace even without a hub or matching registration. Use its actual identity with a generic fallback and keep inspection feedback visible. Quick Open still lists only registered destinations.
 
 Keep inspection feedback local to workspace navigation:
 
@@ -61,6 +63,8 @@ Keep inspection feedback local to workspace navigation:
 
 Failure help explains workspace Refresh or page-reload recovery without another action button. The API owns source status and effective staleness. Hub failure does not make every entry unavailable; the browser neither recomputes remote freshness nor turns the initial snapshot into live status.
 
-A new server may await its first hub fetch until explicit Refresh or page reload. Observations and stale flags may age unchanged until that inspection; the browser does not synchronize snapshots in the background.
+A new server may await its first hub fetch until explicit Refresh or page reload. Hub observations and stale flags may age unchanged until that inspection.
+
+Read Tier 1 summaries separately on initial load, after saving an issue and about every 30 seconds while the tab is visible, even with navigation collapsed. Explicit Refresh also requests a fresh local Git scan without waiting for summaries to finish. These reads do not refresh hub inspection or reload configuration. When the active server reports a changed issue, update the header, plan catalog and issue documents without changing the open comparison, selected file or URL.
 
 Agent activity is a separate observation. Neither activity updates nor choosing a session refreshes review data.

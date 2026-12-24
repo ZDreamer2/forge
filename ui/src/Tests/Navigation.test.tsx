@@ -6,7 +6,7 @@ import { createTestSuiteLifecycle } from "@zdreamer/forge-ts-react-frontend/test
 import { http } from "msw";
 import { expect, it, vi } from "vitest";
 import App from "../App";
-import { fileHandler, fileObservation, reviewContextHandlers } from "../Lib/Testing/Testing";
+import { fileHandler, fileObservation, reviewContextHandlers, workspaceSummariesHandler } from "../Lib/Testing/Testing";
 
 vi.mock(
 	"../Components/WorkspaceReview/Components/SelectionViewer/Components/FileDiff/Internal/pierreRenderer",
@@ -475,6 +475,11 @@ it("retains an outside-catalog ChunkPlan deep link through initial failure, Retr
 	const planPath = "plans/another-issue/02-Outside/ChunkPlan.md";
 	let failed = true;
 	let currentIssue = "plans/42-Current";
+	const context = () => ({
+		status: "selected" as const,
+		issue: { id: null, forgeDirectory: currentIssue },
+		stale: false,
+	});
 	let calls = 0;
 	network.use(
 		http.get("http://localhost/api/changes/analysis", ({ request }) => {
@@ -486,9 +491,8 @@ it("retains an outside-catalog ChunkPlan deep link through initial failure, Retr
 				? new Response(null, { status: 503 })
 				: Response.json({ ...fixture(), comparison: { kind: "chunk-plan", planPath, synthetic: true } });
 		}),
-		http.get("http://localhost/api/issues/current", () =>
-			Response.json({ status: "selected", issue: { id: null, forgeDirectory: currentIssue }, stale: false }),
-		),
+		workspaceSummariesHandler(context),
+		http.get("http://localhost/api/issues/current", () => Response.json(context())),
 		http.get("http://localhost/api/issues/current/chunk-plans", () =>
 			Response.json({
 				status: "available",

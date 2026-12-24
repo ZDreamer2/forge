@@ -27,13 +27,13 @@ export function useIssueDocumentsFetching() {
 	return useIsFetching(documentsFilter) > 0;
 }
 
-export function refreshIssueDocuments(client: QueryClient, selectedDirectory?: string) {
+export function refreshIssueDocuments(client: QueryClient, selectedDirectory?: string | null) {
 	// Retire even an initial read, which invalidation alone could reuse.
 	void client.cancelQueries(documentsFilter);
 	pendingRefresh.add(client);
 	const prior = client.getQueryData(documentsRead.queryKey);
 	// A dataless error would otherwise suppress the next mount's read.
-	if (!prior || (selectedDirectory !== undefined && prior.issue?.forgeDirectory !== selectedDirectory)) {
+	if (!prior || (selectedDirectory !== undefined && (prior.issue?.forgeDirectory ?? null) !== selectedDirectory)) {
 		return client.resetQueries(documentsFilter);
 	}
 	return client.invalidateQueries({ ...documentsFilter, refetchType: "active" });

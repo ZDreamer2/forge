@@ -6,12 +6,17 @@ import { createTestSuiteLifecycle } from "@zdreamer/forge-ts-react-frontend/test
 import { http } from "msw";
 import type { PropsWithChildren } from "react";
 import { expect, it, vi } from "vitest";
-import { configurationReloadResult } from "../../../../../Lib/Testing/Testing";
+import {
+	configurationReloadResult,
+	emptyWorkspaceSummariesHandler,
+	workspaceSummariesResult,
+} from "../../../../../Lib/Testing/Testing";
 import { ForgeTheme } from "../../../../ForgeTheme/ForgeTheme";
 import { WorkspaceSidebar } from "../../../Components/WorkspaceSidebar/WorkspaceSidebar";
 import { useChunkPlans } from "../../ChunkPlansData/ChunkPlansData";
 import { useCurrentIssue } from "../../CurrentIssueData/CurrentIssueData";
 import { useIssueDocuments } from "../../IssueDocumentsData/IssueDocumentsData";
+import { useWorkspaceSummaries } from "../../WorkspaceSummariesData/WorkspaceSummariesData";
 import { useLocalConfigurationActions } from "../LocalConfigurationData";
 
 const suite = createTestSuiteLifecycle({
@@ -160,6 +165,90 @@ it("reconciles catalog after reload transport rejection and retains useful rows 
 	expect(reader.result.current.catalog.data?.issue?.forgeDirectory).toBe("plans/43-Recovered");
 });
 
+const summariesUrl = "http://localhost/api/workspaces/summaries";
+
+it.each([200, 503])("forces summaries without waiting for peers after reload returns %i", async (status) => {
+	const client = suite.createQueryClient();
+	const wrapper = ({ children }: PropsWithChildren) => (
+		<QueryClientProvider client={client}>{children}</QueryClientProvider>
+	);
+	const network = suite.createHttpScenario(
+		emptyWorkspaceSummariesHandler(),
+		http.post("http://localhost/api/configuration/reload", () =>
+			Response.json(configurationReloadResult(), { status }),
+		),
+	);
+	const summary = renderHook(() => useWorkspaceSummaries().data, { wrapper });
+	const operation = renderHook(useLocalConfigurationActions, { wrapper });
+	await waitFor(() => expect(summary.result.current).toEqual(workspaceSummariesResult()));
+	const pending = network.deferResponse();
+	network.use(http.get(summariesUrl, ({ request }) => pending.handle(request)));
+	await act(async () => {
+		const reload = operation.result.current.reload();
+		if (status === 200) await expect(reload).resolves.toEqual(configurationReloadResult());
+		else await expect(reload).rejects.toThrow("Configuration reload failed");
+	});
+	await waitFor(() => expect(pending.request?.url).toBe(`${summariesUrl}?refresh=1`));
+	expect(pending.state).toBe("pending");
+	expect(client.isMutating()).toBe(0);
+	const refreshed = workspaceSummariesResult({ status: "unavailable", issue: null, stale: true });
+	await act(async () => pending.release(Response.json(refreshed)));
+	await waitFor(() => expect(summary.result.current).toEqual(refreshed));
+});
+
+it("syncs and rereads summaries only after a confirmed save, even after the selector unmounts", async () => {
+	const client = suite.createQueryClient();
+	const wrapper = ({ children }: PropsWithChildren) => (
+		<QueryClientProvider client={client}>{children}</QueryClientProvider>
+	);
+	const network = suite.createHttpScenario(emptyWorkspaceSummariesHandler());
+	const summary = renderHook(() => ({ ...useWorkspaceSummaries() }), { wrapper });
+	const operation = renderHook(useLocalConfigurationActions, { wrapper });
+	await waitFor(() => expect(summary.result.current.data).toEqual(workspaceSummariesResult()));
+	network.use(http.get(summariesUrl, () => new Response(null, { status: 503 })));
+	await act(async () => {
+		await summary.result.current.refetch();
+	});
+	await waitFor(() => expect(summary.result.current.isRefetchError).toBe(true));
+	const issueUrl = "http://localhost/api/issues/current";
+	const forgeDirectory = "plans/43-Saved";
+	const saved = { status: "selected" as const, issue: { id: "43", forgeDirectory }, stale: false };
+	const refresh = network.deferResponse();
+	network.use(http.get(summariesUrl, ({ request }) => refresh.handle(request)));
+	for (const [status, outcome] of [
+		[400, "rejected"],
+		[503, "unconfirmed"],
+	] as const) {
+		network.use(http.put(issueUrl, () => new Response(null, { status })));
+		await act(async () => {
+			await expect(operation.result.current.selectIssue(forgeDirectory)).rejects.toMatchObject({ outcome });
+		});
+		expect(refresh.request).toBeUndefined();
+		expect(summary.result.current.data).toEqual(workspaceSummariesResult());
+	}
+	const save = network.deferResponse();
+	network.use(
+		http.put(issueUrl, ({ request }) => save.handle(request)),
+		http.get(`${issueUrl}/chunk-plans`, () => Response.json(catalog(forgeDirectory))),
+	);
+	let completion: ReturnType<typeof operation.result.current.selectIssue>;
+	await act(async () => {
+		completion = operation.result.current.selectIssue(forgeDirectory);
+	});
+	await waitFor(() => expect(save.request).toBeDefined());
+	operation.unmount();
+	await act(async () => {
+		save.release(Response.json(saved));
+		await expect(completion).resolves.toEqual(saved);
+	});
+	await waitFor(() => expect(refresh.request?.url).toBe(summariesUrl));
+	await waitFor(() => expect(summary.result.current.data?.current.currentIssue).toEqual(saved));
+	expect(refresh.state).toBe("pending");
+	expect(summary.result.current.isRefetchError).toBe(true);
+	await act(async () => refresh.release(Response.json(workspaceSummariesResult(saved))));
+	await waitFor(() => expect(summary.result.current.isSuccess).toBe(true));
+});
+
 it("retires a pre-reload catalog read and publishes the accepted catalog without waiting for the hub", async () => {
 	const client = suite.createQueryClient();
 	const wrapper = ({ children }: PropsWithChildren) => (
@@ -186,6 +275,7 @@ it("retires a pre-reload catalog read and publishes the accepted catalog without
 	const fetch = vi.spyOn(globalThis, "fetch").mockImplementation(async (input, options) => {
 		const url = new URL(String(input));
 		if (url.pathname === "/api/configuration/reload") return Response.json(configurationReloadResult());
+		if (url.pathname === "/api/workspaces/summaries") return Response.json(workspaceSummariesResult());
 		if (url.pathname === "/api/server-hub/selection") {
 			if (++hubCalls === 2) return slowHub.promise;
 			return Response.json(unconfiguredHub);

@@ -44,7 +44,8 @@ to establish a new identity.
 | Owned LocalConfigurationData | Full local-configuration reload, per-concern reconciliation, and mutual exclusion with current-issue writes independent of comparison work |
 | CurrentIssue | Active server's selected directory, absent/unavailable/stale context and explicit issue-chooser interaction |
 | Owned ChangeSetData | MR and commit link resolution, comparison analysis, short/complete patch reads, full-file content reads, and coordinated Refresh |
-| WorkspaceSidebar | Configured destinations in registration order and sidebar-local hub feedback; owned ServerHubData reads the selected-hub inspection |
+| Owned WorkspaceSummariesData | Active and peer summaries, polling and forwarding external issue changes to CurrentIssueData |
+| WorkspaceSidebar | Active workspace, registered destinations in hub order, issue and outgoing commit details; owned ServerHubData reads the selected-hub inspection |
 | QuickOpen | Filters available views and registered workspace names using the same hub inspection and destination helpers exposed through WorkspaceSidebarApi |
 | ChangesNavigator | Controlled filters at the top of the tree, hierarchy presentation, private tree projection and expansion/reveal lifecycle |
 | SelectionViewer | Canonical selected-entry metadata, folder Context and Type-by-Importance matrix, path-prefix controls, signal details/disclosure and no-selection orientation, independently of navigator rows |
@@ -55,7 +56,7 @@ WorkspaceReview coordinates Quick Open and the comparison dialogs. It mounts Com
 
 ## Data and derived state
 
-The DataLibs use the same QueryClient and manual/offline policy. They own endpoint
+The DataLibs share one QueryClient and default to manual reads independent of public-network connectivity. They own endpoint
 and query definitions. The review coordinates WorkspaceData and ChangeSetData
 refresh operations rather than maintaining another cache or refresh controller.
 ServerHubData belongs to WorkspaceSidebar and reads its same-origin hub
@@ -76,6 +77,13 @@ settle. Follow-up failures stay with their reads. The
 [workspace navigation specification](../prototype/WorkspaceNavigation.md#initial-production-integration) owns
 its status presentation and accepted snapshot limitations. Data access stays local to
 this feature; external consumers enter through the feature's public interfaces.
+
+WorkspaceSummariesData polls every 30 seconds in visible tabs, even with the sidebar collapsed.
+Refresh requests a fresh local Git observation; an acknowledged issue selection patches the active
+summary and starts an ordinary read. Neither waits for peer summaries. A changed active issue
+can update the settled header, catalog and documents without reloading configuration or changing
+an open comparison. Local mutations take precedence over overlapping observations. Summary
+failures are independent of hub reachability and never remove destinations.
 
 Only IssueView subscribes to document reads. Reload and issue selection refresh active
 documents and invalidate inactive snapshots. An interrupted refresh resumes on

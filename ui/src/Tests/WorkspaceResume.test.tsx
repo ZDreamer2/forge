@@ -6,7 +6,7 @@ import { createTestSuiteLifecycle } from "@zdreamer/forge-ts-react-frontend/test
 import { http } from "msw";
 import { expect, it, vi } from "vitest";
 import App from "../App";
-import { fileHandler, reviewContextHandlers } from "../Lib/Testing/Testing";
+import { fileHandler, reviewContextHandlers, workspaceSummariesHandler } from "../Lib/Testing/Testing";
 
 const suite = createTestSuiteLifecycle({
 	browser: { documentAttributes: ["data-mantine-color-scheme"] },
@@ -58,8 +58,10 @@ function serve() {
 		http.get(workspace, identity),
 	);
 	const reads = vi.fn();
+	const context = { status: "selected" as const, issue, stale: false };
 	network.use(
-		http.get(current, () => Response.json({ status: "selected", issue, stale: false })),
+		workspaceSummariesHandler(context),
+		http.get(current, () => Response.json(context)),
 		http.get(`${current}/documents`, () =>
 			Response.json({
 				status: "available",

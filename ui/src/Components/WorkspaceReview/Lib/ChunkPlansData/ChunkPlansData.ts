@@ -28,17 +28,16 @@ export async function refreshChunkPlans(client: QueryClient, reloadFailed?: bool
 		client.setQueryData<ChunkPlanCatalog>(catalogKey, (prior) => (prior ? { ...prior, stale: true } : prior));
 	await client.refetchQueries({ queryKey: catalogKey, exact: true, type: "all" });
 }
-export async function reconcileSelectedIssue(client: QueryClient, forgeDirectory: string) {
+export async function reconcileSelectedIssue(client: QueryClient, forgeDirectory: string | null) {
 	const filter = { queryKey: catalogKey, exact: true, type: "all" } as const;
 	await client.cancelQueries(filter);
 	setReloadFailure(client, false);
 	const prior = client.getQueryData<ChunkPlanCatalog>(catalogKey);
-	// Keep the acknowledgment's read subscribed if the view unmounts.
+	// Keep the reconciliation read subscribed if the view unmounts.
 	const observer = new QueryObserver(client, { ...catalogRead(client), enabled: false });
 	const unsubscribe = observer.subscribe(() => {});
-	// Reset removes the previous issue's rows and default synchronously before
-	// the acknowledged issue is published. The catalog owns the follow-up read.
-	if (prior && prior.issue?.forgeDirectory !== forgeDirectory) {
+	// Never retain another issue's rows or default if the follow-up read fails.
+	if (prior && (prior.issue?.forgeDirectory ?? null) !== forgeDirectory) {
 		void client.resetQueries(filter);
 	}
 	void observer.refetch({ cancelRefetch: false }).finally(unsubscribe);

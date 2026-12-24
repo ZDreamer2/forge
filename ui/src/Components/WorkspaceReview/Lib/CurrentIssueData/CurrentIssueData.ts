@@ -31,6 +31,28 @@ export async function refreshCurrentIssue(client: QueryClient, reloadFailed: boo
 	client.setQueryData(reloadFailure.queryKey, reloadFailed);
 }
 
+export function reconcileObservedCurrentIssue(client: QueryClient, next: CurrentIssueContext) {
+	if (client.isMutating(configurationMutations.all)) return;
+	const state = client.getQueryState(issueRead.queryKey);
+	if (state?.fetchStatus !== "idle") return;
+	const prior = state.data;
+	// An unchanged observation cannot clear a failed reload or inspection warning.
+	if (!prior && state.status !== "error") return;
+	if (
+		prior?.status === next.status &&
+		prior.stale === next.stale &&
+		prior.issue?.forgeDirectory === next.issue?.forgeDirectory &&
+		prior.issue?.id === next.issue?.id
+	)
+		return;
+
+	client.setQueryData(issueRead.queryKey, next);
+	if (!next.stale) client.setQueryData(reloadFailure.queryKey, false);
+	const directory = next.issue?.forgeDirectory ?? null;
+	void reconcileSelectedIssue(client, directory);
+	void refreshIssueDocuments(client, directory);
+}
+
 export function useCurrentIssue() {
 	const issue = useQuery(issueRead);
 	const failure = useQuery(reloadFailure);

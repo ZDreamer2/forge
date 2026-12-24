@@ -35,9 +35,9 @@
 		bico5: "",
 	};
 	const gitState = {
-		bico: { ahead: 3, plan: true, changes: true },
-		bico2: { ahead: 12, changes: true },
-		bico3: { ahead: 0, plan: true },
+		bico: { ahead: 3 },
+		bico2: { ahead: 12 },
+		bico3: { ahead: 0 },
 		bico4: { ahead: 1 },
 		bico5: { ahead: 0 },
 	};
@@ -183,13 +183,8 @@
 			const status = (mixed.checked && { bico3: "unavailable", bico4: "stale", bico5: "unknown" }[name]) || "reachable";
 			const activity = ordered.find((agent) => agent.workspace === name)?.state ?? "No agents";
 			const issue = state.scenario === "unavailable" ? "Current issue unavailable" : state.issue || "No current issue";
-			const { ahead, plan, changes } = gitState[name];
+			const { ahead } = gitState[name];
 			const commits = `${ahead} unpushed commit${ahead === 1 ? "" : "s"}`;
-			const work = changes ? "changes" : plan ? "plan" : "issue";
-			const description =
-				[changes && "Uncommitted changes outside plans/", plan && "Uncommitted ChunkPlan"]
-					.filter(Boolean)
-					.join(" · ") || "No uncommitted ChunkPlan or changes outside plans/";
 			const item = button("", () => {
 				go(name, state.last);
 				if (narrow.matches) showSidebar(false);
@@ -198,11 +193,10 @@
 			item.dataset.activity = activity;
 			item.dataset.search = `${name} · ${issue}`;
 			if (name === current) item.setAttribute("aria-current", "page");
-			item.setAttribute("aria-label", `${name}, ${activity}, ${description}, ${commits}, ${issue}, server ${status}`);
+			item.setAttribute("aria-label", `${name}, ${activity}, ${commits}, ${issue}, server ${status}`);
 			const availability = status === "reachable" ? "" : `<span class="server-status">${status}</span>`;
 			const git = ahead ? `<small title="${commits}">↑ ${ahead}</small>` : "";
-			item.innerHTML = `${activityMark(activity)}<span data-work="${work}" title="${description}"></span><strong>${name}${availability}</strong>${git}<span class="rail-detail"></span>`;
-			item.querySelector("[data-work]").append(document.querySelector(`[data-view="${work}"] svg`).cloneNode(true));
+			item.innerHTML = `${activityMark(activity)}<strong>${name}${availability}</strong>${git}<span class="rail-detail"></span>`;
 			item.querySelector(".rail-detail").textContent = issue;
 			list.append(item);
 		}

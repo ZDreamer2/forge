@@ -336,6 +336,7 @@ export function WorkspaceReview({
 				/>
 			)}
 			<WorkspaceSidebar
+				workspaceName={workspace.data?.workspace.name}
 				onWorkspaceClick={navigation.onWorkspaceClick}
 				open={sidebarOpen}
 				overlay={overlayOpen}

@@ -6,7 +6,7 @@ import { createTestSuiteLifecycle } from "@zdreamer/forge-ts-react-frontend/test
 import { http } from "msw";
 import { expect, it, vi } from "vitest";
 import App from "../App";
-import { configurationReloadResult, reviewContextHandlers } from "../Lib/Testing/Testing";
+import { configurationReloadResult, reviewContextHandlers, workspaceSummariesHandler } from "../Lib/Testing/Testing";
 
 const suite = createTestSuiteLifecycle({
 	browser: { documentAttributes: ["data-mantine-color-scheme"] },
@@ -42,9 +42,10 @@ it("shows the server directory as literal nonlinked text and refreshes configura
 	let directory = "plans/42-Example";
 	const requests: string[] = [];
 	network.use(
+		workspaceSummariesHandler(() => selected(directory)),
 		http.get("http://localhost/api/issues/current", () => {
 			requests.push("issue");
-			return Response.json({ status: "selected", issue: { id: "42", forgeDirectory: directory }, stale: false });
+			return Response.json(selected(directory));
 		}),
 		http.post("http://localhost/api/configuration/reload", async ({ request }) => {
 			expect(request.headers.get("content-type")).toBe("application/json");
@@ -75,7 +76,10 @@ it("retains usable context with a stale marker after reload/read failures and re
 		issue: { id: null, forgeDirectory: "plans/custom" },
 		stale: false,
 	};
-	network.use(http.get("http://localhost/api/issues/current", () => Response.json(context)));
+	network.use(
+		workspaceSummariesHandler(() => context),
+		http.get("http://localhost/api/issues/current", () => Response.json(context)),
+	);
 	start();
 	await waitFor(() => expect(currentIssue()).toHaveTextContent("plans/custom"));
 	await waitFor(() => expect(screen.getByRole("button", { name: "Refresh workspace" })).toBeEnabled());
@@ -119,18 +123,16 @@ it("retains usable context with a stale marker after reload/read failures and re
 it("distinguishes unavailable context from no selection and isolates it from review", async () => {
 	const user = userEvent.setup();
 	const network = suite.createHttpScenario(...handlers());
+	let context: CurrentIssueContext = { status: "unavailable", issue: null, stale: true };
 	network.use(
-		http.get("http://localhost/api/issues/current", () =>
-			Response.json({ status: "unavailable", issue: null, stale: true }),
-		),
+		workspaceSummariesHandler(() => context),
+		http.get("http://localhost/api/issues/current", () => Response.json(context)),
 	);
 	start();
 	await waitFor(() => expect(currentIssue()).toHaveTextContent("Current issue unavailable"));
 	await waitFor(() => expect(screen.getByRole("button", { name: "Refresh workspace" })).toBeEnabled());
 	expect(screen.queryByRole("button", { name: "Retry changes" })).not.toBeInTheDocument();
-	network.use(
-		http.get("http://localhost/api/issues/current", () => Response.json({ status: "none", issue: null, stale: false })),
-	);
+	context = { status: "none", issue: null, stale: false };
 	await user.click(screen.getByRole("button", { name: "Refresh workspace" }));
 	await waitFor(() => expect(currentIssue()).toHaveTextContent("No current issue"));
 });
@@ -175,6 +177,7 @@ it("loads choices only on activation and applies a dismissed retry without closi
 	let choiceReads = 0;
 	let saves = 0;
 	network.use(
+		workspaceSummariesHandler(() => selected(directory)),
 		http.get("http://localhost/api/issues/current", () => Response.json(selected(directory))),
 		http.get("http://localhost/api/issues/choices", ({ request }) =>
 			++choiceReads === 1 ? choiceRead.handle(request) : Response.json(choices),
@@ -243,11 +246,16 @@ it("retires a previous issue's catalog retry and keeps failed reconciliation in 
 	const obsolete = network.deferResponse();
 	const followUp = network.deferResponse();
 	const retryURL = "http://localhost/api/issues/current/chunk-plans";
+	let directory = oldIssue;
 	network.use(
-		http.get("http://localhost/api/issues/current", () => Response.json(selected(oldIssue))),
+		workspaceSummariesHandler(() => selected(directory)),
+		http.get("http://localhost/api/issues/current", () => Response.json(selected(directory))),
 		http.get("http://localhost/api/issues/choices", () => Response.json(choices)),
 		http.get(retryURL, () => Response.json(planCatalog(oldIssue))),
-		http.put("http://localhost/api/issues/current", () => Response.json(selected(nextIssue))),
+		http.put("http://localhost/api/issues/current", () => {
+			directory = nextIssue;
+			return Response.json(selected(directory));
+		}),
 	);
 	start();
 
@@ -331,8 +339,10 @@ it.each(["before", "after"])(
 		const second = "plans/Dev/42-Legacy  notes ";
 		const display = '"plans/Dev/42-Legacy\\u0020\\u0020notes\\u0020"';
 		let reads = 0;
+		let directory = first;
 		network.use(
-			http.get("http://localhost/api/issues/current", () => Response.json(selected(first))),
+			workspaceSummariesHandler(() => selected(directory)),
+			http.get("http://localhost/api/issues/current", () => Response.json(selected(directory))),
 			http.get("http://localhost/api/issues/choices", () =>
 				Response.json({ ...choices, entries: [{ forgeDirectory: first }, { forgeDirectory: second }] }),
 			),
@@ -369,7 +379,8 @@ it.each(["before", "after"])(
 			await user.click(within(reopened).getByRole("button", { name: "Cancel" }));
 			expect(refresh()).toBeDisabled();
 		}
-		await act(async () => pendingSave.release(Response.json(selected(second))));
+		directory = second;
+		await act(async () => pendingSave.release(Response.json(selected(directory))));
 		await waitFor(() => expect(catalogRefresh.request).toBeDefined());
 		if (when === "after") view.unmount();
 		expect(catalogRefresh.request?.signal.aborted).toBe(false);
@@ -391,6 +402,7 @@ it("keeps issue choices disabled across remount until workspace reload reconcile
 	const issueRead = network.deferResponse();
 	const issueUrl = "http://localhost/api/issues/current";
 	network.use(
+		workspaceSummariesHandler(selected(oldIssue)),
 		http.get(issueUrl, () => Response.json(selected(oldIssue))),
 		http.get("http://localhost/api/issues/choices", () => Response.json(choices)),
 		http.post("http://localhost/api/configuration/reload", ({ request }) => reload.handle(request)),

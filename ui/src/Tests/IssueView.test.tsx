@@ -1,12 +1,12 @@
 // @vitest-environment jsdom
-import type { CurrentIssueDocuments } from "@forge/api-contract";
+import type { CurrentIssueContext, CurrentIssueDocuments } from "@forge/api-contract";
 import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { createTestSuiteLifecycle } from "@zdreamer/forge-ts-react-frontend/testing";
 import { http } from "msw";
 import { expect, it, vi } from "vitest";
 import App from "../App";
-import { configurationReloadHandler, reviewContextHandlers } from "../Lib/Testing/Testing";
+import { configurationReloadHandler, reviewContextHandlers, workspaceSummariesHandler } from "../Lib/Testing/Testing";
 
 vi.mock("../Components/WorkspaceReview/Components/MarkdownPreview/Internal/codeHighlight", async () =>
 	(await import("../Lib/Testing/Testing")).codeHighlightBoundary(),
@@ -23,7 +23,14 @@ const workspace = "http://localhost/api/workspace";
 const first = "plans/42-A";
 const second = "plans/43-B";
 const issue = (forgeDirectory = first) => ({ forgeDirectory, id: null });
-const selected = (directory = first) => ({ issue: issue(directory), status: "selected", stale: false });
+const selected = (directory = first): CurrentIssueContext => ({
+	issue: issue(directory),
+	status: "selected",
+	stale: false,
+});
+function contextHandlers(context: CurrentIssueContext) {
+	return [http.get(current, () => Response.json(context)), workspaceSummariesHandler(context)];
+}
 const failed = () => new Response(null, { status: 503 });
 const identity = () => Response.json({ workspace: { root: "/fixture", name: "Sample" }, repositories: [] });
 function available(directory = first, content = "# Roadmap"): Extract<CurrentIssueDocuments, { status: "available" }> {
@@ -39,7 +46,7 @@ function available(directory = first, content = "# Roadmap"): Extract<CurrentIss
 }
 function serve() {
 	const network = suite.createHttpScenario(...reviewContextHandlers(), http.get(workspace, identity));
-	network.use(http.get(current, () => Response.json(selected())));
+	network.use(...contextHandlers(selected()));
 	return network;
 }
 function start(search = "view=issue") {
@@ -143,22 +150,22 @@ it("keeps spec-only and missing documents explicit and recovers workspace identi
 
 it("distinguishes no selection, unavailable configuration and inaccessible directory before local retry", async () => {
 	const network = serve();
-	const none = { status: "none", issue: null, stale: false, documents: null };
+	const none: CurrentIssueContext = { status: "none", issue: null, stale: false };
 	network.use(
-		http.get(current, () => Response.json(none)),
-		http.get(docs, () => Response.json(none)),
+		...contextHandlers(none),
+		http.get(docs, () => Response.json({ ...none, documents: null })),
 	);
 	const user = start();
 	await screen.findByText(/Choose an issue in the workspace header/);
-	const unavailable = { ...none, status: "unavailable", stale: true };
+	const unavailable: CurrentIssueContext = { status: "unavailable", issue: null, stale: true };
 	network.use(
-		http.get(current, () => Response.json(unavailable)),
-		http.get(docs, () => Response.json(unavailable)),
+		...contextHandlers(unavailable),
+		http.get(docs, () => Response.json({ ...unavailable, documents: null })),
 	);
 	await user.click(refresh());
 	await screen.findByText(/Current issue unavailable. Use Refresh workspace/);
 	network.use(
-		http.get(current, () => Response.json(selected())),
+		...contextHandlers(selected()),
 		http.get(docs, () => Response.json({ ...available(), status: "unlistable", documents: null })),
 	);
 	await waitFor(() => expect(refresh()).toBeEnabled());
@@ -186,6 +193,7 @@ it.each(["header", "documents"])(
 		const user = start();
 		await screen.findByText("Roadmap");
 		network.use(
+			workspaceSummariesHandler(selected(failure === "header" ? first : second)),
 			http.get(current, failure === "header" ? failed : () => Response.json(selected(second))),
 			http.get(docs, failure === "documents" ? failed : () => Response.json(available(second, "# Replacement"))),
 		);
@@ -194,7 +202,7 @@ it.each(["header", "documents"])(
 		expect(screen.queryByRole("article")).toBeNull();
 		expect(screen.queryByText("Retry issue documents")).toBeNull();
 		network.use(
-			http.get(current, () => Response.json(selected(second))),
+			...contextHandlers(selected(second)),
 			http.get(docs, () => Response.json(available(second, "# Replacement"))),
 		);
 		await waitFor(() => expect(refresh()).toBeEnabled());
@@ -252,7 +260,10 @@ it.each(["Refresh", "switch"])("finishes an abandoned %s on return and reuses or
 	const network = serve();
 	const pending = network.deferResponse();
 	const read = vi.fn(() => Response.json(available()));
+	let directory = first;
 	network.use(
+		workspaceSummariesHandler(() => selected(directory)),
+		http.get(current, () => Response.json(selected(directory))),
 		http.get(docs, read),
 		http.get("http://localhost/api/changes/analysis", () =>
 			Response.json({ root: ".", nodes: {}, handlers: {}, codebases: {}, guidance: { workspace: [], codebases: {} } }),
@@ -260,7 +271,10 @@ it.each(["Refresh", "switch"])("finishes an abandoned %s on return and reuses or
 		http.get("http://localhost/api/issues/choices", () =>
 			Response.json({ status: "available", plansDirectory: "plans", entries: [issue(second)] }),
 		),
-		http.put(current, () => Response.json(selected(second))),
+		http.put(current, () => {
+			directory = second;
+			return Response.json(selected(directory));
+		}),
 	);
 	const user = start();
 	await screen.findByText("Roadmap");
