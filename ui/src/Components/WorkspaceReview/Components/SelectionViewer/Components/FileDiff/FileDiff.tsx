@@ -452,6 +452,7 @@ function ContextControls({
 
 const sharedPierreCss = `
 	:host { --diffs-font-family: "JetBrains Mono", Consolas, monospace; --diffs-font-size: 12px; --diffs-line-height: 20px; color-scheme: light; }
+	/* Compact spacing must still reserve Pierre's 4px change bar before the first digit. */
 	@container (max-width: 160px) {
 		[data-overflow="wrap"] [data-separator-content] { min-width: 0; }
 		[data-overflow="wrap"] [data-column-number],
@@ -470,9 +471,13 @@ const renderOptions: FileDiffOptions<undefined, undefined> = {
 	overflow: "wrap",
 	tokenizeMaxLineLength: 1000,
 	tokenizeMaxLength: 100000,
-	lineDiffType: "none",
-	// Compact spacing must still reserve Pierre's 4px change bar before the first digit.
-	unsafeCSS: sharedPierreCss,
+	lineDiffType: "word-alt",
+	unsafeCSS: `${sharedPierreCss}
+		:host {
+			--diffs-bg-deletion-emphasis-override: rgb(from var(--diffs-deletion-base) r g b / 32%);
+			--diffs-bg-addition-emphasis-override: rgb(from var(--diffs-addition-base) r g b / 32%);
+		}
+	`,
 };
 
 const fileRenderOptions: FileOptions<undefined, undefined> = {
