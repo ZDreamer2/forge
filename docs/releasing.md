@@ -2,6 +2,14 @@
 
 ## Release notes
 
+- `0.6.0`: switch workspaces and resume reviews, use Quick Open (Ctrl+K or
+  Cmd+K), and read the current issue's roadmap and specification. The sidebar
+  shows current issues, Redmine links, outgoing commit counts and read-only
+  Herdr agent activity. Unified and Split diffs highlight changes within lines.
+  Existing workspace, guide and hub settings need no migration. Update each
+  peer for cross-workspace summaries and agent activity. Agent discovery needs
+  a running `herdr-core` and a matching Herdr App space; review works without
+  them. See [local agent discovery](../README.md#run-the-source-server).
 - `0.5.0`: click a diff hunk separator to load and expand omitted unchanged
   lines in one step. The separate “Load omitted context” button is gone. No
   changes to installed workspace, guide or hub settings are required.
