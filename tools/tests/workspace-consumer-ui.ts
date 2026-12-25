@@ -707,7 +707,10 @@ async function verifyInstalledCurrentIssue(browser: Browser, address: string, wo
 			issue: { id: "777", forgeDirectory: directory },
 			stale: false,
 		});
-		const refresh = await header.getByRole("button", { name: "Refresh workspace", exact: true }).boundingBox();
+		const refreshButton = header.getByRole("button", { name: "Refresh workspace", exact: true });
+		assert.equal(await refreshButton.getAttribute("title"), null);
+		await expectNoTooltip(page, refreshButton, true);
+		const refresh = await refreshButton.boundingBox();
 		const heading = await header.getByRole("heading", { level: 1 }).boundingBox();
 		const issueBounds = await issue.boundingBox();
 		assert.ok(refresh && heading && issueBounds);
@@ -840,15 +843,20 @@ async function verifyInstalledCrossOriginResume(
 	}
 }
 
-async function checkSummaryGeometry(navigation: Locator, link: Locator, disclosure: Locator) {
-	const [nav, row, toggle] = await Promise.all([
+async function checkSummaryGeometry(navigation: Locator, link: Locator, disclosure: Locator, issue?: Locator) {
+	const [nav, row, toggle, label] = await Promise.all([
 		navigation.boundingBox(),
 		link.boundingBox(),
 		disclosure.boundingBox(),
+		issue?.boundingBox(),
 	]);
 	assert.ok(nav && row && toggle);
 	assert.ok(row.x >= nav.x && row.x + row.width <= toggle.x && toggle.x + toggle.width <= nav.x + nav.width);
-	assert.ok(toggle.y < row.y + row.height && toggle.y + toggle.height > row.y, "Disclosure sits beside its link");
+	const bottom = label ?? row;
+	assert.ok(
+		toggle.y < bottom.y + bottom.height && toggle.y + toggle.height > row.y,
+		"Disclosure sits beside its workspace",
+	);
 	assert.ok(await navigation.evaluate((element) => element.scrollWidth <= element.clientWidth));
 }
 
@@ -907,7 +915,7 @@ async function verifyInstalledSwitcher(browser: Browser, address: string, worksp
 			};
 			return route.fulfill({ json });
 		});
-		const issueName = `123-${"LongIssueDirectory".repeat(5)}`;
+		const issueName = "LongIssueDirectory".repeat(5);
 		const repoPath = `packages/${"LongRepositoryName".repeat(4)}`;
 		const current: WorkspaceSummary = {
 			currentIssue: { status: "none", issue: null, stale: false },
@@ -920,7 +928,7 @@ async function verifyInstalledSwitcher(browser: Browser, address: string, worksp
 		const peer: WorkspaceSummary = {
 			currentIssue: {
 				status: "selected",
-				issue: { id: "123", forgeDirectory: `plans/Browser/${issueName}` },
+				issue: { id: "123", forgeDirectory: `plans/Browser/123-${issueName}` },
 				stale: false,
 			},
 			outgoingCommits: {
@@ -928,6 +936,7 @@ async function verifyInstalledSwitcher(browser: Browser, address: string, worksp
 				max: 12,
 				repositories: [
 					{ path: repoPath, status: "available", count: 12, base: "upstream" },
+					{ path: "clean-repo", status: "available", count: 0, base: "upstream" },
 					{ path: "other", status: "available", count: 3, base: "origin-main" },
 				],
 			},
@@ -965,17 +974,20 @@ async function verifyInstalledSwitcher(browser: Browser, address: string, worksp
 		const rail = page.getByRole("complementary", { name: "Workspace navigation", exact: true });
 		const collapse = rail.getByRole("button", { name: "Collapse sidebar", exact: true });
 		const navigation = rail.getByRole("navigation", { name: "Workspaces", exact: true });
-		const links = navigation.getByRole("link");
+		const links = navigation.getByRole("link").and(navigation.locator('a[href$="?resume=1"]'));
 		const unavailable = links.last();
 		const divider = page.getByRole("separator", { name: "Resize workspace sidebar", exact: true });
 		const changes = page.getByRole("separator", { name: "Resize changes sidebar", exact: true });
 		const outgoing = (name: string) =>
 			navigation.getByRole("button", { name: `Outgoing commits for ${name}`, exact: true });
 		const counter = outgoing("First destination");
-		const issue = links.first().getByText(issueName, { exact: true });
+		const issue = navigation.getByRole("link", { name: issueName, exact: true });
 		await identity.waitFor();
 		// Summary reads do not hold Refresh disabled, so wait for the rendered observation.
 		await issue.waitFor();
+		assert.equal(await issue.getAttribute("href"), "https://rm.bico.su/issues/123");
+		assert.equal(await issue.getAttribute("target"), "_blank");
+		assert.equal(await links.locator("a").count(), 0);
 		const destinationNames = (rows: Locator) =>
 			rows.evaluateAll((items) => items.map((item) => item.getAttribute("aria-label")?.split(" · ")[0]));
 		const active = navigation.locator('a[aria-current="page"]');
@@ -992,10 +1004,10 @@ async function verifyInstalledSwitcher(browser: Browser, address: string, worksp
 					element.scrollHeight <= element.clientHeight
 				);
 			}),
-			"The full issue basename wraps instead of truncating or overflowing",
+			"The issue link wraps instead of truncating or overflowing",
 		);
 		assert.match(await counter.innerText(), /↑\s*12/);
-		await checkSummaryGeometry(navigation, links.first(), counter);
+		await checkSummaryGeometry(navigation, links.first(), counter, issue);
 		assert.equal(await counter.getAttribute("title"), null);
 		await expectNoTooltip(page, counter, true);
 		assert.match((await links.nth(3).getAttribute("aria-label")) ?? "", /unknown.*stale/i);
@@ -1012,6 +1024,8 @@ async function verifyInstalledSwitcher(browser: Browser, address: string, worksp
 		const contentX = (link: Locator, name: string) =>
 			link.getByText(name).evaluate((element) => element.getBoundingClientRect().x);
 		const firstX = await contentX(links.first(), "First destination");
+		assert.equal((await blocked.boundingBox())?.x, firstX, "Agent and workspace names share one column");
+		assert.equal((await issue.boundingBox())?.x, firstX, "The issue starts under its workspace name");
 		assert.equal(await contentX(links.nth(1), "Second <literal>"), firstX);
 		assert.equal(await contentX(unavailable, "Last destination"), firstX);
 		for (const link of await links.all()) assert.equal(await link.getAttribute("title"), null);
@@ -1064,7 +1078,8 @@ async function verifyInstalledSwitcher(browser: Browser, address: string, worksp
 		await repository.waitFor();
 		assert.equal(await counter.getAttribute("aria-expanded"), "true");
 		assert.ok(await repository.evaluate((element) => element.scrollWidth <= element.clientWidth));
-		await checkSummaryGeometry(navigation, links.first(), counter);
+		assert.equal(await navigation.getByText("clean-repo", { exact: true }).count(), 0);
+		await checkSummaryGeometry(navigation, links.first(), counter, issue);
 		await divider.hover();
 		await page.screenshot({ path: join(screenshots, "sidebar-overlay.png") });
 		await counter.click();
@@ -1167,7 +1182,8 @@ async function verifyInstalledSwitcher(browser: Browser, address: string, worksp
 		);
 		assert.ok(await agents.evaluate((element) => element.scrollWidth <= element.clientWidth));
 		await local.click();
-		await navigation.getByText("local", { exact: true }).waitFor();
+		await navigation.getByText("No outgoing commits", { exact: true }).waitFor();
+		assert.equal(await navigation.getByText("local", { exact: true }).count(), 0);
 		await page.setViewportSize(wideViewport);
 		await divider.and(page.locator('[aria-valuenow="300"]')).waitFor();
 		assert.equal(await identity.isVisible(), true, "Unmatched workspace identity remains present");
@@ -2131,7 +2147,7 @@ export async function verifyInstalledUi(
 			".",
 		);
 		await settled(page);
-		// Verify View mode (Rendered Markdown, raw Markdown, metadata-only rename) and Ctrl+` shortcut in Chromium.
+		// Verify View mode (Rendered Markdown, raw Markdown, metadata-only rename) and Shift+` shortcut in Chromium.
 		await page.getByRole("button", { name: "Expand all", exact: true }).click();
 		await select(page, "app/readme.md").click();
 		await waitSelected(page, "app/readme.md");
@@ -2152,7 +2168,7 @@ export async function verifyInstalledUi(
 			.filter({ hasText: "rename content" })
 			.first()
 			.waitFor();
-		await page.keyboard.press("Control+Backquote");
+		await page.keyboard.press("Shift+Backquote");
 		const readClipboard = () =>
 			page.locator("body").evaluate((element) => element.ownerDocument.defaultView.navigator.clipboard.readText());
 		for (let attempt = 0; attempt < 25 && (await readClipboard()) !== "other/renamed.txt"; attempt++) {

@@ -385,7 +385,7 @@ window.forgeFixtures.push(
 			"",
 			"## Keyboard shortcuts",
 			"",
-			"- Press ``Ctrl + ` `` to copy the selected file or folder path.",
+			"- Press ``Shift + ` `` to copy the selected file or folder path.",
 			"- Use `Ctrl + Click` on a tree row to select and copy its path.",
 			"- See [Tender search](../tender-search.md) for search filter conventions.",
 			"",

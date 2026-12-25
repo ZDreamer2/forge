@@ -770,11 +770,11 @@
 	}
 	document.addEventListener("keydown", (event) => {
 		if (
-			event.ctrlKey &&
+			event.shiftKey &&
 			!event.altKey &&
-			!event.shiftKey &&
+			!event.ctrlKey &&
 			!event.metaKey &&
-			(event.code === "Backquote" || (!event.code && event.key === "`"))
+			(event.code === "Backquote" || (!event.code && (event.key === "~" || event.key === "`")))
 		) {
 			if (document.querySelector("dialog[open]")) return;
 			const tag = event.target?.tagName;

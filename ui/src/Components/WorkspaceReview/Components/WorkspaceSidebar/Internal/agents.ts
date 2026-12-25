@@ -4,7 +4,7 @@ import type { useWorkspaceAgents } from "../Lib/WorkspaceAgentsData/WorkspaceAge
 import { baseUrl } from "./destination";
 
 export const activity = {
-	blocked: { priority: 0, mark: "!", label: "Blocked" },
+	blocked: { priority: 0, mark: "!", label: "Needs input" },
 	error: { priority: 1, mark: "×", label: "Error" },
 	done: { priority: 2, mark: "✓", label: "Done" },
 	working: { priority: 3, mark: "◔", label: "Working" },

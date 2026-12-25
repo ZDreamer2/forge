@@ -206,30 +206,33 @@ it("switches between Unified, Split, and View, renders Markdown safely, and pers
 	expect(await screen.findByText("Binary file. A text view is unavailable.")).toBeInTheDocument();
 });
 
-it("copies the selected file, folder, or root path on Ctrl+Backquote across EN and RU layouts and suppresses in dialogs or inputs", async () => {
+it("copies the selected file, folder, or root path on Shift+Backquote across EN and RU layouts and suppresses in dialogs or inputs", async () => {
 	serve();
 	const user = start("docs/guide.md");
 	const copy = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue();
 	await screen.findByLabelText("Rendered diff text");
 
-	// EN backquote copies selected file path.
+	const shortcut = { key: "~", code: "Backquote", shiftKey: true };
 	fireEvent.keyDown(window, { key: "`", code: "Backquote", ctrlKey: true });
+	fireEvent.keyDown(window, { ...shortcut, ctrlKey: true });
+	expect(copy).not.toHaveBeenCalled();
+	fireEvent.keyDown(window, shortcut);
 	await waitFor(() => expect(copy).toHaveBeenLastCalledWith("docs/guide.md"));
 
-	// RU layout ('ё' with physical Backquote) copies selected folder path.
+	// The physical key stays the same on the Russian layout.
 	await user.click(screen.getByRole("button", { name: "Select docs" }));
-	fireEvent.keyDown(window, { key: "ё", code: "Backquote", ctrlKey: true });
+	fireEvent.keyDown(window, { ...shortcut, key: "Ё" });
 	await waitFor(() => expect(copy).toHaveBeenLastCalledWith("docs"));
 
 	// Workspace root copies ".".
 	await user.click(screen.getByRole("button", { name: "Select ." }));
-	fireEvent.keyDown(window, { key: "`", code: "Backquote", ctrlKey: true });
+	fireEvent.keyDown(window, shortcut);
 	await waitFor(() => expect(copy).toHaveBeenLastCalledWith("."));
 
 	// Nothing selected does nothing.
 	await user.click(screen.getByRole("button", { name: "Select ." }));
 	copy.mockClear();
-	fireEvent.keyDown(window, { key: "`", code: "Backquote", ctrlKey: true });
+	fireEvent.keyDown(window, shortcut);
 	expect(copy).not.toHaveBeenCalled();
 
 	// Re-select file, open CurrentIssue modal dialog -> shortcut must be ignored.
@@ -237,23 +240,23 @@ it("copies the selected file, folder, or root path on Ctrl+Backquote across EN a
 	await screen.findByLabelText("Rendered diff text");
 	await user.click(screen.getByRole("button", { name: /Switch current issue/ }));
 	await screen.findByRole("dialog");
-	fireEvent.keyDown(window, { key: "`", code: "Backquote", ctrlKey: true });
+	fireEvent.keyDown(window, shortcut);
 	expect(copy).not.toHaveBeenCalled();
 	await user.click(screen.getByRole("button", { name: "Cancel" }));
 
-	// Focused text input ignores Ctrl+Backquote.
+	// The shortcut must not intercept typing.
 	const input = document.createElement("input");
 	document.body.append(input);
 	try {
 		input.focus();
-		fireEvent.keyDown(input, { key: "`", code: "Backquote", ctrlKey: true });
+		fireEvent.keyDown(input, shortcut);
 		expect(copy).not.toHaveBeenCalled();
 	} finally {
 		input.remove();
 	}
 
-	// Keyboard help documents Ctrl + `.
 	await user.hover(screen.getByRole("button", { name: "Keyboard help" }));
+	expect(await screen.findByText("Shift + `")).toBeVisible();
 	expect(await screen.findByText("Copy selected file or folder path")).toBeInTheDocument();
 });
 
@@ -296,12 +299,12 @@ it("refreshes active View mode content on workspace Refresh and reports clipboar
 	);
 
 	vi.spyOn(navigator.clipboard, "writeText").mockRejectedValue(new Error("denied"));
-	fireEvent.keyDown(window, { key: "`", code: "Backquote", ctrlKey: true });
+	fireEvent.keyDown(window, { key: "~", code: "Backquote", shiftKey: true });
 	expect(await screen.findByRole("alert")).toHaveTextContent("Could not copy path.");
 	await user.click(screen.getByRole("button", { name: "Docs", pressed: true }));
 	await user.click(screen.getByRole("button", { name: "Issue" }));
 	await screen.findByText(/Choose an issue in the workspace header/);
-	fireEvent.keyDown(window, { code: "Backquote", ctrlKey: true });
+	fireEvent.keyDown(window, { code: "Backquote", shiftKey: true });
 	expect(navigator.clipboard.writeText).toHaveBeenCalledOnce();
 	history.back();
 	await screen.findByLabelText("Rendered file text");

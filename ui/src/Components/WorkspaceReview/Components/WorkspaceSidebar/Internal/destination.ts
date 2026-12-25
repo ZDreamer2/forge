@@ -24,10 +24,18 @@ export function matchingSummary(data: WorkspaceSummaries | undefined, id: string
 }
 
 export function issueLabel(context: CurrentIssueContext) {
-	let label = "Current issue unavailable";
-	if (context.status === "none") label = "No current issue";
-	if (context.status === "selected") label = context.issue.forgeDirectory.split("/").at(-1) ?? "";
-	return context.stale ? `${label} (stale)` : label;
+	const stale = context.stale ? " (stale)" : "";
+	if (context.status !== "selected") {
+		const label = context.status === "none" ? "No current issue" : "Current issue unavailable";
+		return { label: label + stale };
+	}
+	const { forgeDirectory, id } = context.issue;
+	const name = forgeDirectory.split("/").at(-1) ?? "";
+	const prefix = `${id}-`;
+	if (id && /^\d+$/.test(id) && name.startsWith(prefix) && name.length > prefix.length) {
+		return { label: name.slice(prefix.length), href: `https://rm.bico.su/issues/${id}`, stale };
+	}
+	return { label: name + stale };
 }
 
 export function outgoingLabel({ max, repositories }: WorkspaceOutgoingCommits) {
@@ -42,22 +50,34 @@ export function outgoingLabel({ max, repositories }: WorkspaceOutgoingCommits) {
 	};
 }
 
-export function repositoryLabel(repo: WorkspaceOutgoingRepository) {
-	if (repo.status === "unavailable") {
-		return {
-			broken_upstream: "Configured upstream unavailable",
-			no_base: "No comparison base",
-			unborn_head: "No commits on this branch",
-			unavailable: "Repository unavailable",
-		}[repo.reason];
+export function outgoingDetails(repositories: readonly WorkspaceOutgoingRepository[]) {
+	const rows: { path: string; label: string }[] = [];
+	const reasons = new Set<string>();
+	for (const repo of repositories) {
+		if (repo.status === "unavailable") {
+			reasons.add(
+				{
+					broken_upstream: "Configured upstream unavailable",
+					no_base: "No comparison base",
+					unborn_head: "No commits on this branch",
+					unavailable: "Repository unavailable",
+				}[repo.reason],
+			);
+		} else if (repo.count > 0) {
+			const base = {
+				upstream: "upstream",
+				"origin-head": "origin/HEAD",
+				"origin-master": "origin/master",
+				"origin-main": "origin/main",
+			}[repo.base];
+			rows.push({ path: repo.path, label: `${repo.count} ahead of ${base}` });
+		}
 	}
-	const base = {
-		upstream: "upstream",
-		"origin-head": "origin/HEAD",
-		"origin-master": "origin/master",
-		"origin-main": "origin/main",
-	}[repo.base];
-	return `${repo.count} ahead of ${base}`;
+	if (reasons.size) return { rows, notice: `Incomplete counts: ${[...reasons].join("; ")}` };
+	return {
+		rows,
+		notice: rows.length ? null : repositories.length ? "No outgoing commits" : "No participating repositories.",
+	};
 }
 
 export function availabilityText(availability: ServerHubAvailability) {

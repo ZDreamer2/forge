@@ -18,6 +18,10 @@
   - Distinguish an empty result from a search still in progress.
 - Chunk 3: Check result cards with a reviewer.`,
 		},
+		"30740-SeriyaDorabotok3Po": {
+			title: "Forge workspace navigation",
+			goal: "Review outgoing commits and open the current issue without switching workspaces.",
+		},
 		"30419-WorkspaceNotes": {
 			title: "Workspace notes",
 			goal: "Collect examples of handoffs between development workspaces before planning the next iteration.",
@@ -31,16 +35,30 @@
 		bico: "30476-SeriyaDorabotok2Po",
 		bico2: "30761-GeographicTenderSearch",
 		bico3: "30510-TenderReview",
-		bico4: "30419-WorkspaceNotes",
+		bico4: "30740-SeriyaDorabotok3Po",
 		bico5: "",
 	};
 	const gitState = {
-		bico: { ahead: 3 },
-		bico2: { ahead: 12 },
-		bico3: { ahead: 0 },
-		bico4: { ahead: 1 },
-		bico5: { ahead: 0 },
+		bico: [
+			{ path: ".", ahead: 3 },
+			{ path: "ai/bc-plugins", ahead: 0 },
+			{ path: "library/tools/forge", ahead: 1 },
+		],
+		bico2: [
+			{ path: ".", ahead: 12 },
+			{ path: "library/tools/forge", ahead: 0 },
+		],
+		bico3: [{ path: ".", ahead: 0 }],
+		bico4: [
+			{ path: ".", ahead: 0 },
+			{ path: "library/tools/forge", ahead: 1 },
+		],
+		bico5: [
+			{ path: ".", ahead: 0 },
+			{ path: "library/tools/forge", ahead: null, reason: "Configured upstream unavailable" },
+		],
 	};
+	const expandedCommits = new Set();
 	const agents = [
 		{
 			workspace: "bico",
@@ -175,6 +193,58 @@
 	const narrow = matchMedia("(max-width: 1000px)");
 	showSidebar(!narrow.matches);
 	narrow.onchange = () => showSidebar(!narrow.matches);
+	function issueLabel(issue, stale) {
+		const match = /^(\d+)-(.+)$/.exec(issue);
+		const label = document.createElement("span");
+		label.className = "rail-detail";
+		if (match) {
+			const link = document.createElement("a");
+			link.href = `https://rm.bico.su/issues/${match[1]}`;
+			link.target = "_blank";
+			link.rel = "noopener noreferrer";
+			link.textContent = match[2];
+			label.append(link);
+		} else {
+			label.textContent = issue;
+		}
+		if (stale) label.append(" (stale)");
+		return label;
+	}
+	function appendCommits(row, name) {
+		const repositories = gitState[name];
+		const outgoing = repositories.filter((repo) => repo.ahead > 0);
+		const max = Math.max(0, ...outgoing.map((repo) => repo.ahead));
+		const unavailable = repositories.filter((repo) => repo.ahead === null);
+		const details = document.createElement("div");
+		details.className = "commit-details";
+		details.id = `commits-${name}`;
+		for (const repo of outgoing) {
+			const line = document.createElement("div");
+			line.innerHTML = `<strong>${repo.path}</strong> · ${repo.ahead} ahead of upstream`;
+			details.append(line);
+		}
+		if (unavailable.length) {
+			const reasons = new Set(unavailable.map((repo) => repo.reason));
+			details.append(`Incomplete counts: ${[...reasons].join("; ")}`);
+		} else if (!max) details.append("No outgoing commits");
+		const count = [max ? `↑ ${max}` : "", unavailable.length ? "?" : ""].filter(Boolean).join(" ");
+		const toggle = button(count, () => {
+			if (details.hidden) expandedCommits.add(name);
+			else expandedCommits.delete(name);
+			update();
+		});
+		function update() {
+			details.hidden = !expandedCommits.has(name);
+			toggle.setAttribute("aria-expanded", String(!details.hidden));
+		}
+		toggle.className = "outgoing";
+		toggle.setAttribute("aria-label", `Outgoing commits for ${name}`);
+		toggle.setAttribute("aria-controls", details.id);
+		const description = [max && `Highest known count: ${max}`, unavailable.length && "Incomplete counts"];
+		toggle.setAttribute("aria-description", description.filter(Boolean).join(". ") || "No outgoing commits");
+		update();
+		row.append(toggle, details);
+	}
 	function renderRail() {
 		const ordered = [...agents].sort((a, b) => priority.indexOf(a.state) - priority.indexOf(b.state));
 		const list = $("server-list");
@@ -183,8 +253,8 @@
 			const status = (mixed.checked && { bico3: "unavailable", bico4: "stale", bico5: "unknown" }[name]) || "reachable";
 			const activity = ordered.find((agent) => agent.workspace === name)?.state ?? "No agents";
 			const issue = state.scenario === "unavailable" ? "Current issue unavailable" : state.issue || "No current issue";
-			const { ahead } = gitState[name];
-			const commits = `${ahead} unpushed commit${ahead === 1 ? "" : "s"}`;
+			const row = document.createElement("div");
+			row.className = "workspace-row";
 			const item = button("", () => {
 				go(name, state.last);
 				if (narrow.matches) showSidebar(false);
@@ -193,12 +263,12 @@
 			item.dataset.activity = activity;
 			item.dataset.search = `${name} · ${issue}`;
 			if (name === current) item.setAttribute("aria-current", "page");
-			item.setAttribute("aria-label", `${name}, ${activity}, ${commits}, ${issue}, server ${status}`);
+			item.setAttribute("aria-label", `${name}, ${activity}, server ${status}`);
 			const availability = status === "reachable" ? "" : `<span class="server-status">${status}</span>`;
-			const git = ahead ? `<small title="${commits}">↑ ${ahead}</small>` : "";
-			item.innerHTML = `${activityMark(activity)}<strong>${name}${availability}</strong>${git}<span class="rail-detail"></span>`;
-			item.querySelector(".rail-detail").textContent = issue;
-			list.append(item);
+			item.innerHTML = `${activityMark(activity)}<strong>${name}${availability}</strong>`;
+			row.append(item, issueLabel(issue, state.scenario === "stale"));
+			appendCommits(row, name);
+			list.append(row);
 		}
 		$("agent-list").replaceChildren(
 			...ordered.map((agent) => {
@@ -426,7 +496,7 @@
 			...views,
 			$("open-mr-dialog"),
 			$("open-commits-dialog"),
-			...$("server-list").children,
+			...$("server-list").querySelectorAll("[data-server]"),
 			...$("agent-list").children,
 		];
 		const matches = [];
@@ -453,7 +523,10 @@
 	quick.onkeydown = (event) => {
 		const focused = document.activeElement;
 		const first = $("quick-results").firstElementChild;
-		if (event.key === "Enter" && focused === $("quick-filter")) first?.click();
+		if (event.key === "Enter" && focused === $("quick-filter")) {
+			event.preventDefault();
+			first?.click();
+		}
 		if (event.key === "ArrowDown" || event.key === "ArrowUp") {
 			event.preventDefault();
 			if (event.key === "ArrowDown") (focused === $("quick-filter") ? first : focused.nextElementSibling)?.focus();

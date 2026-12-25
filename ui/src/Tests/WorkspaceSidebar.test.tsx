@@ -340,7 +340,7 @@ it("keeps actual unmatched identity when filters hide the root and resolves defe
 	render(<App queryClient={suite.createQueryClient()} env="test" />);
 	await screen.findByRole("heading", { name: identity.workspace.name });
 	await waitFor(() => expect(pending.request).toBeDefined());
-	expect(await agents().findByText("Discovered peer / Help")).toBeVisible();
+	expect(await agents().findByRole("listitem")).toHaveTextContent("Discovered peer / Help");
 	expect(sidebar().getByText("Loading switcher…")).toBeInTheDocument();
 	expect(switcher().queryByRole("link")).not.toBeInTheDocument();
 	await user.click(screen.getByRole("button", { name: "Code" }));
@@ -355,9 +355,8 @@ it("keeps actual unmatched identity when filters hide the root and resolves defe
 		current: "page",
 	});
 	expect(switcher().getAllByRole("link")).toHaveLength(1);
-	expect(agents().getByText("Discovered peer / Help")).toBeVisible();
+	expect(agents().getByRole("listitem")).toHaveTextContent("Discovered peer / Help");
 	expect(local).toHaveAttribute("href", "http://localhost/?resume=1");
-	expect(local.querySelector("[data-status]")).toBeNull();
 	expect(screen.getByRole("heading", { name: identity.workspace.name })).toBeVisible();
 	expect(screen.getByRole("button", { name: "Refresh workspace" })).toBeEnabled();
 });
@@ -408,24 +407,24 @@ it("orders read-only agents by attention then native order, using live activity 
 		expect(agents().getAllByRole("listitem")[2]).toHaveTextContent(/Peer \/ Zulu.*Idle/);
 	});
 	await act(async () => live.release(Response.json(local)));
-	await switcher().findByRole("link", { name: /^Here · .*Agents: Blocked/ });
+	await switcher().findByRole("link", { name: /^Here · .*Agents: Needs input/ });
 	await switcher().findByRole("link", { name: /^Remote · .*Agents: Idle/ });
 	const links = switcher().getAllByRole("link");
 	expect(links.map((link) => link.getAttribute("aria-label")?.split(" · ")[0])).toEqual(
 		entries.map(({ name }) => name),
 	);
 	for (const link of links.slice(0, 4)) {
-		expect(link).toHaveAccessibleName(/ · Agents: Blocked$/);
+		expect(link).toHaveAccessibleName(/ · Agents: Needs input$/);
 		expect(link.querySelector('[data-activity="blocked"]')).toHaveTextContent("!");
 	}
 	expect(links[4]?.querySelector('[data-activity="idle"]')).toHaveTextContent("○");
 	const rows = agents().getAllByRole("listitem");
 	expect(rows).toHaveLength(8);
 	for (const [index, [mark, name, detail]] of [
-		["!", "Peer / First", "Agent · Blocked"],
-		["!", "Peer / Zulu", "<tool> · Blocked"],
-		["!", "Here / Zulu", "Assistant · Blocked"],
-		["!", "Here / Alpha", "Blocked"],
+		["!", "Peer / First", "Agent · Needs input"],
+		["!", "Peer / Zulu", "<tool> · Needs input"],
+		["!", "Here / Zulu", "Assistant · Needs input"],
+		["!", "Here / Alpha", "Needs input"],
 		["×", "Peer / Check", "Agent · Error"],
 		["✓", "Here / Review", "Agent · Done"],
 		["◔", "Here / Compile", "Agent · Working"],
@@ -463,10 +462,10 @@ it("distinguishes discovery diagnostics, drift and confirmed emptiness across ag
 	await withPolling(async (advance) => {
 		render(<App queryClient={suite.createQueryClient()} env="test" />);
 		await screen.findByRole("heading", { name: identity.workspace.name });
-		expect(await agents().findByText("Actual checkout / Build")).toBeVisible();
+		expect(await agents().findByText("Build")).toBeVisible();
 		const failed = await switcher().findByRole("link", { name: "Peer · Reachable · Agent discovery unavailable" });
 		expect(failed.querySelector('[data-activity="unavailable"]')).toHaveTextContent("?");
-		expect(failed.querySelector('[data-status="reachable"]')).not.toBeNull();
+		expect(failed).not.toHaveTextContent("Reachable");
 		const diagnostics = () =>
 			agents()
 				.getAllByRole("listitem")
@@ -543,14 +542,14 @@ it("refreshes review independently of pending peers and retains live registered 
 		expect([localReads, crossReads]).toEqual([1, 1]);
 		expect(aggregate.state).toBe("pending");
 		await advance(2_000);
-		expect(await agents().findByText("Actual checkout / Live")).toBeVisible();
+		expect(await agents().findByRole("listitem")).toHaveTextContent("Actual checkout / Live");
 		expect(switcher().getByRole("link", { name: /^Here · .*Agents: Working/ })).toBeVisible();
 		await act(async () => aggregate.release(new Response(null, { status: 503 })));
 		expect(await agents().findByText("Peer agents unavailable")).not.toHaveAttribute("data-warning", "true");
-		expect(agents().getByText("Actual checkout / Live")).toBeVisible();
+		expect(agents().getByText("Live")).toBeVisible();
 		await advance(2_000);
 		expect(await agents().findByText("Agent activity may be stale")).not.toHaveAttribute("data-warning", "true");
-		expect(agents().getByText("Actual checkout / Live")).toBeVisible();
+		expect(agents().getByText("Live")).toBeVisible();
 		expect(refresh).toBeEnabled();
 		await user.click(screen.getByRole("button", { name: "Select a.ts" }));
 		expect(await screen.findByRole("button", { name: "Select a.ts", pressed: true })).toBeEnabled();
@@ -573,6 +572,7 @@ it("discloses each workspace's outgoing details without navigating or dismissing
 			Response.json({
 				current: summary(undefined, 7, [
 					{ path: "z/<repo>", status: "available", count: 7, base: "origin-main" },
+					{ path: "clean", status: "available", count: 0, base: "upstream" },
 					{ path: "app", status: "available", count: 2, base: "upstream" },
 					{ path: "old", status: "unavailable", reason: "broken_upstream" },
 				]),
@@ -582,7 +582,7 @@ it("discloses each workspace's outgoing details without navigating or dismissing
 						status: "available",
 						summary: summary({
 							status: "selected",
-							issue: { forgeDirectory: "plans/team/42-New", id: "42" },
+							issue: { forgeDirectory: "plans/team/42-New-name", id: "42" },
 							stale: true,
 						}),
 						error: null,
@@ -613,9 +613,12 @@ it("discloses each workspace's outgoing details without navigating or dismissing
 	const local = await switcher().findByRole("button", { name: "Outgoing commits for Actual checkout" });
 	await switcher().findByRole("link", { name: /No agents/ });
 	expect(switcher().getAllByRole("link")[0]).toHaveAccessibleName("Actual checkout · No current issue · No agents");
-	expect(switcher().getByRole("link", { name: "Peer · Reachable · 42-New (stale)" })).toHaveTextContent(
-		"42-New (stale)",
-	);
+	expect(switcher().getByRole("link", { name: "Peer · Reachable" })).toHaveAttribute("href", `${peer.url}?resume=1`);
+	const tracker = switcher().getByRole("link", { name: "New-name" });
+	expect(tracker).toHaveAttribute("href", "https://rm.bico.su/issues/42");
+	expect(tracker).toHaveAttribute("target", "_blank");
+	expect(tracker.parentElement?.closest("a")).toBeNull();
+	expect(screen.getByRole("navigation", { name: "Workspaces" })).toHaveTextContent("New-name (stale)");
 	expect(switcher().queryByText(/plans\/team/)).not.toBeInTheDocument();
 	expect(switcher().getByRole("link", { name: /Partial.*Current issue unavailable/ })).toBeVisible();
 	expect(switcher().getByRole("link", { name: "Failed · Reachable · Summary unavailable" })).toBeVisible();
@@ -630,8 +633,10 @@ it("discloses each workspace's outgoing details without navigating or dismissing
 	await user.click(local);
 	expect(local).toHaveAttribute("aria-expanded", "true");
 	expect(screen.getByRole("navigation", { name: "Workspaces" })).toHaveTextContent(
-		/z\/<repo> · 7 ahead of origin\/main.*app · 2 ahead of upstream.*old · Configured upstream unavailable/,
+		/z\/<repo> · 7 ahead of origin\/main.*app · 2 ahead of upstream.*Incomplete counts: Configured upstream unavailable/,
 	);
+	expect(switcher().queryByText("clean")).not.toBeInTheDocument();
+	expect(switcher().queryByText("old")).not.toBeInTheDocument();
 	expect(toggle("Peer")).not.toHaveTextContent(/0|↑/);
 	await user.click(toggle("Peer"));
 	expect(switcher().getByText("No participating repositories.")).toBeVisible();
@@ -643,7 +648,8 @@ it("discloses each workspace's outgoing details without navigating or dismissing
 		expect(toggle(name)).not.toHaveTextContent(/0|↑/);
 		await user.click(toggle(name));
 	}
-	expect(switcher().getByText(/0 ahead of origin\/HEAD/)).toBeVisible();
+	expect(switcher().queryByText(/0 ahead of/)).not.toBeInTheDocument();
+	expect(switcher().queryByText("No outgoing commits")).not.toBeInTheDocument();
 	expect(switcher().getByText(/No comparison base/)).toBeVisible();
 	expect(switcher().getByText(/No commits on this branch/)).toBeVisible();
 	expect(switcher().getByText("Peer timed out")).toBeVisible();

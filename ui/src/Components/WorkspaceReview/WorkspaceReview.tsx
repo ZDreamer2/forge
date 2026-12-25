@@ -7,7 +7,7 @@ import { CurrentIssue } from "./Components/CurrentIssue/CurrentIssue";
 import { IssueView } from "./Components/IssueView/IssueView";
 import { QuickOpen } from "./Components/QuickOpen/QuickOpen";
 import { SelectionViewer, SelectionViewerScope } from "./Components/SelectionViewer/SelectionViewer";
-import { WorkspaceSidebar } from "./Components/WorkspaceSidebar/WorkspaceSidebar";
+import { SidebarIcon, WorkspaceSidebar } from "./Components/WorkspaceSidebar/WorkspaceSidebar";
 import { useServerHubSelection } from "./Components/WorkspaceSidebar/WorkspaceSidebarApi";
 import { analyzeChanges, importanceOf, initialFilters, resolveSelection } from "./Internal/changeAnalysis";
 import {
@@ -267,11 +267,11 @@ export function WorkspaceReview({
 				return;
 			}
 			if (
-				!event.ctrlKey ||
+				!event.shiftKey ||
 				event.altKey ||
-				event.shiftKey ||
+				event.ctrlKey ||
 				event.metaKey ||
-				!(event.code === "Backquote" || (!event.code && event.key === "`"))
+				!(event.code === "Backquote" || (!event.code && (event.key === "~" || event.key === "`")))
 			) {
 				return;
 			}
@@ -353,21 +353,19 @@ export function WorkspaceReview({
 				<header className={styles.header} data-workspace-header>
 					{!sidebarOpen && (
 						<ActionIcon ref={showRef} variant="subtle" color="gray" aria-label="Show sidebar" onClick={toggleSidebar}>
-							»
+							<SidebarIcon open={false} />
 						</ActionIcon>
 					)}
-					<Tooltip label="Refresh the active view, workspace identity and local configuration.">
-						<ActionIcon
-							variant="subtle"
-							color="gray"
-							size="sm"
-							aria-label="Refresh workspace"
-							disabled={updating}
-							onClick={() => void refresh()}
-						>
-							↻
-						</ActionIcon>
-					</Tooltip>
+					<ActionIcon
+						variant="subtle"
+						color="gray"
+						size="sm"
+						aria-label="Refresh workspace"
+						disabled={updating}
+						onClick={() => void refresh()}
+					>
+						↻
+					</ActionIcon>
 					<h1 className={styles.identity} title={workspace.data?.workspace.root}>
 						{workspace.data?.workspace.name ?? "Workspace"}
 					</h1>
@@ -420,7 +418,7 @@ export function WorkspaceReview({
 									<span>Select and copy path</span>
 								</li>
 								<li>
-									<kbd>Ctrl + `</kbd>
+									<kbd>Shift + `</kbd>
 									<span>Copy selected file or folder path</span>
 								</li>
 								<li>
