@@ -39,7 +39,11 @@ function display(value: string | null | undefined) {
 		.trimEnd();
 }
 
-function eligible(state: string): state is WorkspaceAgentState {
+export function unavailableStatus(value: unknown): value is WorkspaceAgentsUnavailableStatus {
+	return typeof value === "string" && Object.hasOwn(diagnostics, value);
+}
+
+export function eligible(state: unknown): state is WorkspaceAgentState {
 	return state === "idle" || state === "working" || state === "blocked" || state === "done" || state === "error";
 }
 

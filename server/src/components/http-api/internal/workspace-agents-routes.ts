@@ -1,9 +1,13 @@
 import { Hono } from "hono";
-import type { WorkspaceAgents } from "../../api-contract/index.ts";
-import type { WorkspaceAgents as Observation } from "../../workspace-agents/index.ts";
+import type { CrossWorkspaceAgents, WorkspaceAgents } from "../../api-contract/index.ts";
+import type {
+	CrossWorkspaceAgents as Aggregate,
+	WorkspaceAgents as Observation,
+} from "../../workspace-agents/index.ts";
 import { apiError } from "./wire.ts";
 
 export type WorkspaceAgentsRouteDeps = {
+	readCrossWorkspaceAgents: (options: { signal: AbortSignal }) => Promise<Aggregate>;
 	readWorkspaceAgents: (options: { signal: AbortSignal }) => Promise<Observation>;
 };
 
@@ -24,20 +28,35 @@ function project(observation: Observation): WorkspaceAgents {
 	};
 }
 
+function projectAggregate({ current, servers }: Aggregate): CrossWorkspaceAgents {
+	return {
+		current: project(current),
+		servers:
+			servers?.map(({ id, name, url, status, observation, error }) =>
+				status === "available"
+					? { id, name, url, status, observation: project(observation), error: null }
+					: { id, name, url, status, observation: null, error },
+			) ?? null,
+	};
+}
+
 export function createWorkspaceAgentsRoutes(deps: WorkspaceAgentsRouteDeps) {
 	const routes = new Hono();
-	const path = "/workspace/agents";
-	routes.use(path, async (context, next) => {
-		context.header("Cache-Control", "no-store");
-		await next();
-	});
-	routes.get(path, async (context) => {
-		if (new URL(context.req.url).searchParams.size) return context.json(apiError("invalid_request"), 400);
-		return context.json(project(await deps.readWorkspaceAgents({ signal: context.req.raw.signal })));
-	});
-	routes.all(path, (context) => {
-		context.header("Allow", "GET, HEAD");
-		return context.json(apiError("method_not_allowed"), 405);
-	});
+	function mount(path: string, read: (signal: AbortSignal) => Promise<WorkspaceAgents | CrossWorkspaceAgents>) {
+		routes.use(path, async (context, next) => {
+			context.header("Cache-Control", "no-store");
+			await next();
+		});
+		routes.get(path, async (context) => {
+			if (new URL(context.req.url).searchParams.size) return context.json(apiError("invalid_request"), 400);
+			return context.json(await read(context.req.raw.signal));
+		});
+		routes.all(path, (context) => {
+			context.header("Allow", "GET, HEAD");
+			return context.json(apiError("method_not_allowed"), 405);
+		});
+	}
+	mount("/workspace/agents", async (signal) => project(await deps.readWorkspaceAgents({ signal })));
+	mount("/workspaces/agents", async (signal) => projectAggregate(await deps.readCrossWorkspaceAgents({ signal })));
 	return routes;
 }

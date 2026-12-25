@@ -1,4 +1,4 @@
-import { MIMEType } from "node:util";
+import { fetchJson, type JsonFetchDependencies } from "../../../lib/json-fetch/index.ts";
 import type { CurrentIssueContext } from "../../current-issue/index.ts";
 import type { OutgoingRepository } from "./outgoing-commits.ts";
 import type { OutgoingCommits } from "./workspace-summary.ts";
@@ -12,11 +12,7 @@ export type PeerResult =
 	| { readonly status: "available"; readonly summary: WorkspaceSummary; readonly error: null }
 	| { readonly status: "unavailable"; readonly summary: null; readonly error: string };
 
-export interface PeerDependencies {
-	readonly fetch: typeof globalThis.fetch;
-	setTimeout(callback: () => void, delay: number): unknown;
-	clearTimeout(handle: unknown): void;
-}
+export type PeerDependencies = JsonFetchDependencies;
 
 function record(value: unknown): value is Record<string, unknown> {
 	return value !== null && typeof value === "object" && !Array.isArray(value);
@@ -75,68 +71,36 @@ function parseSummary(value: unknown): WorkspaceSummary | null {
 	return { currentIssue, outgoingCommits: { observedAt, repositories, max } };
 }
 
-function jsonMediaType(header: string | null): boolean {
-	if (!header || header.includes(",")) return false;
-	try {
-		const media = new MIMEType(header);
-		return media.essence === "application/json" || (media.subtype.length > 5 && media.subtype.endsWith("+json"));
-	} catch {
-		return false;
-	}
-}
-
 function failure(error: string): PeerResult {
 	return { status: "unavailable", summary: null, error };
 }
 
 export async function fetchPeerSummary(url: string, signal: AbortSignal, deps: PeerDependencies): Promise<PeerResult> {
-	if (signal.aborted) return failure("Peer summary fetch was canceled");
-	const controller = new AbortController();
-	const request = AbortSignal.any([signal, controller.signal]);
-	const timeout = deps.setTimeout(() => controller.abort(), 6_000);
-	let response: Response | undefined;
-	let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
-	try {
-		response = await deps.fetch(new URL("api/workspace/summary", url), {
-			method: "GET",
-			headers: { Accept: "application/json" },
-			redirect: "manual",
-			credentials: "omit",
-			signal: request,
-		});
-		request.throwIfAborted();
-		if (!response.ok) return failure(`Peer returned HTTP ${response.status}`);
-		if (!jsonMediaType(response.headers.get("content-type"))) return failure("Peer did not return JSON");
-		if (!response.body) return failure("Peer returned an empty summary");
-		reader = response.body.getReader();
-		const decoder = new TextDecoder("utf-8", { fatal: true });
-		let size = 0;
-		let text = "";
-		while (true) {
-			const chunk = await reader.read();
-			request.throwIfAborted();
-			if (chunk.done) break;
-			size += chunk.value.byteLength;
-			if (size > 64 * 1024) return failure("Peer summary exceeded 64 KiB");
-			text += decoder.decode(chunk.value, { stream: true });
-		}
-		const summary = parseSummary(JSON.parse(text + decoder.decode()));
-		if (!summary) return failure("Peer returned an incompatible summary");
-		return { status: "available", summary, error: null };
-	} catch {
-		if (controller.signal.aborted) return failure("Peer exceeded its 6-second deadline");
-		if (signal.aborted) return failure("Peer summary fetch was canceled");
-		return failure("Could not read a valid peer summary");
-	} finally {
-		controller.abort();
-		deps.clearTimeout(timeout);
-		try {
-			if (reader) await reader.cancel();
-			else await response?.body?.cancel();
-		} catch {
-			// Aborting the request may already have errored the body.
-		} finally {
-			reader?.releaseLock();
+	const result = await fetchJson(
+		{ url: "api/workspace/summary", base: url, signal, timeoutMs: 6_000, maxBytes: 64 * 1024 },
+		deps,
+	);
+	if (!result.ok) {
+		switch (result.reason) {
+			case "http_status":
+				return failure(`Peer returned HTTP ${result.status}`);
+			case "media_type":
+				return failure("Peer did not return JSON");
+			case "empty_body":
+				return failure("Peer returned an empty summary");
+			case "too_large":
+				return failure("Peer summary exceeded 64 KiB");
+			case "timeout":
+				return failure("Peer exceeded its 6-second deadline");
+			case "aborted":
+				return failure("Peer summary fetch was canceled");
+			case "invalid_url":
+			case "invalid_json":
+			case "network":
+				return failure("Could not read a valid peer summary");
 		}
 	}
+	const summary = parseSummary(result.value);
+	if (!summary) return failure("Peer returned an incompatible summary");
+	return { status: "available", summary, error: null };
 }

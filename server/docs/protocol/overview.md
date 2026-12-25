@@ -120,6 +120,26 @@ budget expiry returns uncached `core_unavailable`, as do reads blocked by an
 abandoned filesystem operation. Reads never launch a core, query peers, reload
 configuration or run Git.
 
+#### Read cross-workspace agents
+
+`GET /workspaces/agents` and HEAD follow the [local agent endpoint](#read-local-workspace-agents)
+for methods, query rejection and caching. The 200 response contains:
+
+- `current`: the local `WorkspaceAgents` observation, even without a hub or
+  self-registration.
+- `servers`: `null` without a learned selected-hub list, otherwise the ordered
+  registrations (possibly empty). Each `{id, name, url}` includes either
+  `{status: "available", observation, error: null}` with a local-shaped
+  observation, or `{status: "unavailable", observation: null, error}` with a
+  sanitized diagnostic of at most 320 characters.
+
+An available entry means Forge obtained a valid observation, **not** that
+Herdr discovery succeeded. Inspect `observation.status` before interpreting
+agent activity. Self entries reuse `current`; aliases share one read per URL.
+A missing endpoint, invalid response or deadline affects only that peer.
+This request neither reads summaries nor refreshes hub state. Read
+`/server-hub/selection` separately for reachability and list freshness.
+
 #### Read local workspace summary
 
 `GET /workspace/summary` and HEAD return 200 with `Cache-Control: no-store`

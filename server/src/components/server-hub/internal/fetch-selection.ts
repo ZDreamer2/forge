@@ -1,3 +1,4 @@
+import { fetchJson } from "../../../lib/json-fetch/index.ts";
 import type { ObservedServer, ProbeDependencies } from "./types.ts";
 
 export type SelectionFetchResult =
@@ -98,71 +99,33 @@ export async function fetchSelection(
 	signal: AbortSignal,
 	deps: ProbeDependencies,
 ): Promise<SelectionFetchResult> {
-	const controller = new AbortController();
-	let timedOut = false;
-	const cancel = () => controller.abort();
-	signal.addEventListener("abort", cancel, { once: true });
-	if (signal.aborted) cancel();
-	const timeout = deps.setTimeout(() => {
-		timedOut = true;
-		controller.abort();
-	}, 3_000);
-	let response: Response | undefined;
-	let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
+	const result = await fetchJson(
+		{ url: "api/server-hub/servers", base: url, signal, timeoutMs: 3_000, maxBytes: 1024 * 1024 },
+		deps,
+	);
 	const failure = (error: string): SelectionFetchResult => ({ servers: null, error });
-	try {
-		response = await deps.fetch(new URL("api/server-hub/servers", url), {
-			method: "GET",
-			headers: { Accept: "application/json" },
-			redirect: "manual",
-			credentials: "omit",
-			signal: controller.signal,
-		});
-		if (!response.ok) return failure(`Selected hub returned HTTP ${response.status}`);
-		const media = response.headers.get("content-type")?.split(";", 1)[0]?.trim().toLowerCase();
-		if (media !== "application/json" && !media?.endsWith("+json")) return failure("Selected hub did not return JSON");
-		if (!response.body) return failure("Selected hub returned an incompatible server list");
-		reader = response.body.getReader();
-		const decoder = new TextDecoder("utf-8", { fatal: true });
-		let size = 0;
-		let text = "";
-		while (true) {
-			const chunk = await reader.read();
-			if (chunk.done) break;
-			size += chunk.value.byteLength;
-			if (size > 1024 * 1024) return failure("Selected hub body exceeded 1 MiB");
-			text += decoder.decode(chunk.value, { stream: true });
-		}
-		text += decoder.decode();
-		let parsed: unknown;
-		try {
-			parsed = JSON.parse(text);
-		} catch {
-			return failure("Selected hub returned malformed JSON");
-		}
-		const servers = parseServers(parsed);
-		if (servers === null) return failure("Selected hub returned an incompatible server list");
-		if (controller.signal.aborted) return failure("Selected hub fetch was canceled");
-		return { servers, error: null };
-	} catch {
-		return failure(
-			timedOut
-				? "Selected hub exceeded its 3-second deadline"
-				: signal.aborted
-					? "Selected hub fetch was canceled"
-					: "Selected hub could not read a valid response",
-		);
-	} finally {
-		controller.abort();
-		deps.clearTimeout(timeout);
-		signal.removeEventListener("abort", cancel);
-		try {
-			if (reader) await reader.cancel();
-			else await response?.body?.cancel();
-		} catch {
-			// Aborting the request may already have errored the body.
-		} finally {
-			reader?.releaseLock();
+	if (!result.ok) {
+		switch (result.reason) {
+			case "http_status":
+				return failure(`Selected hub returned HTTP ${result.status}`);
+			case "media_type":
+				return failure("Selected hub did not return JSON");
+			case "empty_body":
+				return failure("Selected hub returned an incompatible server list");
+			case "too_large":
+				return failure("Selected hub body exceeded 1 MiB");
+			case "invalid_json":
+				return failure("Selected hub returned malformed JSON");
+			case "timeout":
+				return failure("Selected hub exceeded its 3-second deadline");
+			case "aborted":
+				return failure("Selected hub fetch was canceled");
+			case "invalid_url":
+			case "network":
+				return failure("Selected hub could not read a valid response");
 		}
 	}
+	const servers = parseServers(result.value);
+	if (servers === null) return failure("Selected hub returned an incompatible server list");
+	return { servers, error: null };
 }

@@ -1,3 +1,4 @@
+import { fetchJson } from "../../../lib/json-fetch/index.ts";
 import type { ServerRegistration } from "../../configuration/index.ts";
 import { type ProbeDependencies, type ProbeResult, unavailable } from "./types.ts";
 
@@ -19,72 +20,31 @@ export async function probeWorkspace(
 	signal: AbortSignal,
 	deps: ProbeDependencies,
 ): Promise<ProbeResult> {
-	const controller = new AbortController();
-	let timedOut = false;
-	const cancel = () => controller.abort();
-	signal.addEventListener("abort", cancel, { once: true });
-	if (signal.aborted) cancel();
-	const timeout = deps.setTimeout(() => {
-		timedOut = true;
-		controller.abort();
-	}, 3_000);
-	let response: Response | undefined;
-	let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
-	try {
-		response = await deps.fetch(new URL("api/workspace", registration.url), {
-			method: "GET",
-			headers: { Accept: "application/json" },
-			redirect: "manual",
-			credentials: "omit",
-			signal: controller.signal,
-		});
-		if (!response.ok) return unavailable(`Workspace probe returned HTTP ${response.status}`);
-		const contentType = response.headers.get("content-type")?.split(";", 1)[0]?.trim().toLowerCase();
-		if (contentType !== "application/json" && !contentType?.endsWith("+json")) {
-			return unavailable("Workspace probe did not return JSON");
-		}
-		if (!response.body) return unavailable("Workspace probe returned an invalid workspace identity");
-		reader = response.body.getReader();
-		const decoder = new TextDecoder("utf-8", { fatal: true });
-		let bytes = 0;
-		let text = "";
-		while (true) {
-			const chunk = await reader.read();
-			if (chunk.done) break;
-			bytes += chunk.value.byteLength;
-			if (bytes > 64 * 1024) return unavailable("Workspace probe body exceeded 64 KiB");
-			text += decoder.decode(chunk.value, { stream: true });
-		}
-		text += decoder.decode();
-		let identity: unknown;
-		try {
-			identity = JSON.parse(text);
-		} catch {
-			return unavailable("Workspace probe returned malformed JSON");
-		}
-		if (!isWorkspaceIdentity(identity)) return unavailable("Workspace probe returned an invalid workspace identity");
-		if (controller.signal.aborted) return unavailable("Workspace probe was canceled");
-		return { status: "reachable", error: null };
-	} catch {
-		return unavailable(
-			timedOut
-				? "Workspace probe exceeded its 3-second deadline"
-				: signal.aborted
-					? "Workspace probe was canceled"
-					: "Workspace probe could not read a valid response",
-		);
-	} finally {
-		controller.abort();
-		deps.clearTimeout(timeout);
-		signal.removeEventListener("abort", cancel);
-		// Fetch exposes decoded bytes; cancellation also releases rejected or oversized bodies.
-		try {
-			if (reader) await reader.cancel();
-			else await response?.body?.cancel();
-		} catch {
-			// An aborted transport may already have errored its body.
-		} finally {
-			reader?.releaseLock();
+	const result = await fetchJson(
+		{ url: "api/workspace", base: registration.url, signal, timeoutMs: 3_000, maxBytes: 64 * 1024 },
+		deps,
+	);
+	if (!result.ok) {
+		switch (result.reason) {
+			case "http_status":
+				return unavailable(`Workspace probe returned HTTP ${result.status}`);
+			case "media_type":
+				return unavailable("Workspace probe did not return JSON");
+			case "empty_body":
+				return unavailable("Workspace probe returned an invalid workspace identity");
+			case "too_large":
+				return unavailable("Workspace probe body exceeded 64 KiB");
+			case "invalid_json":
+				return unavailable("Workspace probe returned malformed JSON");
+			case "timeout":
+				return unavailable("Workspace probe exceeded its 3-second deadline");
+			case "aborted":
+				return unavailable("Workspace probe was canceled");
+			case "invalid_url":
+			case "network":
+				return unavailable("Workspace probe could not read a valid response");
 		}
 	}
+	if (!isWorkspaceIdentity(result.value)) return unavailable("Workspace probe returned an invalid workspace identity");
+	return { status: "reachable", error: null };
 }

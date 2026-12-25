@@ -15,6 +15,8 @@ export type {
 	ComparisonDiagnostic,
 	ConfigurationConcernReload,
 	ConfigurationReload,
+	CrossWorkspaceAgents,
+	CrossWorkspaceAgentsEntry,
 	CurrentIssueContext,
 	CurrentIssueDocuments,
 	CurrentIssueSelectionInput,

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { once } from "node:events";
 import fs, { mkdir, mkdtemp, readdir, readFile, realpath, rm, symlink, writeFile } from "node:fs/promises";
-import { createServer as createHttpServer, request } from "node:http";
+import { createServer as createHttpServer, request, type ServerResponse } from "node:http";
 import { syncBuiltinESMExports } from "node:module";
 import { createServer, type Socket } from "node:net";
 import { tmpdir } from "node:os";
@@ -12,6 +12,7 @@ import { type TestContext, test } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 import type {
 	ChunkPlanCatalog,
+	CrossWorkspaceAgents,
 	CurrentIssueDocuments,
 	WorkspaceAgents,
 	WorkspaceAnalysis,
@@ -1310,6 +1311,165 @@ async function reloadAt(address: string, send = fetch) {
 	assert.equal(response.status, 200);
 	return (await response.json()) as import("../../components/configuration/index.ts").ConfigurationReloadResult;
 }
+
+test("cross-workspace agents use only selected peers on demand and drain stalled peer reads on shutdown", {
+	timeout: 15_000,
+}, async (t) => {
+	const nativeFetch = globalThis.fetch;
+	const outbound: string[] = [];
+	t.mock.method(globalThis, "fetch", (url: string | URL | Request, options?: RequestInit) => {
+		outbound.push(url instanceof Request ? url.url : String(url));
+		return nativeFetch(url, options);
+	});
+	const workspace = async (coreId: string) => {
+		const input = await fixture(t, { git: false });
+		const endpoint = join(input.directory, "core.sock");
+		const root = { type: "block", content: { terminal: "t1" } };
+		const spaces = [{ id: "space", folder: input.root, tabs: [{ id: "tab", name: "First", root }] }];
+		const terminals = [{ address: "t1", state: "live", labels: {}, status: { state: "idle", app: "Pi" } }];
+		const replies = new Map<string, unknown>([
+			["hello", { generation: 1, framed: false, core: { id: coreId }, methods: ["doc.get", "terminal.list"] }],
+			["doc.get", { version: 1, value: { spaces } }],
+			["terminal.list", { terminals }],
+		]);
+		let connections = 0;
+		const core = createServer((socket) => {
+			connections++;
+			createInterface({ input: socket }).on("line", (line) => {
+				const { id, method } = JSON.parse(line);
+				socket.write(`${JSON.stringify({ jsonrpc: "2.0", id, result: replies.get(method) })}\n`);
+			});
+		});
+		core.listen(endpoint);
+		await once(core, "listening");
+		t.after(() => {
+			core.close();
+		});
+		return {
+			options: { ...input.options, env: { ...input.options.env, HC_SOCKET: endpoint } },
+			connections: () => connections,
+		};
+	};
+	const noMatch = { status: "no_match", observedAt: new Date().toISOString(), diagnostic: "No matching space." };
+	const stalled = Promise.withResolvers<ServerResponse>();
+	let block = false;
+	const stub = createHttpServer((request, response) => {
+		if (request.url === "/legacy/api/workspace" || request.url === "/nomatch/api/workspace") {
+			response.writeHead(200, { "content-type": "application/json" });
+			response.end(JSON.stringify({ workspace: { root: "/stub", name: "Stub" }, repositories: [] }));
+		} else if (request.url === "/nomatch/api/workspace/agents") {
+			response.writeHead(200, { "content-type": "application/json" });
+			response.end(JSON.stringify(noMatch));
+		} else if (block && request.url === "/legacy/api/workspace/agents") {
+			stalled.resolve(response);
+		} else {
+			response.writeHead(404);
+			response.end("private legacy diagnostics");
+		}
+	});
+	stub.listen(0, "127.0.0.1");
+	await once(stub, "listening");
+	t.after(async () => {
+		stub.closeAllConnections();
+		await new Promise<void>((resolve, reject) => stub.close((error) => (error ? reject(error) : resolve())));
+	});
+	const address = stub.address();
+	assert.ok(address && typeof address !== "string");
+	const legacyUrl = `http://127.0.0.1:${address.port}/legacy/`;
+	const noMatchUrl = `http://127.0.0.1:${address.port}/nomatch/`;
+	const coreB = await workspace("core-b");
+	const peer = await start(coreB.options);
+	t.after(peer.close);
+	const coreA = await workspace("core-a");
+	const user = join(coreA.options.env.XDG_CONFIG_HOME, "zd-forge");
+	const selfUrl = `http://127.0.0.1:${coreA.options.env.ZD_AI_FORGE_PORT}/`;
+	const registrations = [
+		{ id: "self", name: "Active", url: selfUrl },
+		{ id: "peer", name: "Peer B", url: `${peer.address}/` },
+		{ id: "legacy", name: "Legacy", url: legacyUrl },
+		{ id: "alias", name: "Legacy alias", url: legacyUrl },
+		{ id: "nomatch", name: "No match", url: noMatchUrl },
+	];
+	await writeFixtureFile(join(user, "server-hub.yaml"), JSON.stringify({ servers: registrations }));
+	const active = await start({ ...coreA.options, serverHub: true });
+	t.after(active.close);
+	const reachable = await waitForHub(
+		active.address,
+		({ servers }) =>
+			servers.length === registrations.length && servers.every((entry) => entry.availability.status === "reachable"),
+		nativeFetch,
+	);
+	assert.equal(coreA.connections(), 0);
+	assert.equal(coreB.connections(), 0);
+	const url = `${active.address}/api/workspaces/agents`;
+	const agents = async () => {
+		outbound.length = 0;
+		const response = await nativeFetch(url);
+		assert.equal(response.status, 200);
+		return (await response.json()) as CrossWorkspaceAgents;
+	};
+	const unconfigured = await agents();
+	assert.equal(unconfigured.servers, null);
+	assert.equal(unconfigured.current.status, "available");
+	assert.equal(unconfigured.current.coreId, "core-a");
+	assert.equal(outbound.length, 0);
+	assert.equal(coreA.connections(), 1);
+
+	await writeFixtureFile(join(user, "config.yaml"), `serverHubUrl: ${selfUrl}\n`);
+	assert.equal((await reloadAt(active.address, nativeFetch)).ok, true);
+	const learned = await waitForSelection(active.address, (snapshot) => snapshot.servers !== null, nativeFetch);
+	assert.deepEqual(learned.servers, reachable.servers);
+	const summary = await nativeFetch(`${active.address}/api/workspaces/summaries?refresh=1`);
+	assert.equal(summary.status, 200);
+	assert.equal(((await summary.json()) as WorkspaceSummaries).servers?.[1]?.status, "available");
+	assert.ok(outbound.includes(`${peer.address}/api/workspace/summary`));
+	assert.equal(coreA.connections(), 1);
+	assert.equal(coreB.connections(), 0);
+
+	const { current, servers } = await agents();
+	assert.deepEqual(
+		outbound.sort(),
+		[
+			`${peer.address}/api/workspace/agents`,
+			`${legacyUrl}api/workspace/agents`,
+			`${noMatchUrl}api/workspace/agents`,
+		].sort(),
+	);
+	assert.ok(coreA.connections() >= 1 && coreA.connections() <= 2);
+	assert.equal(coreB.connections(), 1);
+	assert.equal(current.status, "available");
+	assert.equal(current.coreId, "core-a");
+	assert.deepEqual(current.agents, [{ address: "t1", tabId: "tab", tabName: "First", kind: "Pi", state: "idle" }]);
+	assert.ok(servers);
+	assert.deepEqual(
+		servers.map(({ id, name, url }) => ({ id, name, url })),
+		registrations,
+	);
+	assert.deepEqual(servers[0], { ...registrations[0], status: "available", observation: current, error: null });
+	const remote = servers[1];
+	assert.ok(remote);
+	assert.equal(remote.status, "available");
+	assert.equal(remote.observation.status, "available");
+	assert.equal(remote.observation.coreId, "core-b");
+	assert.deepEqual(remote.observation.agents, current.agents);
+	for (const entry of servers.slice(2, 4)) {
+		assert.equal(entry.status, "unavailable");
+		assert.equal(entry.observation, null);
+		assert.ok(entry.error && entry.error.length <= 320);
+		assert.doesNotMatch(entry.error, /private/);
+	}
+	assert.deepEqual(servers[4], { ...registrations[4], status: "available", observation: noMatch, error: null });
+	assert.deepEqual(await readSelection(active.address, nativeFetch), learned);
+	assert.deepEqual(await readHub(active.address, nativeFetch), reachable);
+
+	block = true;
+	const pending = nativeFetch(url).catch(() => undefined);
+	const response = await stalled.promise;
+	assert.ok(response.socket);
+	const closed = once(response.socket, "close", { signal: AbortSignal.timeout(1500) });
+	await Promise.all([active.close(), closed, pending]);
+	assert.equal(response.writableEnded, false);
+});
 
 test("workspace summaries read only selected peers and refresh only the active workspace", {
 	timeout: 15_000,

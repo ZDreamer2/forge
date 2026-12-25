@@ -61,6 +61,7 @@ test("HTTP page and API operations have consistent routing failures", async (t) 
 			"/api/issues/current/chunk-plans",
 			"/api/issues/current/documents",
 			"/api/workspace/agents",
+			"/api/workspaces/agents",
 			"/api/workspace/summary",
 			"/api/workspaces/summaries",
 		]) {
@@ -94,6 +95,7 @@ test("HTTP page and API operations have consistent routing failures", async (t) 
 		"/changes",
 		"/api/unknown",
 		"/api/workspace/agents/extra",
+		"/api/workspaces/agents/extra",
 		"/api/workspace/summary/extra",
 		"/api/workspaces/summaries/extra",
 		"/api/current-issue",
@@ -121,6 +123,7 @@ test("HTTP page and API operations have consistent routing failures", async (t) 
 		"/prototype/index.html",
 		"/api/workspace",
 		"/api/workspace/agents",
+		"/api/workspaces/agents",
 		"/api/workspace/summary",
 		"/api/workspaces/summaries",
 		"/api/changes",
@@ -221,6 +224,10 @@ test("access rejection precedes all paths and unexpected failures reveal no diag
 	let summaryReads = 0;
 	let agentReads = 0;
 	const app = createTestHttpApp({
+		readCrossWorkspaceAgents: async () => {
+			agentReads++;
+			throw new Error("Unexpected cross-workspace agents read");
+		},
 		readWorkspaceAgents: async () => {
 			agentReads++;
 			throw new Error("Unexpected workspace agents read");
@@ -284,6 +291,8 @@ test("access rejection precedes all paths and unexpected failures reveal no diag
 		"/api/workspace",
 		"/api/workspace/agents",
 		"/api/workspace/agents/extra",
+		"/api/workspaces/agents",
+		"/api/workspaces/agents/extra",
 		"/api/workspace/summary",
 		"/api/workspace/summary/extra",
 		"/api/workspaces/summaries",

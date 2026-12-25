@@ -78,6 +78,16 @@ export type WorkspaceAgents =
 			readonly diagnostic: string;
 	  };
 
+export type CrossWorkspaceAgentsEntry = { readonly id: string; readonly name: string; readonly url: string } & (
+	| { readonly status: "available"; readonly observation: WorkspaceAgents; readonly error: null }
+	| { readonly status: "unavailable"; readonly observation: null; readonly error: string }
+);
+
+export type CrossWorkspaceAgents = {
+	readonly current: WorkspaceAgents;
+	readonly servers: readonly CrossWorkspaceAgentsEntry[] | null;
+};
+
 export type WorkspaceSummary = {
 	currentIssue: CurrentIssueContext;
 	outgoingCommits: WorkspaceOutgoingCommits;

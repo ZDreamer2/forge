@@ -18,7 +18,7 @@ import { type CurrentIssueRouteDeps, resolveWorkspaceGuidance } from "../compone
 import { createIssueDocuments } from "../components/issue-documents/index.ts";
 import { createSelectedHub, createServerHub, type SelectedHubSource } from "../components/server-hub/index.ts";
 import { AnalysisHandlerError, createTreeAnalyzer } from "../components/tree-analysis/index.ts";
-import { createWorkspaceAgents } from "../components/workspace-agents/index.ts";
+import { createCrossWorkspaceAgents, createWorkspaceAgents } from "../components/workspace-agents/index.ts";
 import { loadWorkspaceConfig, rootedCodebases } from "../components/workspace-config/index.ts";
 import { resolveRepositories } from "../components/workspace-repositories/index.ts";
 import { createWorkspaceSummaries, createWorkspaceSummary } from "../components/workspace-summary/index.ts";
@@ -170,9 +170,12 @@ export async function start(options: Options) {
 	}
 	const selectedHub = createSelectedHub({ source: selectedSource() });
 	const inspectCurrentIssue = () => resolveCurrentIssue(config.root, configuration.observeCurrentIssue());
-	const workspaceSummaries = createWorkspaceSummaries({
+	const peerTargets = {
 		selfUrl: `http://127.0.0.1:${config.port}/`,
 		inspectTargets: () => selectedHub.inspect().servers,
+	};
+	const workspaceSummaries = createWorkspaceSummaries({
+		...peerTargets,
 		inspectCurrentIssue,
 		readOutgoingCommits: workspaceSummary.readOutgoingCommits,
 	});
@@ -192,6 +195,10 @@ export async function start(options: Options) {
 		return result;
 	}
 	const workspaceAgents = createWorkspaceAgents({ root: config.root, herdrCore: config.herdrCore });
+	const crossWorkspaceAgents = createCrossWorkspaceAgents({
+		...peerTargets,
+		readWorkspaceAgents: workspaceAgents.readWorkspaceAgents,
+	});
 	let listener: Awaited<ReturnType<typeof createListener>> | undefined;
 	try {
 		const app = createHttpApp({
@@ -203,6 +210,7 @@ export async function start(options: Options) {
 			listChunkPlans: (signal, context) => chunkPlans.list(context, signal),
 			inspectCurrentIssue,
 			readWorkspaceAgents: workspaceAgents.readWorkspaceAgents,
+			readCrossWorkspaceAgents: crossWorkspaceAgents.readCrossWorkspaceAgents,
 			readWorkspaceSummaries: workspaceSummaries.readWorkspaceSummaries,
 			readOutgoingCommits: workspaceSummary.readOutgoingCommits,
 			listIssueChoices: (clientSignal) =>
@@ -264,6 +272,7 @@ export async function start(options: Options) {
 					gitLabLinkRequests.close(),
 					catalogRequests.close(),
 					issueDocumentRequests.close(),
+					crossWorkspaceAgents.close(),
 					workspaceAgents.close(),
 					workspaceSummaries.close(),
 					workspaceSummary.close(),
@@ -293,6 +302,7 @@ export async function start(options: Options) {
 			gitLabLinkRequests.close(),
 			catalogRequests.close(),
 			issueDocumentRequests.close(),
+			crossWorkspaceAgents.close(),
 			workspaceAgents.close(),
 			workspaceSummaries.close(),
 			workspaceSummary.close(),

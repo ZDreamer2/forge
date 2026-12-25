@@ -39,6 +39,10 @@ export function createTestHttpApp(overrides: Partial<HttpAppDeps> = {}) {
 		},
 		inspectCurrentIssue,
 		readOutgoingCommits,
+		readCrossWorkspaceAgents: async () => ({
+			current: { status: "available", observedAt: new Date(0).toISOString(), coreId: "core", agents: [] },
+			servers: null,
+		}),
 		readWorkspaceAgents: async () => ({
 			status: "available",
 			observedAt: new Date(0).toISOString(),
