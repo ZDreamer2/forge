@@ -154,7 +154,14 @@ async function installedServer(
 ) {
 	// Ignore ambient configuration and module injection: only the installed package supplies runtime code.
 	// biome-ignore lint/style/noProcessEnv: subprocess fixture explicitly sanitizes the inherited execution environment.
-	const { NODE_PATH: _nodePath, NODE_OPTIONS: _nodeOptions, ...environment } = process.env;
+	const inherited = process.env;
+	const {
+		NODE_PATH: _nodePath,
+		NODE_OPTIONS: _nodeOptions,
+		HC_SOCKET: _socket,
+		HC_SESSION: _session,
+		...environment
+	} = inherited;
 	const xdgDirectory = mkdtempSync(join(temporary, "user-config-"));
 	const userConfigDirectory = join(xdgDirectory, "zd-forge");
 	if (options.serverHubConfiguration !== undefined) {
@@ -169,6 +176,9 @@ async function installedServer(
 			...environment,
 			BC_AI_AGENT_DEV_NAME: "Browser",
 			XDG_CONFIG_HOME: xdgDirectory,
+			// An unset runtime directory would still let Herdr discover the host's /run/user socket.
+			XDG_RUNTIME_DIR: xdgDirectory,
+			XDG_STATE_HOME: xdgDirectory,
 			ZD_AI_FORGE_WORKSPACE_GUIDE: "",
 			ZD_AI_FORGE_PORT: String(port),
 		},
@@ -382,6 +392,9 @@ codebases:
 					{ path: "not-cloned", status: "missing" },
 				],
 			});
+			const agents = await request("/api/workspace/agents");
+			assert.equal(agents.status, 200);
+			assert.equal(((await agents.json()) as { status: string }).status, "core_unavailable");
 			assert.equal((await request("/api/server-hub/servers")).status, 404);
 			const reload = () =>
 				request("/api/configuration/reload", {

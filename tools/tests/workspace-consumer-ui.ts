@@ -14,7 +14,9 @@ import { dirname, join } from "node:path";
 import { type Browser, chromium, type Locator, type Page, type Request } from "playwright";
 import type {
 	AnalysisWireNode,
+	CrossWorkspaceAgents,
 	ServerHubSelection,
+	WorkspaceAgents,
 	WorkspaceAnalysis,
 	WorkspaceSummaries,
 	WorkspaceSummary,
@@ -883,6 +885,28 @@ async function verifyInstalledSwitcher(browser: Browser, address: string, worksp
 			error: null,
 			stale: false,
 		};
+		const empty: WorkspaceAgents = { status: "available", observedAt: observed.checkedAt, coreId: "core", agents: [] };
+		const tabName = "LongAgentTabName".repeat(5);
+		const busy: WorkspaceAgents = {
+			...empty,
+			agents: [
+				{ address: "pane-1", tabId: "1", tabName: "Build", kind: null, state: "working" },
+				{ address: "pane-2", tabId: "2", tabName, kind: "Reviewer", state: "blocked" },
+			],
+		};
+		await page.route(`${address}/api/workspace/agents`, (route) => route.fulfill({ json: empty }));
+		await page.route(`${address}/api/workspaces/agents`, (route) => {
+			const json: CrossWorkspaceAgents = {
+				current: empty,
+				servers: (snapshot.servers ?? []).map(({ id, name, url }, index) => {
+					if (index === 6) {
+						return { id, name, url, status: "unavailable", observation: null, error: "Peer offline" };
+					}
+					return { id, name, url, status: "available", observation: index === 0 ? busy : empty, error: null };
+				}),
+			};
+			return route.fulfill({ json });
+		});
 		const issueName = `123-${"LongIssueDirectory".repeat(5)}`;
 		const repoPath = `packages/${"LongRepositoryName".repeat(4)}`;
 		const current: WorkspaceSummary = {
@@ -978,7 +1002,24 @@ async function verifyInstalledSwitcher(browser: Browser, address: string, worksp
 		assert.match((await unavailable.getAttribute("aria-label")) ?? "", /unavailable.*stale/i);
 		assert.match(await links.nth(3).innerText(), /unknown.*stale/is);
 		assert.match(await unavailable.innerText(), /unavailable.*stale/is);
+		const agents = rail.getByRole("region", { name: "Agents", exact: true });
+		const blocked = agents.getByText(`First destination / ${tabName}`);
+		await blocked.waitFor();
+		const mark = links.first().locator('[data-activity="blocked"]');
+		assert.equal(await mark.innerText(), "!");
+		assert.match((await links.nth(1).getAttribute("aria-label")) ?? "", /No agents/);
+		assert.equal(await unavailable.getByText("?", { exact: true }).count(), 1);
+		const contentX = (link: Locator, name: string) =>
+			link.getByText(name).evaluate((element) => element.getBoundingClientRect().x);
+		const firstX = await contentX(links.first(), "First destination");
+		assert.equal(await contentX(links.nth(1), "Second <literal>"), firstX);
+		assert.equal(await contentX(unavailable, "Last destination"), firstX);
+		for (const link of await links.all()) assert.equal(await link.getAttribute("title"), null);
+		assert.equal(await links.locator("[title]").count(), 0);
+		assert.equal(await agents.locator("[title]").count(), 0);
 		await expectNoTooltip(page, links.first(), true);
+		await expectNoTooltip(page, mark);
+		await expectNoTooltip(page, blocked);
 		assert.equal(
 			await rail.locator("img").evaluate((image) => "naturalWidth" in image && Number(image.naturalWidth) > 0),
 			true,
@@ -1061,11 +1102,12 @@ async function verifyInstalledSwitcher(browser: Browser, address: string, worksp
 		await page.waitForFunction(
 			(element) => {
 				const bounds = element?.getBoundingClientRect();
-				return bounds && bounds.top >= 0 && bounds.bottom <= 180;
+				return bounds && bounds.top < 180 && bounds.bottom > 0;
 			},
-			await unavailable.elementHandle(),
+			await agents.elementHandle(),
 		);
-		assert.deepEqual(await workingGeometry(page), short, "Scrolling destinations does not move review panes");
+		assert.deepEqual(await workingGeometry(page), short, "Scrolling to Agents does not move review panes");
+		await unavailable.scrollIntoViewIfNeeded();
 		assert.equal(reads, 1, "Resize and collapse reuse the initial snapshot");
 		assert.equal(await unavailable.getAttribute("href"), destination);
 		assert.equal(
@@ -1108,6 +1150,22 @@ async function verifyInstalledSwitcher(browser: Browser, address: string, worksp
 		assert.ok((await active.innerText()).includes(workspaceName));
 		assert.doesNotMatch(await local.innerText(), /0/);
 		await checkSummaryGeometry(navigation, active, local);
+		await blocked.scrollIntoViewIfNeeded();
+		assert.ok(
+			await blocked.evaluate((element) => {
+				const bounds = element.getBoundingClientRect();
+				const style = element.ownerDocument.defaultView.getComputedStyle(element);
+				return (
+					bounds.height > 2 * Number.parseFloat(style.fontSize) &&
+					element.scrollWidth <= element.clientWidth &&
+					element.scrollHeight <= element.clientHeight &&
+					bounds.left >= 0 &&
+					bounds.right <= 320
+				);
+			}),
+			"Long agent tab names wrap within the narrow overlay",
+		);
+		assert.ok(await agents.evaluate((element) => element.scrollWidth <= element.clientWidth));
 		await local.click();
 		await navigation.getByText("local", { exact: true }).waitFor();
 		await page.setViewportSize(wideViewport);
@@ -2525,6 +2583,8 @@ export async function verifyInstalledUi(
 		);
 		assert.ok(
 			apiRequests.includes("/api/workspace") &&
+				apiRequests.includes("/api/workspace/agents") &&
+				apiRequests.includes("/api/workspaces/agents") &&
 				apiRequests.includes("/api/workspaces/summaries") &&
 				apiRequests.includes("/api/changes/analysis") &&
 				apiRequests.includes("/api/changes/file/content"),
@@ -2533,6 +2593,8 @@ export async function verifyInstalledUi(
 			apiRequests.every(
 				(path) =>
 					path === "/api/workspace" ||
+					path === "/api/workspace/agents" ||
+					path === "/api/workspaces/agents" ||
 					path === "/api/workspaces/summaries" ||
 					path === "/api/changes/analysis" ||
 					path === "/api/changes/file" ||
@@ -2555,7 +2617,9 @@ export async function verifyInstalledUi(
 				(request) =>
 					!(
 						request.error === "net::ERR_ABORTED" &&
-						(new URL(request.url).pathname === "/api/workspaces/summaries" ||
+						(new URL(request.url).pathname === "/api/workspace/agents" ||
+							new URL(request.url).pathname === "/api/workspaces/agents" ||
+							new URL(request.url).pathname === "/api/workspaces/summaries" ||
 							new URL(request.url).pathname === "/api/changes/file" ||
 							new URL(request.url).pathname === "/api/changes/file/content" ||
 							(new URL(request.url).pathname.startsWith("/assets/") &&

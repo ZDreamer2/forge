@@ -121,6 +121,9 @@
 	border: 1px solid #89928c;
 	border-radius: 50%;
 }
+.dot:not([data-status]) {
+	visibility: hidden;
+}
 .dot[data-status="reachable"] {
 	border-color: #588464;
 	background: #588464;
@@ -141,6 +144,56 @@
 }
 .feedback[data-warning="true"] {
 	color: #906c29;
+}
+.mark {
+	flex: 0 0 14px;
+	text-align: center;
+	font-size: 15px;
+	font-weight: 700;
+	color: #67736d;
+}
+.mark[data-activity="blocked"] {
+	color: #995209;
+}
+.mark[data-activity="error"] {
+	color: #b13636;
+}
+.mark[data-activity="done"] {
+	color: #257040;
+}
+.mark[data-activity="working"] {
+	color: #30679b;
+}
+.agents {
+	border-top: 1px solid #dfe5e1;
+	margin-top: 12px;
+	overflow-wrap: anywhere;
+}
+.agents ul {
+	list-style: none;
+	padding: 0;
+}
+.agents ul:not(.summaryNotice) {
+	margin: 0;
+}
+.agents li + li {
+	margin-top: 4px;
+}
+.agent {
+	display: flex;
+	align-items: center;
+	gap: 9px;
+	padding: 4px 10px;
+	line-height: 17px;
+	font-weight: 600;
+	color: #384741;
+	white-space: pre-wrap;
+}
+.agent small {
+	display: block;
+	font-weight: 400;
+	font-size: 11px;
+	color: #50665a;
 }
 .tooltip {
 	width: 300px;

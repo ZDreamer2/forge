@@ -3,6 +3,7 @@ import { ActionIcon, Tooltip } from "@mantine/core";
 import { type Ref, useState } from "react";
 import emblem from "../../Internal/Assets/forge-emblem.svg";
 import { useWorkspaceSummaries } from "../../Lib/WorkspaceSummariesData/WorkspaceSummariesData";
+import { activity, sidebarAgents, workspaceActivity } from "./Internal/agents";
 import {
 	availabilityText,
 	baseUrl,
@@ -14,6 +15,7 @@ import {
 	resumeUrl,
 } from "./Internal/destination";
 import { useServerHubSelection } from "./Lib/ServerHubData/ServerHubData";
+import { useWorkspaceAgents } from "./Lib/WorkspaceAgentsData/WorkspaceAgentsData";
 import styles from "./WorkspaceSidebar.module.css";
 
 type Props = {
@@ -37,6 +39,8 @@ export function WorkspaceSidebar({
 	const summaries = useWorkspaceSummaries();
 	const servers = inspection.data?.servers ?? [];
 	const current = baseUrl(window.location.href);
+	const agents = useWorkspaceAgents();
+	const { lookup, rows, failures, emptyMessage } = sidebarAgents(agents, inspection, current, workspaceName);
 	const { message, detail, warning } = hubStatus(inspection);
 	const showLocal = !inspection.isPending && !servers.some(({ url }) => baseUrl(url) === current);
 	function navigate(event: React.MouseEvent<HTMLAnchorElement>) {
@@ -78,6 +82,7 @@ export function WorkspaceSidebar({
 						name={workspaceName}
 						url={current}
 						active
+						indicator={workspaceActivity(lookup(current))}
 						summary={summaries.data?.current}
 						onClick={navigate}
 					/>
@@ -91,12 +96,51 @@ export function WorkspaceSidebar({
 							url={url}
 							availability={availability}
 							active={active}
+							indicator={workspaceActivity(lookup(url, id))}
 							summary={active ? summaries.data?.current : matchingSummary(summaries.data, id, url)}
 							onClick={navigate}
 						/>
 					);
 				})}
 			</nav>
+			<section className={styles.agents} aria-label="Agents">
+				<h2>Agents</h2>
+				{agents.notice && (
+					<span className={styles.summaryNotice} role="status">
+						{agents.notice}
+					</span>
+				)}
+				{emptyMessage && <span className={styles.feedback}>{emptyMessage}</span>}
+				{rows.length > 0 && (
+					<ul>
+						{rows.map(({ key, workspace, tabName, kind, state }) => (
+							<li key={key} className={styles.agent}>
+								<span className={styles.mark} data-activity={state} aria-hidden="true">
+									{activity[state].mark}
+								</span>
+								<div>
+									<span>
+										{workspace} / {tabName}
+									</span>
+									<small>
+										{kind !== null && `${kind} · `}
+										{activity[state].label}
+									</small>
+								</div>
+							</li>
+						))}
+					</ul>
+				)}
+				{failures.length > 0 && (
+					<ul aria-label="Agent discovery failures" className={styles.summaryNotice}>
+						{failures.map(({ url, workspace, diagnostic }) => (
+							<li key={url}>
+								<strong>{workspace}</strong>: <span>{diagnostic}</span>
+							</li>
+						))}
+					</ul>
+				)}
+			</section>
 		</aside>
 	);
 }
@@ -106,11 +150,12 @@ type RowProps = {
 	url: string;
 	availability?: ServerHubAvailability;
 	active: boolean;
+	indicator: ReturnType<typeof workspaceActivity>;
 	summary: WorkspaceSummary | string | undefined;
 	onClick: React.MouseEventHandler<HTMLAnchorElement>;
 };
 
-function WorkspaceRow({ name, url, availability, active, summary, onClick }: RowProps) {
+function WorkspaceRow({ name, url, availability, active, indicator, summary, onClick }: RowProps) {
 	const [expanded, setExpanded] = useState(false);
 	const status = availability && availabilityText(availability);
 	const outgoing =
@@ -125,16 +170,17 @@ function WorkspaceRow({ name, url, availability, active, summary, onClick }: Row
 				onClick={onClick}
 				className={styles.destination}
 				aria-current={active ? "page" : undefined}
-				aria-label={[name, status, issue].filter(Boolean).join(" · ")}
+				aria-label={[name, status, issue, indicator?.label].filter(Boolean).join(" · ")}
 			>
-				{availability && (
-					<span
-						className={styles.dot}
-						data-status={availability.status}
-						data-stale={availability.stale}
-						aria-hidden="true"
-					/>
-				)}
+				<span className={styles.mark} data-activity={indicator?.state} aria-hidden="true">
+					{indicator?.mark}
+				</span>
+				<span
+					className={styles.dot}
+					data-status={availability?.status}
+					data-stale={availability?.stale}
+					aria-hidden="true"
+				/>
 				<span>
 					{name}
 					{availability && (availability.status !== "reachable" || availability.stale) && <small>{status}</small>}

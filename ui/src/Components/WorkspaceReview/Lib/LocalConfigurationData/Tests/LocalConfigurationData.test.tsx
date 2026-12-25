@@ -8,7 +8,9 @@ import type { PropsWithChildren } from "react";
 import { expect, it, vi } from "vitest";
 import {
 	configurationReloadResult,
+	crossWorkspaceAgentsResult,
 	emptyWorkspaceSummariesHandler,
+	workspaceAgentsResult,
 	workspaceSummariesResult,
 } from "../../../../../Lib/Testing/Testing";
 import { ForgeTheme } from "../../../../ForgeTheme/ForgeTheme";
@@ -275,6 +277,8 @@ it("retires a pre-reload catalog read and publishes the accepted catalog without
 	const fetch = vi.spyOn(globalThis, "fetch").mockImplementation(async (input, options) => {
 		const url = new URL(String(input));
 		if (url.pathname === "/api/configuration/reload") return Response.json(configurationReloadResult());
+		if (url.pathname === "/api/workspace/agents") return Response.json(workspaceAgentsResult());
+		if (url.pathname === "/api/workspaces/agents") return Response.json(crossWorkspaceAgentsResult());
 		if (url.pathname === "/api/workspaces/summaries") return Response.json(workspaceSummariesResult());
 		if (url.pathname === "/api/server-hub/selection") {
 			if (++hubCalls === 2) return slowHub.promise;

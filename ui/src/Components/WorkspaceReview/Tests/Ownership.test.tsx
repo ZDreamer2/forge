@@ -8,6 +8,7 @@ import { http } from "msw";
 import { expect, it, vi } from "vitest";
 import {
 	configurationReloadHandler,
+	emptyWorkspaceAgentsHandlers,
 	emptyWorkspaceSummariesHandler,
 	fileHandler,
 	noChunkPlansHandler,
@@ -370,6 +371,7 @@ it("coordinates both public data owners while retaining filters, disclosure, sel
 	]);
 	suite.createHttpScenario(
 		unconfiguredHubHandler(),
+		...emptyWorkspaceAgentsHandlers(),
 		emptyWorkspaceSummariesHandler(),
 		noCurrentIssueHandler(),
 		noChunkPlansHandler(),
@@ -654,6 +656,7 @@ it("retains independent sidebar preferences through temporary bounds and restore
 	const user = userEvent.setup();
 	const facts = analysis([node(".")]);
 	suite.createHttpScenario(
+		...emptyWorkspaceAgentsHandlers(),
 		emptyWorkspaceSummariesHandler(),
 		noCurrentIssueHandler(),
 		noChunkPlansHandler(),
@@ -745,6 +748,7 @@ it("keeps resizing usable when storage access, reads or writes are blocked", asy
 	const user = userEvent.setup();
 	const facts = analysis([node(".")]);
 	suite.createHttpScenario(
+		...emptyWorkspaceAgentsHandlers(),
 		emptyWorkspaceSummariesHandler(),
 		noCurrentIssueHandler(),
 		noChunkPlansHandler(),

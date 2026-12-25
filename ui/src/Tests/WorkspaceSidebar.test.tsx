@@ -1,8 +1,11 @@
 // @vitest-environment jsdom
 import type {
 	AnalysisWireNode,
+	CrossWorkspaceAgentsEntry,
 	ServerHubSelection,
 	ServerHubServers,
+	WorkspaceAgent,
+	WorkspaceAgents,
 	WorkspaceAnalysis,
 	WorkspaceIdentity,
 	WorkspaceSummaries,
@@ -17,11 +20,14 @@ import App from "../App";
 import {
 	configurationReloadHandler,
 	configurationReloadResult,
+	crossWorkspaceAgentsResult,
+	emptyWorkspaceAgentsHandlers,
 	emptyWorkspaceSummariesHandler,
 	fileHandler,
 	noChunkPlansHandler,
 	noCurrentIssueHandler,
 	unconfiguredHubHandler,
+	workspaceAgentsResult,
 } from "../Lib/Testing/Testing";
 
 vi.mock(
@@ -100,6 +106,7 @@ function summary(
 }
 function reviewHandlers() {
 	return [
+		...emptyWorkspaceAgentsHandlers(),
 		emptyWorkspaceSummariesHandler(),
 		noCurrentIssueHandler(),
 		noChunkPlansHandler(),
@@ -114,6 +121,31 @@ function switcher() {
 }
 function sidebar() {
 	return within(screen.getByRole("complementary", { name: "Workspace navigation" }));
+}
+function agents() {
+	return within(sidebar().getByRole("region", { name: "Agents" }));
+}
+const localUrl = "http://localhost/api/workspace/agents";
+const crossUrl = "http://localhost/api/workspaces/agents";
+function agent(tabName: string, state: WorkspaceAgent["state"], kind: string | null = "Agent"): WorkspaceAgent {
+	return { address: `pane-${tabName}`, tabId: `tab-${tabName}`, tabName, kind, state };
+}
+function observed(entry: ReturnType<typeof server>, observation: WorkspaceAgents): CrossWorkspaceAgentsEntry {
+	return { ...entry, status: "available", observation, error: null };
+}
+async function withPolling(run: (advance: (ms: number) => Promise<void>) => Promise<void>) {
+	const visibility = vi.spyOn(document, "visibilityState", "get").mockReturnValue("visible");
+	// Advance only QueryObserver intervals; MSW and React scheduling stay real.
+	vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+	try {
+		await run(async (ms) => {
+			await act(() => vi.advanceTimersByTimeAsync(ms));
+		});
+	} finally {
+		vi.useRealTimers();
+		visibility.mockRestore();
+		document.dispatchEvent(new Event("visibilitychange"));
+	}
 }
 function header() {
 	return within(document.querySelector("header[data-workspace-header]") as HTMLElement);
@@ -154,7 +186,7 @@ it("preserves literal registration order and exact URL matches, refreshing only 
 	const client = suite.createQueryClient();
 	const mounted = render(<App queryClient={client} env="test" />);
 	await screen.findByRole("button", { name: "Select a.ts", pressed: true });
-	await switcher().findByRole("link", { name: /Duplicate current.*No current issue/ });
+	await switcher().findByRole("link", { name: /Duplicate current.*No current issue · No agents/ });
 	const links = switcher().getAllByRole("link");
 	expect(links).toHaveLength(entries.length);
 	for (const [index, link] of links.entries()) {
@@ -163,7 +195,8 @@ it("preserves literal registration order and exact URL matches, refreshing only 
 			index === 3 ? "http://localhost/other?resume=1" : new URL("?resume=1", entries[index]?.url).href,
 		);
 		const issue = index === 0 || index === 2 ? " · No current issue" : index === 3 ? " · Summary unavailable" : "";
-		expect(link).toHaveAccessibleName(`${entries[index]?.name} · Reachable${issue}`);
+		const activity = index === 0 || index === 2 ? " · No agents" : "";
+		expect(link).toHaveAccessibleName(`${entries[index]?.name} · Reachable${issue}${activity}`);
 		expect(link.getAttribute("aria-current")).toBe(index === 0 || index === 2 ? "page" : null);
 	}
 	expect(await header().findByRole("heading", { level: 1, name: identity.workspace.name })).toBeVisible();
@@ -297,11 +330,18 @@ it("keeps actual unmatched identity when filters hide the root and resolves defe
 	const user = userEvent.setup();
 	const network = suite.createHttpScenario(...reviewHandlers());
 	const pending = network.deferResponse();
-	network.use(http.get("http://localhost/api/server-hub/selection", ({ request }) => pending.handle(request)));
+	const peer = server("Discovered peer", "http://localhost:4301/");
+	network.use(
+		http.get("http://localhost/api/server-hub/selection", ({ request }) => pending.handle(request)),
+		http.get(crossUrl, () =>
+			Response.json(crossWorkspaceAgentsResult([observed(peer, workspaceAgentsResult([agent("Help", "blocked")]))])),
+		),
+	);
 	render(<App queryClient={suite.createQueryClient()} env="test" />);
 	await screen.findByRole("heading", { name: identity.workspace.name });
 	await waitFor(() => expect(pending.request).toBeDefined());
-	expect(sidebar().getByText(/loading/i)).toBeInTheDocument();
+	expect(await agents().findByText("Discovered peer / Help")).toBeVisible();
+	expect(sidebar().getByText("Loading switcher…")).toBeInTheDocument();
 	expect(switcher().queryByRole("link")).not.toBeInTheDocument();
 	await user.click(screen.getByRole("button", { name: "Code" }));
 	expect(screen.queryByRole("button", { name: "Select ." })).not.toBeInTheDocument();
@@ -310,11 +350,211 @@ it("keeps actual unmatched identity when filters hide the root and resolves defe
 		pending.release(Response.json(snapshot(null, { source: { status: "unconfigured", url: null } }))),
 	);
 	expect(await sidebar().findByText("Switcher not configured")).toBeInTheDocument();
-	const local = await switcher().findByRole("link", { name: "Actual checkout · No current issue", current: "page" });
+	const local = await switcher().findByRole("link", {
+		name: "Actual checkout · No current issue · No agents",
+		current: "page",
+	});
+	expect(switcher().getAllByRole("link")).toHaveLength(1);
+	expect(agents().getByText("Discovered peer / Help")).toBeVisible();
 	expect(local).toHaveAttribute("href", "http://localhost/?resume=1");
 	expect(local.querySelector("[data-status]")).toBeNull();
 	expect(screen.getByRole("heading", { name: identity.workspace.name })).toBeVisible();
 	expect(screen.getByRole("button", { name: "Refresh workspace" })).toBeEnabled();
+});
+
+it("orders read-only agents by attention then native order, using live activity for every self alias", async () => {
+	const user = userEvent.setup();
+	const here = server("Here", "http://localhost");
+	const alias = server("Alias", "http://localhost/");
+	const peer = server("Peer", "http://localhost:4301/");
+	const mirror = server("Mirror", "http://localhost:4301");
+	const remote = server("Remote", "http://localhost:4302/");
+	const entries = [peer, here, alias, mirror, remote];
+	const shared = agent("Zulu", "blocked", "<tool>");
+	const local = workspaceAgentsResult([
+		agent("Compile", "working"),
+		shared,
+		{ ...shared, address: "second-pane", kind: "Assistant" },
+		agent("Alpha", "blocked", null),
+		agent("Review", "done"),
+	]);
+	const stale = { ...workspaceAgentsResult([agent("Old", "idle")]), observedAt: "2025-12-31T23:59:59Z" };
+	const other = {
+		...workspaceAgentsResult([agent("Check", "error"), agent("First", "blocked"), { ...shared, state: "idle" }]),
+		observedAt: stale.observedAt,
+	};
+	const cross = crossWorkspaceAgentsResult(
+		[
+			observed(peer, other),
+			observed(here, stale),
+			observed(alias, stale),
+			observed(mirror, other),
+			observed(remote, workspaceAgentsResult([{ ...shared, tabName: "<tab>", state: "idle" }], "another-core")),
+		],
+		stale,
+	);
+	const network = suite.createHttpScenario(...reviewHandlers());
+	network.use(
+		http.get("http://localhost/api/server-hub/selection", () => Response.json(snapshot(entries))),
+		http.get(crossUrl, () => Response.json(cross)),
+		http.get(localUrl, () => Response.json(local)),
+	);
+	const live = network.deferResponse();
+	network.use(http.get(localUrl, ({ request }) => live.handle(request), { once: true }));
+	render(<App queryClient={suite.createQueryClient()} env="test" />);
+	await screen.findByRole("region", { name: "Agents" });
+	await waitFor(() => {
+		expect(live.request).toBeDefined();
+		expect(agents().getAllByRole("listitem")[2]).toHaveTextContent(/Peer \/ Zulu.*Idle/);
+	});
+	await act(async () => live.release(Response.json(local)));
+	await switcher().findByRole("link", { name: /^Here · .*Agents: Blocked/ });
+	await switcher().findByRole("link", { name: /^Remote · .*Agents: Idle/ });
+	const links = switcher().getAllByRole("link");
+	expect(links.map((link) => link.getAttribute("aria-label")?.split(" · ")[0])).toEqual(
+		entries.map(({ name }) => name),
+	);
+	for (const link of links.slice(0, 4)) {
+		expect(link).toHaveAccessibleName(/ · Agents: Blocked$/);
+		expect(link.querySelector('[data-activity="blocked"]')).toHaveTextContent("!");
+	}
+	expect(links[4]?.querySelector('[data-activity="idle"]')).toHaveTextContent("○");
+	const rows = agents().getAllByRole("listitem");
+	expect(rows).toHaveLength(8);
+	for (const [index, [mark, name, detail]] of [
+		["!", "Peer / First", "Agent · Blocked"],
+		["!", "Peer / Zulu", "<tool> · Blocked"],
+		["!", "Here / Zulu", "Assistant · Blocked"],
+		["!", "Here / Alpha", "Blocked"],
+		["×", "Peer / Check", "Agent · Error"],
+		["✓", "Here / Review", "Agent · Done"],
+		["◔", "Here / Compile", "Agent · Working"],
+		["○", "Remote / <tab>", "<tool> · Idle"],
+	].entries()) {
+		const row = rows[index];
+		expect(row?.textContent?.replace(/\s/g, "")).toBe(`${mark}${name}${detail}`.replace(/\s/g, ""));
+	}
+	expect(agents().queryByRole("button")).not.toBeInTheDocument();
+	expect(agents().queryByRole("link")).not.toBeInTheDocument();
+	await user.click(screen.getByRole("button", { name: "Quick open" }));
+	const dialog = within(await screen.findByRole("dialog", { name: "Quick open" }));
+	await user.type(dialog.getByRole("searchbox"), "Zulu");
+	expect(dialog.getByText("No matching destinations")).toBeVisible();
+});
+
+it("distinguishes discovery diagnostics, drift and confirmed emptiness across agent polls", async () => {
+	const peer = server("Peer", "http://localhost:4301/");
+	const moved = server("Moved", "http://localhost:4302/");
+	const renamed = server("Renamed", "http://localhost:4303/");
+	const entries = [peer, moved, renamed];
+	const empty = workspaceAgentsResult();
+	let current: WorkspaceAgents = workspaceAgentsResult([agent("Build", "working")]);
+	let servers: CrossWorkspaceAgentsEntry[] = [
+		{ ...peer, status: "unavailable", observation: null, error: "Peer timed out" },
+		observed({ ...moved, url: "http://localhost:4402/" }, empty),
+		observed({ ...renamed, id: "old-id" }, empty),
+	];
+	const network = suite.createHttpScenario(...reviewHandlers());
+	network.use(
+		http.get("http://localhost/api/server-hub/selection", () => Response.json(snapshot(entries))),
+		http.get(localUrl, () => Response.json(current)),
+		http.get(crossUrl, () => Response.json(crossWorkspaceAgentsResult(servers, current))),
+	);
+	await withPolling(async (advance) => {
+		render(<App queryClient={suite.createQueryClient()} env="test" />);
+		await screen.findByRole("heading", { name: identity.workspace.name });
+		expect(await agents().findByText("Actual checkout / Build")).toBeVisible();
+		const failed = await switcher().findByRole("link", { name: "Peer · Reachable · Agent discovery unavailable" });
+		expect(failed.querySelector('[data-activity="unavailable"]')).toHaveTextContent("?");
+		expect(failed.querySelector('[data-status="reachable"]')).not.toBeNull();
+		const diagnostics = () =>
+			agents()
+				.getAllByRole("listitem")
+				.map((row) => row.textContent);
+		expect(diagnostics()).toContainEqual(expect.stringMatching(/Peer.*Peer timed out/));
+		for (const entry of [moved, renamed]) {
+			const link = switcher().getByRole("link", { name: `${entry.name} · Reachable` });
+			expect(link.querySelector("[data-activity]")).toBeNull();
+		}
+		for (const [status, diagnostic] of [
+			["core_unavailable", "Core disconnected"],
+			["metadata_unavailable", "Missing layout"],
+			["no_match", "No matching checkout"],
+			["ambiguous_match", "Multiple matching folders"],
+		] as const) {
+			current = { status, diagnostic, observedAt: empty.observedAt };
+			await advance(2_000);
+			await waitFor(() => expect(screen.getByRole("region", { name: "Agents" })).toHaveTextContent(diagnostic));
+			expect(diagnostics()).toContainEqual(expect.stringContaining("Actual checkout"));
+			expect(switcher().getByRole("link", { name: /^Actual checkout .*Agent discovery unavailable/ })).toBeVisible();
+			expect(agents().queryByText("No active agents")).not.toBeInTheDocument();
+		}
+		current = empty;
+		servers = [observed(peer, empty), ...servers.slice(1)];
+		await advance(5_000);
+		expect(await agents().findByText("Agent coverage incomplete")).toBeVisible();
+		expect(agents().queryByText("No active agents")).not.toBeInTheDocument();
+		servers = entries.map((entry) => observed(entry, empty));
+		await advance(5_000);
+		expect(await agents().findByText("No active agents")).toBeVisible();
+		for (const link of switcher().getAllByRole("link")) {
+			expect(link).toHaveAccessibleName(/ · No agents$/);
+			expect(link.querySelector('[data-activity="empty"]')).toBeEmptyDOMElement();
+		}
+	});
+});
+
+it("refreshes review independently of pending peers and retains live registered activity across 503s", async () => {
+	const user = userEvent.setup();
+	const entries = [server("Here", "http://localhost/"), server("Peer", "http://localhost:4301/")];
+	const network = suite.createHttpScenario(...reviewHandlers());
+	const aggregate = network.deferResponse();
+	let localReads = 0;
+	let crossReads = 0;
+	let reloads = 0;
+	network.use(
+		http.get("http://localhost/api/server-hub/selection", () => Response.json(snapshot(entries))),
+		http.post("http://localhost/api/configuration/reload", () => {
+			reloads++;
+			return Response.json(configurationReloadResult());
+		}),
+		http.get(localUrl, () => {
+			localReads++;
+			if (localReads > 2) return new Response(null, { status: 503 });
+			return Response.json(workspaceAgentsResult(localReads === 1 ? [] : [agent("Live", "working")]));
+		}),
+		http.get(crossUrl, ({ request }) => {
+			crossReads++;
+			return aggregate.handle(request);
+		}),
+	);
+	await withPolling(async (advance) => {
+		render(<App queryClient={suite.createQueryClient()} env="test" />);
+		await screen.findByRole("link", { name: /^Here · .*No agents/ });
+		expect(agents().getByText("Loading agents…")).toBeVisible();
+		expect(switcher().getByRole("link", { name: "Peer · Reachable" }).querySelector("[data-activity]")).toBeNull();
+		const refresh = header().getByRole("button", { name: "Refresh workspace" });
+		await waitFor(() => expect(refresh).toBeEnabled());
+		await user.click(refresh);
+		await waitFor(() => {
+			expect(reloads).toBe(1);
+			expect(refresh).toBeEnabled();
+		});
+		expect([localReads, crossReads]).toEqual([1, 1]);
+		expect(aggregate.state).toBe("pending");
+		await advance(2_000);
+		expect(await agents().findByText("Actual checkout / Live")).toBeVisible();
+		expect(switcher().getByRole("link", { name: /^Here · .*Agents: Working/ })).toBeVisible();
+		await act(async () => aggregate.release(new Response(null, { status: 503 })));
+		expect(await agents().findByText("Peer agents unavailable")).not.toHaveAttribute("data-warning", "true");
+		expect(agents().getByText("Actual checkout / Live")).toBeVisible();
+		await advance(2_000);
+		expect(await agents().findByText("Agent activity may be stale")).not.toHaveAttribute("data-warning", "true");
+		expect(agents().getByText("Actual checkout / Live")).toBeVisible();
+		expect(refresh).toBeEnabled();
+		await user.click(screen.getByRole("button", { name: "Select a.ts" }));
+		expect(await screen.findByRole("button", { name: "Select a.ts", pressed: true })).toBeEnabled();
+	});
 });
 
 it("discloses each workspace's outgoing details without navigating or dismissing the narrow overlay", async () => {
@@ -371,7 +611,8 @@ it("discloses each workspace's outgoing details without navigating or dismissing
 	await user.click(await screen.findByRole("button", { name: "Show sidebar" }));
 	const toggle = (name: string) => switcher().getByRole("button", { name: `Outgoing commits for ${name}` });
 	const local = await switcher().findByRole("button", { name: "Outgoing commits for Actual checkout" });
-	expect(switcher().getAllByRole("link")[0]).toHaveAccessibleName("Actual checkout · No current issue");
+	await switcher().findByRole("link", { name: /No agents/ });
+	expect(switcher().getAllByRole("link")[0]).toHaveAccessibleName("Actual checkout · No current issue · No agents");
 	expect(switcher().getByRole("link", { name: "Peer · Reachable · 42-New (stale)" })).toHaveTextContent(
 		"42-New (stale)",
 	);
@@ -420,7 +661,8 @@ it("contains summary failures separately from hub feedback and recovers retained
 	);
 	render(<App queryClient={suite.createQueryClient()} env="test" />);
 	await screen.findByText("Workspace summaries unavailable");
-	expect(await switcher().findByRole("link", { name: "Actual checkout" })).toBeVisible();
+	expect(await switcher().findByRole("link", { name: "Actual checkout · No agents" })).toBeVisible();
+	expect(await agents().findByText("No active agents")).toBeVisible();
 	expect(sidebar().getByText("Switcher not configured")).toBeVisible();
 	async function refresh(fail: boolean) {
 		failed = fail;
@@ -429,7 +671,7 @@ it("contains summary failures separately from hub feedback and recovers retained
 		await user.click(button);
 	}
 	await refresh(false);
-	const local = await switcher().findByRole("link", { name: "Actual checkout · No current issue" });
+	const local = await switcher().findByRole("link", { name: "Actual checkout · No current issue · No agents" });
 	expect(sidebar().queryByText("Workspace summaries unavailable")).not.toBeInTheDocument();
 	await refresh(true);
 	expect(await sidebar().findByText("Workspace summaries are stale")).not.toHaveAttribute("data-warning", "true");
@@ -497,6 +739,8 @@ it("distinguishes waiting, an empty list, unavailable configuration and old-serv
 		const mounted = render(<App queryClient={suite.createQueryClient()} env="test" />);
 		await screen.findByRole("heading", { name: identity.workspace.name });
 		await sidebar().findByText(scenario.label);
+		expect(await agents().findByText("Agent coverage incomplete")).toBeVisible();
+		expect(agents().queryByText("No active agents")).not.toBeInTheDocument();
 		expect(sidebar().queryByText("Switcher not configured")).not.toBeInTheDocument();
 		expect(screen.getByRole("button", { name: "Select a.ts" })).toBeEnabled();
 		expect(sidebar().queryByRole("button", { name: /refresh|retry/i })).not.toBeInTheDocument();
@@ -581,7 +825,9 @@ it("reconciles an external issue switch while collapsed without replacing the op
 	expect(screen.getByRole("button", { name: "Select b.ts", pressed: true })).toBeVisible();
 	await user.keyboard("{Escape}");
 	await user.click(header().getByRole("button", { name: "Show sidebar" }));
-	expect(switcher().getByRole("link", { name: "Actual checkout · Next", current: "page" })).toBeVisible();
+	expect(
+		await switcher().findByRole("link", { name: "Actual checkout · Next · No agents", current: "page" }),
+	).toBeVisible();
 	expect(reloads).toBe(0);
 });
 

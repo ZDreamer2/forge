@@ -1,8 +1,10 @@
 import type {
 	AnalysisWireNode,
 	ConfigurationReload,
+	CrossWorkspaceAgents,
 	CurrentIssueContext,
 	ServerHubSelection,
+	WorkspaceAgent,
 	WorkspaceAnalysis,
 	WorkspaceFileContent,
 	WorkspaceFileDiff,
@@ -211,8 +213,27 @@ export function emptyWorkspaceSummariesHandler() {
 	return workspaceSummariesHandler();
 }
 
+export function workspaceAgentsResult(agents: readonly WorkspaceAgent[] = [], coreId = "local-core") {
+	return { status: "available", observedAt: "2026-01-01T00:00:00Z", coreId, agents } as const;
+}
+
+export function crossWorkspaceAgentsResult(
+	servers: CrossWorkspaceAgents["servers"] = null,
+	current: CrossWorkspaceAgents["current"] = workspaceAgentsResult(),
+): CrossWorkspaceAgents {
+	return { current, servers };
+}
+
+export function emptyWorkspaceAgentsHandlers() {
+	return [
+		http.get("http://localhost/api/workspace/agents", () => Response.json(workspaceAgentsResult())),
+		http.get("http://localhost/api/workspaces/agents", () => Response.json(crossWorkspaceAgentsResult())),
+	];
+}
+
 export function reviewContextHandlers() {
 	return [
+		...emptyWorkspaceAgentsHandlers(),
 		unconfiguredHubHandler(),
 		emptyWorkspaceSummariesHandler(),
 		noCurrentIssueHandler(),
