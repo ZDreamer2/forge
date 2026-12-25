@@ -19,10 +19,10 @@ const refresh = { ...read, refresh: true };
 function result(stdout: string, code = 0) {
 	return { code, stdout: Buffer.from(stdout), stderr: Buffer.alloc(0) };
 }
-function fixture(probe: GitProcess, size = 1) {
+function fixture(probe: GitProcess, size = 1, tracking?: GitProcess) {
 	let time = 0;
 	let timer: (() => void) | undefined;
-	let calls = 0;
+	let repositoryReads = 0;
 	const summary = createWorkspaceSummary({
 		root,
 		repositories: repositories.slice(0, size),
@@ -38,19 +38,23 @@ function fixture(probe: GitProcess, size = 1) {
 			timer = undefined;
 		},
 		async git(cwd, args, options) {
-			calls++;
 			assert.equal(options?.localOnly, true);
 			assert.equal(options.timeoutMs, 5000);
 			assert.ok(options.signal);
 			assert.ok(options.maxStdoutBytes && options.maxStdoutBytes <= 16384);
-			if (args[1] === "--show-toplevel") return result(`${cwd}\n`);
+			if (args[1] === "--show-toplevel") {
+				repositoryReads++;
+				return result(`${cwd}\n`);
+			}
 			assert.equal(args[0], "--git-dir=.git");
+			if (args[1] === "symbolic-ref") return result("refs/heads/topic\n");
+			if (args[1] === "config") return tracking ? tracking(cwd, args.slice(1), options) : result("set\n");
 			return probe(cwd, args.slice(1), options);
 		},
 	});
 	return {
 		...summary,
-		calls: () => calls,
+		repositoryReads: () => repositoryReads,
 		setTime(value: number) {
 			time = value;
 		},
@@ -72,7 +76,7 @@ test("ordinary reads share the running scan, age from completion and expire on c
 		return result(`${++count}\n`);
 	});
 	summary.idle();
-	assert.equal(summary.calls(), 0);
+	assert.equal(summary.repositoryReads(), 0);
 	const first = summary.readOutgoingCommits(read);
 	const second = summary.readOutgoingCommits(read);
 	summary.setTime(3000);
@@ -81,7 +85,7 @@ test("ordinary reads share the running scan, age from completion and expire on c
 	assert.equal((await second).max, 1);
 	summary.setTime(17999);
 	assert.equal((await summary.readOutgoingCommits(read)).max, 1);
-	assert.equal(summary.calls(), 2);
+	assert.equal(summary.repositoryReads(), 1);
 	summary.setTime(18000);
 	assert.equal((await summary.readOutgoingCommits(read)).max, 2);
 	summary.setTime(17999);
@@ -113,32 +117,53 @@ test("refresh bursts share one subsequent scan; leaving a group cancels only its
 
 test("walk failures, invalid counts and probe errors stay unknown; missing refs alone permit fallback", async () => {
 	const oid = "a".repeat(64);
-	const summary = fixture(async (cwd, args) => {
-		const repo = cwd.slice(-1);
-		if (args[0] === "rev-list") {
-			if (repo === "0") throw new Error("Git command timed out");
-			if (repo === "1") return result("-1\n");
-			if (args[2] === `${oid}^{commit}..${oid}`) return result("4\n");
-			return result("", 128);
-		}
-		if (args[0] === "symbolic-ref") return result("refs/heads/topic\n");
-		if (args[0] === "config") return result("", repo === "3" ? 128 : 1);
-		if (args[0] === "for-each-ref") return result(`refs/remotes/origin/master ${oid}\n`, repo === "4" ? 128 : 0);
-		switch (args.at(-1)) {
-			case "HEAD^{commit}":
-				return result(`${oid}\n`);
-			case "@{u}^{commit}":
-				return repo === "2" ? result(`${oid}\n`) : result("", 128);
-			default:
-				return result("", 1);
-		}
-	}, 6);
+	const summary = fixture(
+		async (cwd, args) => {
+			const repo = cwd.slice(-1);
+			if (args[0] === "rev-list") {
+				if (repo === "0") throw new Error("Git command timed out");
+				if (repo === "1") return result("-1\n");
+				if (args[2] === `${oid}^{commit}..${oid}`) return result("4\n");
+				return result("", 128);
+			}
+			if (args[0] === "for-each-ref") return result(`refs/remotes/origin/master ${oid}\n`, repo === "4" ? 128 : 0);
+			switch (args.at(-1)) {
+				case "HEAD^{commit}":
+					return result(`${oid}\n`);
+				case "@{u}^{commit}":
+					return repo === "2" ? result(`${oid}\n`) : result("", 128);
+				default:
+					return result("", 1);
+			}
+		},
+		6,
+		async (cwd) => {
+			const repo = Number(cwd.slice(-1));
+			return repo < 3 ? result("set\n") : result("", repo === 3 ? 128 : 1);
+		},
+	);
 	const observation = await summary.readOutgoingCommits(read);
 	assert.equal(observation.max, 4);
 	assert.deepEqual(observation.repositories, [
 		...repositories.slice(0, 5).map(({ path }) => ({ path, status: "unavailable", reason: "unavailable" })),
 		{ path: "repo5", status: "available", base: "origin-master", count: 4 },
 	]);
+});
+
+test("empty tracking settings never reach Git's upstream revision parser", async () => {
+	const revisions: string[] = [];
+	const summary = fixture(
+		async (_cwd, args) => {
+			revisions.push(args.at(-1) ?? "");
+			return result(`${"a".repeat(40)}\n`);
+		},
+		1,
+		async () => result("\n"),
+	);
+	assert.deepEqual((await summary.readOutgoingCommits(read)).repositories, [
+		{ path: "repo0", status: "unavailable", reason: "broken_upstream" },
+	]);
+	assert.deepEqual(revisions, ["HEAD^{commit}"]);
 });
 
 function blockedProbe() {
@@ -166,7 +191,7 @@ for (const queued of [true, false])
 		await assert.rejects(first, /abort/i);
 		assert.ok(signal.aborted);
 		const later = next ?? summary.readOutgoingCommits(read);
-		assert.equal(summary.calls(), 2);
+		assert.equal(summary.repositoryReads(), 1);
 		summary.release();
 		assert.equal((await later).max, 7);
 	});
@@ -215,7 +240,7 @@ test("budget expiry drains all four workers, preserves completed entries and nev
 	assert.equal(settled, false);
 	release.resolve();
 	const partial = await first;
-	assert.equal(summary.calls(), 10);
+	assert.equal(summary.repositoryReads(), 5);
 	assert.equal(partial.max, 5);
 	assert.deepEqual(
 		partial.repositories.map((repo) => [repo.path, repo.status]),

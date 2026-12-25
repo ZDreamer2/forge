@@ -31,7 +31,7 @@ function count(result: GitResult): number {
 
 async function commit(run: Probe, ref: "HEAD" | "@{u}"): Promise<string | null> {
 	const result = await run("rev-parse", "--verify", "--quiet", `${ref}^{commit}`);
-	// Unlike an absent full ref, an unconfigured upstream can make Git die even with --quiet.
+	// An unresolved upstream can make Git exit 128 even with --quiet.
 	if (result.code === 1 || (ref === "@{u}" && result.code === 128)) return null;
 	const text = result.stdout.toString();
 	if (result.code !== 0 || !/^[0-9a-f]{40}(?:[0-9a-f]{24})?\n$/.test(text))
@@ -48,12 +48,23 @@ async function currentBranch(run: Probe): Promise<string | null> {
 	return branch;
 }
 
-async function configured(run: Probe, key: string): Promise<boolean> {
-	const result = await run("config", "--get-all", "--", key);
-	if (result.code === 1) return false;
+async function trackingSetting(run: Probe, key: string, option: "--get" | "--get-all") {
+	const result = await run("config", option, "--", key);
+	if (result.code === 1) return "missing";
 	if (result.code !== 0) throw new Error("Could not inspect branch configuration");
-	// Empty values still declare an upstream; do not silently substitute an unrelated base.
-	return true;
+	// Git uses the last remote and the first merge target for @{u}.
+	return result.stdout.toString().startsWith("\n") ? "empty" : "set";
+}
+
+async function trackingState(run: Probe) {
+	const branch = await currentBranch(run);
+	if (!branch) return "detached";
+	const remote = await trackingSetting(run, `branch.${branch}.remote`, "--get");
+	if (remote === "missing") return "unconfigured";
+	const merge = await trackingSetting(run, `branch.${branch}.merge`, "--get-all");
+	if (merge === "missing") return "unconfigured";
+	// Git 2.56.1 can crash resolving @{u} with empty tracking settings. They still prohibit fallback.
+	return remote === "empty" || merge === "empty" ? "broken" : "configured";
 }
 
 export async function observeRepository(
@@ -80,24 +91,22 @@ export async function observeRepository(
 		});
 		// Do not rediscover an enclosing checkout if the marker disappears between commands.
 		const run: Probe = (...args) => git(root, ["--git-dir=.git", ...args]);
-		const upstream = await run("rev-list", "--count", "@{u}^{commit}..HEAD^{commit}");
-		if (upstream.code === 0) return { path, status: "available", base: "upstream", count: count(upstream) };
+		const tracking = await trackingState(run);
+		if (tracking === "configured") {
+			const upstream = await run("rev-list", "--count", "@{u}^{commit}..HEAD^{commit}");
+			if (upstream.code === 0) return { path, status: "available", base: "upstream", count: count(upstream) };
+		}
 
 		const head = await commit(run, "HEAD");
-		// With two resolvable endpoints the failure was in the walk, not in choosing a base.
-		if (head && (await commit(run, "@{u}"))) return unavailable;
-		const branch = await currentBranch(run);
 		if (!head) {
-			if (!branch) return unavailable;
+			if (tracking === "detached") return unavailable;
 			const raw = await run("rev-parse", "--verify", "--quiet", "HEAD");
 			if (raw.code !== 1 || raw.stderr.length) return unavailable;
 			return { path, status: "unavailable", reason: "unborn_head" };
 		}
-		if (
-			branch &&
-			(await configured(run, `branch.${branch}.remote`)) &&
-			(await configured(run, `branch.${branch}.merge`))
-		)
+		// With two resolvable endpoints the failure was in the walk, not in choosing a base.
+		if (tracking === "configured" && (await commit(run, "@{u}"))) return unavailable;
+		if (tracking === "configured" || tracking === "broken")
 			return { path, status: "unavailable", reason: "broken_upstream" };
 
 		// Revision parsing can match a similarly named local branch and conflate a missing
