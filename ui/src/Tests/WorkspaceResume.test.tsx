@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import type { AnalysisWireNode, WorkspaceAnalysis } from "@forge/api-contract";
+import type { AnalysisWireNode, CurrentIssueDocuments, WorkspaceAnalysis } from "@forge/api-contract";
 import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { createTestSuiteLifecycle } from "@zdreamer/forge-ts-react-frontend/testing";
@@ -68,10 +68,18 @@ function serve() {
 				issue,
 				stale: false,
 				documents: {
-					roadmap: { status: "available", path: "plans/42-A/IssueRoadmap.md", content: "[Plan](01-Test/ChunkPlan.md)" },
+					roadmap: {
+						status: "available",
+						path: "plans/42-A/IssueRoadmap.md",
+						content: "[Plan](01-Test/ChunkPlan.md)",
+						structure: {
+							status: "invalid",
+							diagnostics: [{ line: 1, message: "Add at least one '- Chunk N: title' item." }],
+						},
+					},
 					spec: { status: "available", path: "plans/42-A/IssueSpec.md", content: "# Specification" },
 				},
-			}),
+			} satisfies CurrentIssueDocuments),
 		),
 		http.get(`${current}/chunk-plans`, () =>
 			Response.json({

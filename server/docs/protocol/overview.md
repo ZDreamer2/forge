@@ -207,7 +207,8 @@ together from accepted server memory without reloading configuration.
   restricting [comparison access rules](changes.md#comparison-selection).
 - `GET/HEAD /issues/current/documents`: read live `IssueRoadmap.md` and
   `IssueSpec.md` under the selected issue with independent per-file status and
-  size/safety limits.
+  size/safety limits. Available roadmaps include the server-validated tree or
+  source-line diagnostics alongside the original Markdown.
 
 ### Server hub
 

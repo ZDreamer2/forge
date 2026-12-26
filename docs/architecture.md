@@ -37,7 +37,7 @@ its design context.
 | `workspace-config` | Trusted authored workspace knowledge: registered codebases, declared repositories, display name and guide composition | None |
 | `configuration` | Accepted user hub settings and workspace current-issue selection storage, with freshness observations and independent concern reload | None |
 | `chunk-plans` | Bounded metadata catalog of immediate plans under the captured current issue; no plan parsing or comparison acquisition | workspace-repositories |
-| `issue-documents` | [Bounded live reads](../server/src/components/issue-documents/docs/UnitGuide.md) of the captured issue’s roadmap and spec | workspace-repositories |
+| `issue-documents` | [Bounded live reads](../server/src/components/issue-documents/docs/UnitGuide.md) of the captured issue’s roadmap and spec, plus structural roadmap validation | workspace-repositories |
 | `current-issue` | Pure tracker-neutral interpretation of accepted issue observations and a separate filesystem capability for chooser eligibility | None |
 | `server-hub` | Independent hosted observations and selected-hub consumption; background refresh and reconciliation | configuration (type-only) |
 | `workspace-repositories` | Observed participating repositories: startup resolution, status, path participation | workspace-config |

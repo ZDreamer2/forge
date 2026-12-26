@@ -22,5 +22,8 @@ metadata around acquisition, then decode strict UTF-8 preserving the BOM.
 Path rechecks mitigate swaps but provide neither descriptor-relative isolation
 nor an atomic snapshot across files. Cancellation and unexpected I/O propagate.
 
-The [API operation](../../../../docs/protocol/issues.md#read-current-issue-documents)
-defines content limits, refusal reasons and response fields.
+Validate roadmap structure from the available `IssueRoadmap.md` text alone.
+Structural errors yield diagnostics alongside the original Markdown; they
+neither fail the read nor affect `IssueSpec.md`. The
+[API operation](../../../../docs/protocol/issues.md#read-current-issue-documents)
+defines the grammar, response fields, content limits and refusal reasons.

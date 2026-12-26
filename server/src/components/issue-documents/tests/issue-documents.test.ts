@@ -130,12 +130,28 @@ test("one refused leaf preserves its sibling and only ordinary absence means mis
 	bytes[0] = 0;
 	await writeFile(f.roadmap, bytes);
 	await check("too_large");
+	const original = "\uFEFF# Roadmap\r\n\r\n- Chunk 3: First\r\n";
+	await writeFile(f.roadmap, original);
+	assert.deepEqual((await f.reader.read(f.selected(), f.signal)).documents, {
+		roadmap: {
+			status: "available",
+			path,
+			content: original,
+			structure: {
+				status: "valid",
+				intro: [],
+				items: [{ kind: "chunk", number: 3, status: "planned", title: "First", line: 3, details: [] }],
+			},
+		},
+		spec: { status: "available", path: "IssueSpec.md", content: "ok" },
+	});
 	const content = "a".repeat(1048576);
 	await writeFile(f.roadmap, content);
 	assert.deepEqual((await f.reader.read(f.selected(), f.signal)).documents?.roadmap, {
 		status: "available",
 		path,
 		content,
+		structure: { status: "invalid", diagnostics: [{ line: 1, message: "Add at least one '- Chunk N: title' item." }] },
 	});
 	if (process.getuid?.() !== 0) {
 		await chmod(f.roadmap, 0);

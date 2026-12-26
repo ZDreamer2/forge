@@ -52,6 +52,50 @@ test("document requests own one captured read and project only public fields", a
 	assert.equal(captures, 1);
 	assert.equal(owned, 1);
 });
+test("only roadmap structure fields cross the wire, recursively and without a partial invalid tree", async () => {
+	const issue = { id: "42", forgeDirectory: "plans/42" };
+	const selected = { issue, stale: false };
+	const spec = { status: "available", path: "plans/42/IssueSpec.md", content: "Spec" } as const;
+	const roadmap = { status: "available", path: "plans/42/IssueRoadmap.md", content: "Roadmap" } as const;
+	const leaf = { kind: "detail" as const, line: 6, text: "Nested", children: [], private: true };
+	const detail = { ...leaf, line: 5, text: "Scope", children: [leaf] };
+	const chunk = {
+		kind: "chunk" as const,
+		line: 4,
+		title: "Test",
+		number: 2,
+		status: "done" as const,
+		details: [detail],
+		private: true,
+	};
+	const group = { kind: "group" as const, line: 3, title: "Inner", children: [chunk], private: true };
+	const outer = { ...group, line: 1, title: "Outer", children: [{ ...leaf, line: 2 }, group] };
+	const valid = { status: "valid" as const, intro: ["Intro"], items: [outer], private: true };
+	const diagnostic = { line: 1, message: "Missing title" };
+	const invalid = { ...valid, status: "invalid" as const, diagnostics: [{ ...diagnostic, private: true }] };
+	for (const structure of [valid, invalid]) {
+		const routes = createIssueDocumentRoutes({
+			inspectCurrentIssue: () => ({ status: "selected", ...selected }),
+			issueDocumentRequests: { run: (work) => work(new AbortController().signal, (pending) => pending) },
+			readIssueDocuments: async () => ({
+				status: "available",
+				...selected,
+				documents: { roadmap: { ...roadmap, structure, private: true }, spec: { ...spec, structure } },
+			}),
+		});
+		const response = await routes.request(path);
+		const expected =
+			structure === valid
+				? JSON.parse(JSON.stringify(valid, (key, value) => (key === "private" ? undefined : value)))
+				: { status: "invalid", diagnostics: [diagnostic] };
+		assert.deepEqual(await response.json(), {
+			status: "available",
+			...selected,
+			documents: { roadmap: { ...roadmap, structure: expected }, spec },
+		});
+	}
+});
+
 test("invalid document requests short-circuit capture and failures stay private", async () => {
 	let captures = 0,
 		reads = 0;

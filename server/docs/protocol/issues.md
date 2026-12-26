@@ -128,3 +128,45 @@ of a permitted leaf yields `missing`. An `unreadable` result includes one
   declarations; `not_regular` covers other non-file targets.
 - `unreadable` covers ordinary access failures and changes detected during
   acquisition.
+
+### Roadmap structure
+
+Only an `available` roadmap includes `structure`. Validation never changes
+`content`, the file's availability or the spec result. Use the server's
+interpretation rather than inferring structure or completion from the catalog.
+
+- `{status: "invalid", diagnostics}`: one to 50 `{line, message}` entries in
+  source order, no partial tree. The absence of chunks is reported at line 1,
+  even for an empty document.
+- `{status: "valid", intro, items}`: `intro` is an array of introductory
+  paragraphs, `items` an array of groups and chunks. All arrays preserve
+  authored order. Each node's `line` is its opening bullet's one-based source
+  line. Diagnostics use the same numbering; CRLF, LF and CR each count once.
+
+| Node | Fields | Children |
+| --- | --- | --- |
+| Group | `{kind: "group", title, line, children}` | Groups, chunks and details interleaved; at least one descendant chunk |
+| Chunk | `{kind: "chunk", number, status, title, line, details}` | Details only |
+| Detail | `{kind: "detail", text, line, children}` | Details only |
+
+Child collections are arrays, empty when absent. After an optional leading
+`#` heading and introductory paragraphs, the roadmap is one `-` list up to
+32 levels deep. Indentation defines nesting; unprefixed child bullets are
+details. Wrapped lines continue an item when indented to at least its content
+column without an intervening blank line. Other block structures such as
+tables, fenced code and checklists are invalid.
+
+`Group: title` and `Chunk N: title` require nonempty titles. Chunk numbers are
+unique positive safe decimal integers without leading zeroes; gaps and
+out-of-order numbers are valid. A chunk is `done` only with one exact `(DONE)`
+after the number before `:`, or at the end of the title before any navigation
+suffix. Otherwise it is `planned`. Other pre-colon markers, repeated markers,
+recognized status suffixes such as `(WIP)` and group statuses are invalid.
+Ordinary parenthetical qualifiers remain part of the title.
+
+Each intro paragraph, `title` and `text` is a single inline Markdown string.
+Soft wraps become spaces; inline links and images retain their labels or alt
+text instead of destinations. The tree omits separated trailing navigation
+references on chunk titles and reference-only details with no descriptive
+children. For example, `01-Setup/` or a plan link alone adds no detail, but a
+descriptive link to a rule keeps its label. Read `content` for all references.

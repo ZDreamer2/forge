@@ -1,8 +1,16 @@
 import { Hono } from "hono";
-import type { CurrentIssueDocuments, IssueDocument } from "../../api-contract/index.ts";
+import type {
+	CurrentIssueDocuments,
+	IssueDocument,
+	IssueRoadmapDocument,
+	RoadmapDetailNode,
+	RoadmapRootNode,
+	RoadmapStructure,
+} from "../../api-contract/index.ts";
 import type { CurrentIssueContext } from "../../current-issue/index.ts";
 import type {
 	IssueDocument as DocumentResult,
+	IssueRoadmapDocument as RoadmapResult,
 	CurrentIssueDocuments as Snapshot,
 } from "../../issue-documents/index.ts";
 import { apiError } from "./wire.ts";
@@ -18,12 +26,48 @@ export type IssueDocumentRouteDeps = {
 	};
 };
 
-function projectDocument(document: DocumentResult): IssueDocument {
+function projectUnavailable(
+	document: Exclude<DocumentResult, { status: "available" }>,
+): Exclude<IssueDocument, { status: "available" }> {
 	const { path, status } = document;
-	if (status === "available") return { path, status, content: document.content };
 	if (status === "missing") return { path, status };
 	const { reason } = document;
 	return reason === "too_large" ? { path, status, reason, limitBytes: document.limitBytes } : { path, status, reason };
+}
+
+function projectDocument(document: DocumentResult): IssueDocument {
+	if (document.status !== "available") return projectUnavailable(document);
+	const { path, status, content } = document;
+	return { path, status, content };
+}
+
+function projectDetail({ kind, line, text, children }: RoadmapDetailNode): RoadmapDetailNode {
+	return { kind, line, text, children: children.map(projectDetail) };
+}
+
+function projectRoot(node: RoadmapRootNode): RoadmapRootNode {
+	const { kind, line, title } = node;
+	if (kind === "group")
+		return {
+			kind,
+			line,
+			title,
+			children: node.children.map((child) => (child.kind === "detail" ? projectDetail(child) : projectRoot(child))),
+		};
+	return { kind, line, title, number: node.number, status: node.status, details: node.details.map(projectDetail) };
+}
+
+function projectStructure(value: RoadmapStructure): RoadmapStructure {
+	const { status } = value;
+	if (status === "invalid")
+		return { status, diagnostics: value.diagnostics.map(({ line, message }) => ({ line, message })) };
+	return { status, intro: value.intro, items: value.items.map(projectRoot) };
+}
+
+function projectRoadmap(document: RoadmapResult): IssueRoadmapDocument {
+	if (document.status !== "available") return projectUnavailable(document);
+	const { path, status, content, structure } = document;
+	return { path, status, content, structure: projectStructure(structure) };
 }
 
 function project({ status, issue, stale, documents }: Snapshot): CurrentIssueDocuments {
@@ -34,7 +78,7 @@ function project({ status, issue, stale, documents }: Snapshot): CurrentIssueDoc
 		status,
 		issue: identity,
 		stale,
-		documents: { roadmap: projectDocument(documents.roadmap), spec: projectDocument(documents.spec) },
+		documents: { roadmap: projectRoadmap(documents.roadmap), spec: projectDocument(documents.spec) },
 	};
 }
 

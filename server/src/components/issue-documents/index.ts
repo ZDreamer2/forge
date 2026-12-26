@@ -2,5 +2,5 @@ export {
 	type CurrentIssueDocuments,
 	createIssueDocuments,
 	type IssueDocument,
-	type IssueDocumentContext,
+	type IssueRoadmapDocument,
 } from "./internal/issue-documents.ts";

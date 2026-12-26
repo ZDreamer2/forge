@@ -313,12 +313,36 @@ export type IssueDocument =
 	| { status: "missing"; path: string }
 	| { status: "unreadable"; path: string; reason: "too_large"; limitBytes: number }
 	| { status: "unreadable"; path: string; reason: Exclude<IssueDocumentUnreadableReason, "too_large"> };
+export type RoadmapChunkStatus = "planned" | "done";
+export type RoadmapDetailNode = { kind: "detail"; line: number; text: string; children: readonly RoadmapDetailNode[] };
+export type RoadmapChunkNode = {
+	kind: "chunk";
+	number: number;
+	status: RoadmapChunkStatus;
+	title: string;
+	line: number;
+	details: readonly RoadmapDetailNode[];
+};
+export type RoadmapGroupNode = {
+	kind: "group";
+	title: string;
+	line: number;
+	children: readonly (RoadmapRootNode | RoadmapDetailNode)[];
+};
+export type RoadmapRootNode = RoadmapGroupNode | RoadmapChunkNode;
+export type RoadmapDiagnostic = { line: number; message: string };
+export type RoadmapStructure =
+	| { status: "valid"; intro: readonly string[]; items: readonly RoadmapRootNode[] }
+	| { status: "invalid"; diagnostics: readonly RoadmapDiagnostic[] };
+export type IssueRoadmapDocument =
+	| Exclude<IssueDocument, { status: "available" }>
+	| { status: "available"; path: string; content: string; structure: RoadmapStructure };
 export type CurrentIssueDocuments =
 	| {
 			status: "available";
 			issue: NonNullable<CurrentIssueContext["issue"]>;
 			stale: boolean;
-			documents: { roadmap: IssueDocument; spec: IssueDocument };
+			documents: { roadmap: IssueRoadmapDocument; spec: IssueDocument };
 	  }
 	| { status: "unlistable"; issue: NonNullable<CurrentIssueContext["issue"]>; stale: boolean; documents: null }
 	| { status: "none" | "unavailable"; issue: null; stale: boolean; documents: null };

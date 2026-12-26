@@ -8,8 +8,10 @@ import {
 	requireLiveRepositoryScope,
 } from "../../workspace-repositories/index.ts";
 
+import { parseRoadmap, type RoadmapStructure } from "./parse-roadmap.ts";
+
 type Issue = { id: string | null; forgeDirectory: string };
-export type IssueDocumentContext =
+type IssueDocumentContext =
 	| { status: "selected"; issue: Issue; stale: boolean }
 	| { status: "none" | "unavailable"; issue: null; stale: boolean };
 
@@ -19,8 +21,16 @@ export type IssueDocument =
 	| { status: "missing"; path: string }
 	| { status: "unreadable"; path: string; reason: "too_large"; limitBytes: number }
 	| { status: "unreadable"; path: string; reason: Exclude<IssueDocumentUnreadableReason, "too_large"> };
+export type IssueRoadmapDocument =
+	| Exclude<IssueDocument, { status: "available" }>
+	| { status: "available"; path: string; content: string; structure: RoadmapStructure };
 export type CurrentIssueDocuments =
-	| { status: "available"; issue: Issue; stale: boolean; documents: { roadmap: IssueDocument; spec: IssueDocument } }
+	| {
+			status: "available";
+			issue: Issue;
+			stale: boolean;
+			documents: { roadmap: IssueRoadmapDocument; spec: IssueDocument };
+	  }
 	| { status: "unlistable"; issue: Issue; stale: boolean; documents: null }
 	| { status: "none" | "unavailable"; issue: null; stale: boolean; documents: null };
 
@@ -141,9 +151,10 @@ export function createIssueDocuments({ root, repositories }: Deps) {
 			if (issue.forgeDirectory !== "." && !isLiteralWorkspacePath(issue.forgeDirectory)) return unlistable;
 			const directory = resolve(root, issue.forgeDirectory);
 			try {
-				const roadmap = await document(directory, "IssueRoadmap.md", signal);
+				const file = await document(directory, "IssueRoadmap.md", signal);
 				const spec = await document(directory, "IssueSpec.md", signal);
 				await checkDirectory(directory, signal);
+				const roadmap = file.status === "available" ? { ...file, structure: parseRoadmap(file.content) } : file;
 				return { status: "available", issue, stale, documents: { roadmap, spec } };
 			} catch (error) {
 				signal.throwIfAborted();

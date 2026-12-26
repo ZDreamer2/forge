@@ -274,7 +274,8 @@ test("catalog and documents follow accepted reloads while exact-path comparisons
 		await writeFixtureFile(join(input.root, path), "# Plan\n\n## Files\n\n- CREATE `new.txt`\n  - New content\n");
 	const roadmap = `${issueA}/IssueRoadmap.md`;
 	const spec = `${issueB}/IssueSpec.md`;
-	await writeFile(join(input.root, roadmap), "Initial");
+	const content = "- Chunk 1: Initial";
+	await writeFile(join(input.root, roadmap), content);
 	await writeFile(join(input.root, spec), "Second");
 	execFileSync("git", ["-C", input.root, "add", "plans"]);
 	const status = () =>
@@ -297,14 +298,28 @@ test("catalog and documents follow accepted reloads while exact-path comparisons
 	assert.equal((await list()).defaultPlanPath, planA);
 	const initial = await documents();
 	assert.equal(initial.status, "available");
-	assert.deepEqual(initial.documents.roadmap, { status: "available", path: roadmap, content: "Initial" });
+	assert.deepEqual(initial.documents.roadmap, {
+		status: "available",
+		path: roadmap,
+		content,
+		structure: {
+			status: "valid",
+			intro: [],
+			items: [{ kind: "chunk", number: 1, title: "Initial", status: "planned", line: 1, details: [] }],
+		},
+	});
 	assert.deepEqual(initial.documents.spec, { status: "missing", path: `${issueA}/IssueSpec.md` });
 	assert.deepEqual(status(), before);
 	await writeFile(join(input.root, roadmap), "Edited");
 	const edited = status();
 	await writeFile(statePath, JSON.stringify({ current_issue: { directory: issueB } }));
 	assert.equal((await list()).defaultPlanPath, planA);
-	assert.deepEqual((await documents()).documents?.roadmap, { status: "available", path: roadmap, content: "Edited" });
+	assert.deepEqual((await documents()).documents?.roadmap, {
+		status: "available",
+		path: roadmap,
+		content: "Edited",
+		structure: { status: "invalid", diagnostics: [{ line: 1, message: "Add at least one '- Chunk N: title' item." }] },
+	});
 	await reloadAt(server.address);
 	const accepted = await list();
 	assert.equal(accepted.defaultPlanPath, planB);

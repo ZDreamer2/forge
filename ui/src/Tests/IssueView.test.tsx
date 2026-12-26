@@ -39,7 +39,15 @@ function available(directory = first, content = "# Roadmap"): Extract<CurrentIss
 		issue: issue(directory),
 		stale: false,
 		documents: {
-			roadmap: { status: "available", path: `${directory}/IssueRoadmap.md`, content },
+			roadmap: {
+				status: "available",
+				path: `${directory}/IssueRoadmap.md`,
+				content,
+				structure: {
+					status: "invalid",
+					diagnostics: [{ line: 1, message: "Add at least one '- Chunk N: title' item." }],
+				},
+			},
 			spec: { status: "available", path: `${directory}/IssueSpec.md`, content: "# Specification" },
 		},
 	};
