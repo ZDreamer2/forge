@@ -6,6 +6,8 @@ export type { CurrentIssueRouteDeps } from "./internal/current-issue-routes.ts";
 export { createCurrentIssueRoutes } from "./internal/current-issue-routes.ts";
 export { resolveWorkspaceGuidance } from "./internal/guidance.ts";
 export { createIssueDocumentRoutes, type IssueDocumentRouteDeps } from "./internal/issue-document-routes.ts";
+export type { RemoteWindowRouteDeps } from "./internal/remote-window-routes.ts";
+export { createRemoteWindowRoutes } from "./internal/remote-window-routes.ts";
 export type { WorkspaceRouteDeps } from "./internal/routes.ts";
 export { createWorkspaceRoutes } from "./internal/routes.ts";
 export type { SelectedHubRouteDeps } from "./internal/selected-hub-routes.ts";

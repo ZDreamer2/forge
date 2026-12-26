@@ -1,1 +1,8 @@
-export { destinationSearchFields, parseAddress, workingChanges } from "./Internal/comparisonSelection";
+export {
+	destinationSearchFields,
+	type HostMode,
+	parseAddress,
+	parseHostMode,
+	withHostSearch,
+	workingChanges,
+} from "./Internal/comparisonSelection";

@@ -7,6 +7,7 @@ import {
 	createConfigurationRoutes,
 	createCurrentIssueRoutes,
 	createIssueDocumentRoutes,
+	createRemoteWindowRoutes,
 	createSelectedHubRoutes,
 	createServerHubRoutes,
 	createWorkspaceAgentsRoutes,
@@ -24,7 +25,8 @@ type Deps = import("../components/http-api/index.ts").ChunkPlanRouteDeps &
 	import("../components/http-api/index.ts").WorkspaceSummaryRouteDeps &
 	import("../components/http-api/index.ts").ConfigurationRouteDeps &
 	import("../components/http-api/index.ts").CurrentIssueRouteDeps &
-	import("../components/http-api/index.ts").SelectedHubRouteDeps & {
+	import("../components/http-api/index.ts").SelectedHubRouteDeps &
+	import("../components/http-api/index.ts").RemoteWindowRouteDeps & {
 		port: number;
 		serverHub?: import("../components/http-api/index.ts").ServerHubRouteDeps;
 		uiDirectory?: string;
@@ -58,6 +60,8 @@ export function createHttpApp({
 	listIssueChoices,
 	selectCurrentIssue,
 	inspectSelectedHub,
+	subscribeRemoteWindow,
+	navigateRemoteWindow,
 	serverHub,
 	reportError,
 	uiDirectory = fileURLToPath(new URL("../../../ui/", import.meta.url)),
@@ -85,6 +89,7 @@ export function createHttpApp({
 	app.route("/api", createWorkspaceAgentsRoutes({ readWorkspaceAgents, readCrossWorkspaceAgents }));
 	app.route("/api", createWorkspaceSummaryRoutes({ inspectCurrentIssue, readOutgoingCommits, readWorkspaceSummaries }));
 	app.route("/api", createSelectedHubRoutes({ inspectSelectedHub }));
+	app.route("/api", createRemoteWindowRoutes({ subscribeRemoteWindow, navigateRemoteWindow }));
 	if (serverHub) app.route("/api", createServerHubRoutes(serverHub));
 	app.route(
 		"/api",

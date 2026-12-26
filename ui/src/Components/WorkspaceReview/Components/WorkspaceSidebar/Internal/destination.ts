@@ -5,6 +5,7 @@ import type {
 	WorkspaceOutgoingRepository,
 	WorkspaceSummaries,
 } from "@forge/api-contract";
+import { applyHostParams, type HostMode } from "../../../Internal/comparisonSelection";
 import type { useServerHubSelection } from "../Lib/ServerHubData/ServerHubData";
 export function baseUrl(value: string) {
 	const url = new URL(value);
@@ -14,8 +15,10 @@ export function baseUrl(value: string) {
 	return url.href;
 }
 
-export function resumeUrl(value: string) {
-	return `${baseUrl(value)}?resume=1`;
+export function resumeUrl(value: string, host?: HostMode) {
+	const params = new URLSearchParams({ resume: "1" });
+	applyHostParams(params, host);
+	return `${baseUrl(value)}?${params.toString()}`;
 }
 
 export function matchingSummary(data: WorkspaceSummaries | undefined, id: string, url: string) {

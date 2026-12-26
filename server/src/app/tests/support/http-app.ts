@@ -60,6 +60,8 @@ export function createTestHttpApp(overrides: Partial<HttpAppDeps> = {}) {
 			error: null,
 			stale: false,
 		}),
+		subscribeRemoteWindow: () => ({ ok: true, unsubscribe: () => {} }),
+		navigateRemoteWindow: async () => ({ ok: true, delivered: false }),
 		reloadConfiguration: async () => {
 			throw new Error("Unexpected configuration reload");
 		},

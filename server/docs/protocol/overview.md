@@ -224,6 +224,25 @@ return immediate snapshots without starting or waiting for network work.
   hub source, validated learned list, last-success timestamp and separate
   host/local staleness.
 
+### Remote window navigation
+
+Remote-window endpoints let an external desktop host (such as a Herdr mod) reuse
+one dedicated browser window without spawning duplicate tabs. Both apply the shared
+loopback access checks and return `Cache-Control: no-store`.
+
+- `GET /remote-window/events?window=<id>`: same-origin SSE stream (`Allow: GET`;
+  `HEAD` and other methods return 405) for an open controlled browser window on
+  `window` (`^[a-z0-9][a-z0-9_-]{0,31}$`). Rejects missing, extra or duplicate
+  query parameters with 400. Emits `event: navigate` payloads `{url}` when
+  navigation is delivered.
+- `POST /remote-window/navigate`: requires `Content-Type: application/json`, no query
+  parameters and a JSON object of at most 4096 bytes containing only `window`,
+  `url` (restricted to `http://127.0.0.1:<port>/` with optional query/hash, no
+  credentials, backslashes or control characters, at most 4096 bytes) and optional
+  boolean `relay` (`Allow: POST`). Returns `200 {delivered: boolean}`. Delivers to
+  local subscribers first; when `relay` is not `false`, relays server-to-server
+  with `relay: false` across known loopback hub peers until delivered.
+
 ### Workspace changes
 
 All change operations use the shared [comparison, ownership and observation contract](changes.md).

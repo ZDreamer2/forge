@@ -15,6 +15,7 @@ const entry: ObservedServer = {
 	id: "server",
 	name: "Remote",
 	url: "https://example.test/base/",
+	workspaceRoot: null,
 	availability: { status: "unknown", checkedAt: null, lastReachableAt: null, error: null, stale: true },
 };
 const signal = () => new AbortController().signal;

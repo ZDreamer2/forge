@@ -78,6 +78,7 @@ function server(
 		id: `fixture-${name.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`,
 		name,
 		url,
+		workspaceRoot: null,
 		availability: {
 			status,
 			stale: status === "unknown" || stale,

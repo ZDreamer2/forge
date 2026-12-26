@@ -391,3 +391,26 @@ unsandboxed code: await all work and cooperate with cancellation. An applicable
 load or hook failure rejects analysis while light APIs remain usable.
 See the [analysis guide](https://github.com/ZDreamer2/forge/blob/main/server/src/components/tree-analysis/docs/UnitGuide.md)
 for hook scheduling, attribution, source capabilities and execution limits.
+
+## Client integrations
+
+External desktop tools can drive a single dedicated Forge browser window without
+rebuilding the Forge UI or opening duplicate tabs:
+
+- **Remote window navigation:** Open Forge with `?window=<id>` (for example
+  `/?window=herdr&resume=1`). The page subscribes to
+  `GET /api/remote-window/events?window=<id>`, sets a recognizable
+  `Forge [<id>]` window title, and follows loopback navigation requests sent
+  to `POST /api/remote-window/navigate` (including server-to-server relay across
+  registered hub peers). See [Remote window navigation](server/docs/protocol/overview.md#remote-window-navigation).
+- **Optional sidebar-free mode:** Add `?sidebar=hidden` (standalone or alongside
+  `?window=<id>`) to hide the left workspace/agents column when embedding
+  Forge inside another workspace switcher.
+- **Hub workspace matching:** `GET /api/server-hub/servers` and
+  `/api/server-hub/selection` include each reachable server's canonical
+  `workspaceRoot`, allowing a client to map local folders to Forge URLs from one
+  hub address.
+- **Herdr App:** See
+  [herdr-forge-companion](https://github.com/ZDreamer2/herdr-forge-companion)
+  for the standalone, layout-agnostic Herdr App mod that launches a dedicated
+  `--app` window and optionally auto-follows the active Herdr Space.

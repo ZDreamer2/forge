@@ -281,8 +281,19 @@ export interface ServerHubServers {
 		id: string;
 		name: string;
 		url: string;
+		workspaceRoot: string | null;
 		availability: ServerHubAvailability;
 	}[];
+}
+
+export interface RemoteWindowNavigateInput {
+	window: string;
+	url: string;
+	relay?: boolean;
+}
+
+export interface RemoteWindowNavigateResult {
+	delivered: boolean;
 }
 
 export interface ServerHubSelection {

@@ -1,7 +1,7 @@
 import type { ChunkPlanCatalog } from "@forge/api-contract";
 import { Modal, TextInput } from "@mantine/core";
 import { type KeyboardEvent, useRef, useState } from "react";
-import { type Destination, issueRoadmap, workingChanges } from "../../Internal/comparisonSelection";
+import { type Destination, type HostMode, issueRoadmap, workingChanges } from "../../Internal/comparisonSelection";
 import {
 	availabilityText,
 	baseUrl,
@@ -12,6 +12,7 @@ import {
 import styles from "./QuickOpen.module.css";
 
 type Props = {
+	host?: HostMode | undefined;
 	onWorkspaceClick: (event: React.MouseEvent<HTMLAnchorElement>) => boolean;
 	hub: ReturnType<typeof useServerHubSelection>;
 	catalog: ChunkPlanCatalog | undefined;
@@ -21,7 +22,7 @@ type Props = {
 	onDialogChange: (kind: "mr" | "commits") => void;
 };
 
-export function QuickOpen({ onWorkspaceClick, hub, catalog, failed, onClose, onSelect, onDialogChange }: Props) {
+export function QuickOpen({ host, onWorkspaceClick, hub, catalog, failed, onClose, onSelect, onDialogChange }: Props) {
 	const [filter, setFilter] = useState("");
 	const input = useRef<HTMLInputElement>(null);
 	const results = useRef<HTMLDivElement>(null);
@@ -98,7 +99,7 @@ export function QuickOpen({ onWorkspaceClick, hub, catalog, failed, onClose, onS
 							return (
 								<a
 									key={id}
-									href={resumeUrl(url)}
+									href={resumeUrl(url, host)}
 									onClick={(event) => {
 										if (onWorkspaceClick(event)) onClose();
 									}}

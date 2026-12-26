@@ -16,6 +16,7 @@ import { createIssueChoices, resolveCurrentIssue } from "../components/current-i
 import { loadGuideExtensions } from "../components/guide-extensions/index.ts";
 import { type CurrentIssueRouteDeps, resolveWorkspaceGuidance } from "../components/http-api/index.ts";
 import { createIssueDocuments } from "../components/issue-documents/index.ts";
+import { createRemoteWindow } from "../components/remote-window/index.ts";
 import { createSelectedHub, createServerHub, type SelectedHubSource } from "../components/server-hub/index.ts";
 import { AnalysisHandlerError, createTreeAnalyzer } from "../components/tree-analysis/index.ts";
 import { createCrossWorkspaceAgents, createWorkspaceAgents } from "../components/workspace-agents/index.ts";
@@ -199,6 +200,10 @@ export async function start(options: Options) {
 		...peerTargets,
 		readWorkspaceAgents: workspaceAgents.readWorkspaceAgents,
 	});
+	const remoteWindow = createRemoteWindow({
+		selfUrl: peerTargets.selfUrl,
+		inspectTargets: () => hub?.inspect()?.servers ?? selectedHub.inspect().servers,
+	});
 	let listener: Awaited<ReturnType<typeof createListener>> | undefined;
 	try {
 		const app = createHttpApp({
@@ -217,6 +222,8 @@ export async function start(options: Options) {
 				issueChoiceRequests.run((signal, own) => own(issueChoices.list(signal)), clientSignal),
 			selectCurrentIssue,
 			inspectSelectedHub: selectedHub.inspect,
+			subscribeRemoteWindow: remoteWindow.subscribe,
+			navigateRemoteWindow: remoteWindow.navigate,
 			...(hub ? { serverHub: { inspectServerHub: hub.inspect } } : {}),
 			discoverComparison: collection.collect,
 			resolveGitLabMr:
@@ -276,6 +283,7 @@ export async function start(options: Options) {
 					workspaceAgents.close(),
 					workspaceSummaries.close(),
 					workspaceSummary.close(),
+					remoteWindow.close(),
 					collection.close(),
 					listener?.close(),
 					hub?.close(),
@@ -306,6 +314,7 @@ export async function start(options: Options) {
 			workspaceAgents.close(),
 			workspaceSummaries.close(),
 			workspaceSummary.close(),
+			remoteWindow.close(),
 			collection.close(),
 			listener?.close(),
 			hub?.close(),

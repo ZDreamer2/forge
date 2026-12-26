@@ -56,6 +56,7 @@ it("shares the collapsed sidebar snapshot and traverses filtered views and retai
 			name,
 			id: name,
 			url: index ? "http://localhost:4201/" : "http://localhost/",
+			workspaceRoot: null,
 			availability: { status: "reachable", checkedAt, lastReachableAt: checkedAt, error: null, stale: false },
 		})),
 		lastSuccessAt: checkedAt,

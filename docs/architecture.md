@@ -40,6 +40,7 @@ its design context.
 | `issue-documents` | [Bounded live reads](../server/src/components/issue-documents/docs/UnitGuide.md) of the captured issue’s roadmap and spec, plus structural roadmap validation | workspace-repositories |
 | `current-issue` | Pure tracker-neutral interpretation of accepted issue observations and a separate filesystem capability for chooser eligibility | None |
 | `server-hub` | Independent hosted observations and selected-hub consumption; background refresh and reconciliation | configuration (type-only) |
+| `remote-window` | [Remote window](../server/src/components/remote-window/docs/UnitGuide.md): browser window SSE subscriptions and loopback navigation delivery/relay across hub peers | None |
 | `workspace-repositories` | Observed participating repositories: startup resolution, status, path participation | workspace-config |
 | `workspace-agents` | [Workspace agents](../server/src/components/workspace-agents/docs/UnitGuide.md): local Herdr App layout and terminal discovery, short-lived cache and on-demand peer observations | None |
 | `workspace-summary` | [Workspace summaries](../server/src/components/workspace-summary/docs/UnitGuide.md): coalesced local Git scans, local cache and on-demand peer reads | workspace-repositories; current-issue (type-only) |
@@ -47,7 +48,7 @@ its design context.
 | `comparison` | Owns the comparison contract and concrete sources for change discovery, tree materialization and bounded file reads | workspace-tree, workspace-repositories, workspace-config |
 | `tree-analysis` | Schedules applicable guide hooks per node over a run-local tree facade and finalizes review metadata | workspace-tree, workspace-config |
 | `guide-extensions` | Discovers and validates trusted guide modules; publishes the authoring contract listing engine-known hooks | workspace-config, tree-analysis |
-| `http-api` | Domain endpoints: consumes the app-selected comparison, analyzes its tree and maps results to the wire contract. Validates reload and issue selection requests | comparison, tree-analysis, workspace-tree, workspace-repositories, workspace-config, api-contract; configuration, server-hub, current-issue, chunk-plans, issue-documents, workspace-summary, workspace-agents (type-only) |
+| `http-api` | Domain endpoints: consumes the app-selected comparison, analyzes its tree and maps results to the wire contract. Validates reload and issue selection requests | comparison, tree-analysis, workspace-tree, workspace-repositories, workspace-config, api-contract; configuration, server-hub, current-issue, chunk-plans, issue-documents, workspace-summary, workspace-agents, remote-window (type-only) |
 | `api-contract` | Browser-safe wire vocabulary consumed by server and UI; contract changes also require consumer verification | None |
 | `ui-assets` | Delivers installed HTML and bundled assets through protected HTTP routes | None |
 
@@ -78,14 +79,18 @@ state read at response time. For independent agent and summary aggregate reads,
 `app` supplies both owners with the selected hub's in-memory registrations.
 Each queries only the corresponding local endpoint on distinct peer URLs. There is no peer cache, hub
 refresh, probe or comparison work. Shutdown drains both local scans and peer reads.
-Hosting and consuming are independent. Consumption uses only an explicitly
-selected URL, including for self.
-HTTP inspection maps each owner separately, so hosting never relays a learned list
-or grants authority over registered workspaces. The
+Hosting and consuming remain independent for hub inspection and workspace reads:
+consumption uses only an explicitly selected URL, including for self, and HTTP
+inspection maps each owner separately so hosting never relays a learned list or
+grants authority over registered workspaces. For remote-window navigation relay,
+`app` supplies `remote-window` with hosted registrations when available and falls
+back to the selected hub's learned registrations so external clients targeting a
+hub URL can reach controlled windows connected to any registered loopback peer;
+shutdown closes active SSE streams and drains in-flight relays. The
 [hub guide](../server/src/components/server-hub/docs/UnitGuide.md) owns observation
 and reconciliation semantics.
-`lib/json-fetch` owns bounded HTTP JSON reads for hub, summary and agent requests;
-callers validate their own payloads and translate failures.
+`lib/json-fetch` owns bounded HTTP JSON reads and posts for hub, summary, agent and
+remote-window requests; callers validate their own payloads and translate failures.
 `lib/git` owns bounded Git processes and cancellation; `lib/loopback-access` owns
 the Host/Origin guard. Domain components receive dependencies from composition.
 

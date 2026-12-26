@@ -8,6 +8,7 @@ const entry: ObservedServer = {
 	id: "remote",
 	name: "Remote",
 	url: "http://127.0.0.1:3210/",
+	workspaceRoot: null,
 	availability: {
 		status: "reachable",
 		checkedAt: "2099-01-01T00:00:00.000Z",

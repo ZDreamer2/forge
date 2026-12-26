@@ -12,6 +12,8 @@ export interface JsonFetchOptions {
 	readonly signal: AbortSignal;
 	readonly timeoutMs: number;
 	readonly maxBytes: number;
+	readonly method?: "GET" | "POST";
+	readonly body?: string;
 }
 
 export type JsonFetchResult =
@@ -42,7 +44,7 @@ function jsonMediaType(header: string | null): boolean {
 }
 
 export async function fetchJson(
-	{ url, base, signal, timeoutMs, maxBytes }: JsonFetchOptions,
+	{ url, base, signal, timeoutMs, maxBytes, method = "GET", body }: JsonFetchOptions,
 	deps: JsonFetchDependencies,
 ): Promise<JsonFetchResult> {
 	if (signal.aborted) return { ok: false, reason: "aborted" };
@@ -60,9 +62,14 @@ export async function fetchJson(
 	let response: Response | undefined;
 	let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
 	try {
+		const headers: Record<string, string> =
+			body === undefined
+				? { Accept: "application/json" }
+				: { Accept: "application/json", "Content-Type": "application/json" };
 		response = await deps.fetch(target, {
-			method: "GET",
-			headers: { Accept: "application/json" },
+			method,
+			headers,
+			...(body === undefined ? {} : { body }),
 			redirect: "manual",
 			credentials: "omit",
 			signal: request,

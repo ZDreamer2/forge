@@ -6,6 +6,7 @@ const server = {
 	id: "one",
 	name: "One",
 	url: "https://example.com/",
+	workspaceRoot: null,
 	availability: { status: "unknown" as const, checkedAt: null, lastReachableAt: null, error: null, stale: true },
 };
 

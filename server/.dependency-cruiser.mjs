@@ -76,6 +76,7 @@ export default {
 				"workspace-summary",
 				"workspace-agents",
 				"chunk-plans",
+				"remote-window",
 				"issue-documents",
 			],
 		}).map(([component, dependencies]) => ({
@@ -153,6 +154,12 @@ export default {
 			severity: "error",
 			from: { path: "^src/components/http-api/" },
 			to: { path: "^src/components/server-hub/", dependencyTypesNot: ["type-only"] },
+		},
+		{
+			name: "http-remote-window-types-only",
+			severity: "error",
+			from: { path: "^src/components/http-api/" },
+			to: { path: "^src/components/remote-window/", dependencyTypesNot: ["type-only"] },
 		},
 		{
 			name: "no-unlisted-third-party-runtime",

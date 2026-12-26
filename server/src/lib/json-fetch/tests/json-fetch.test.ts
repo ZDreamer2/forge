@@ -52,6 +52,27 @@ test("resolves path prefixes and sends an anonymous manual-redirect JSON GET", a
 	assert.equal(timers.size, 0);
 });
 
+test("sends an anonymous manual-redirect JSON POST when method and body are supplied", async () => {
+	const { deps, timers } = transport(async (input, init) => {
+		assert.equal(String(input), "https://example.test/prefix/info");
+		assert.ok(init?.signal && !init.signal.aborted);
+		assert.deepEqual(init, {
+			method: "POST",
+			headers: { Accept: "application/json", "Content-Type": "application/json" },
+			body: '{"ok":true}',
+			redirect: "manual",
+			credentials: "omit",
+			signal: init.signal,
+		});
+		return Response.json({ ok: true });
+	});
+	assert.deepEqual(await fetchJson({ ...options, maxBytes: 64, method: "POST", body: '{"ok":true}' }, deps), {
+		ok: true,
+		value: { ok: true },
+	});
+	assert.equal(timers.size, 0);
+});
+
 test("pre-abort precedes URL validation; neither failure starts a timer or fetch", async () => {
 	const unexpected = () => assert.fail("unexpected transport work");
 	const deps = { fetch: unexpected, setTimeout: unexpected, clearTimeout: unexpected };

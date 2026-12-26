@@ -20,7 +20,9 @@ On an explicitly activated host, `GET /server-hub/servers` and HEAD return the
 current snapshot; other servers return 404.
 
 Success returns 200 `{servers: [...]}` in accepted registration order. Each entry
-contains only `id`, `name`, `url` and `availability`:
+contains `id`, `name`, `url`, `workspaceRoot` (canonical absolute path observed
+from the last reachable `api/workspace` probe, or `null` before reachability) and
+`availability`:
 
 - `status`: `unknown`, `reachable` or `unavailable`, from the last completed attempt.
 - `checkedAt`: ISO timestamp of the last completed attempt, or `null`.

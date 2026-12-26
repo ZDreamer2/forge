@@ -2,6 +2,7 @@ import type { ServerHubAvailability, WorkspaceSummary } from "@forge/api-contrac
 import { ActionIcon, Tooltip } from "@mantine/core";
 import { type Ref, useState } from "react";
 import emblem from "../../Internal/Assets/forge-emblem.svg";
+import type { HostMode } from "../../Internal/comparisonSelection";
 import { useWorkspaceSummaries } from "../../Lib/WorkspaceSummariesData/WorkspaceSummariesData";
 import { activity, sidebarAgents, workspaceActivity } from "./Internal/agents";
 import {
@@ -20,6 +21,7 @@ import styles from "./WorkspaceSidebar.module.css";
 
 type Props = {
 	workspaceName?: string | undefined;
+	host?: HostMode | undefined;
 	onWorkspaceClick?: (event: React.MouseEvent<HTMLAnchorElement>) => boolean;
 	open: boolean;
 	overlay: boolean;
@@ -48,6 +50,7 @@ export function SidebarIcon({ open }: { open: boolean }) {
 
 export function WorkspaceSidebar({
 	workspaceName = "Workspace",
+	host,
 	onWorkspaceClick,
 	open,
 	overlay,
@@ -100,6 +103,7 @@ export function WorkspaceSidebar({
 						key="current"
 						name={workspaceName}
 						url={current}
+						host={host}
 						active
 						indicator={workspaceActivity(lookup(current))}
 						summary={summaries.data?.current}
@@ -113,6 +117,7 @@ export function WorkspaceSidebar({
 							key={`hub:${id}`}
 							name={name}
 							url={url}
+							host={host}
 							availability={availability}
 							active={active}
 							indicator={workspaceActivity(lookup(url, id))}
@@ -171,6 +176,7 @@ export function WorkspaceSidebar({
 type RowProps = {
 	name: string;
 	url: string;
+	host?: HostMode | undefined;
 	availability?: ServerHubAvailability;
 	active: boolean;
 	indicator: ReturnType<typeof workspaceActivity>;
@@ -178,7 +184,7 @@ type RowProps = {
 	onClick: React.MouseEventHandler<HTMLAnchorElement>;
 };
 
-function WorkspaceRow({ name, url, availability, active, indicator, summary, onClick }: RowProps) {
+function WorkspaceRow({ name, url, host, availability, active, indicator, summary, onClick }: RowProps) {
 	const [expanded, setExpanded] = useState(false);
 	const status = availability && availabilityText(availability);
 	const outgoing =
@@ -192,7 +198,7 @@ function WorkspaceRow({ name, url, availability, active, indicator, summary, onC
 	return (
 		<div className={styles.row}>
 			<a
-				href={resumeUrl(url)}
+				href={resumeUrl(url, host)}
 				onClick={onClick}
 				className={styles.destination}
 				aria-current={active ? "page" : undefined}

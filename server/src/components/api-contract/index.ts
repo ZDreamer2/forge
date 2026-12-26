@@ -35,6 +35,8 @@ export type {
 	IssueDocumentUnreadableReason,
 	IssueRoadmapDocument,
 	MarkdownBytes,
+	RemoteWindowNavigateInput,
+	RemoteWindowNavigateResult,
 	RoadmapChunkNode,
 	RoadmapChunkStatus,
 	RoadmapDetailNode,

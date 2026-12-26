@@ -2,17 +2,22 @@ import { fetchJson } from "../../../lib/json-fetch/index.ts";
 import type { ServerRegistration } from "../../configuration/index.ts";
 import { type ProbeDependencies, type ProbeResult, unavailable } from "./types.ts";
 
-function isWorkspaceIdentity(value: unknown): boolean {
-	if (typeof value !== "object" || value === null) return false;
+function workspaceRootOf(value: unknown): string | null {
+	if (typeof value !== "object" || value === null) return null;
 	const identity = value as Record<string, unknown>;
 	const workspace = identity.workspace;
-	return (
-		typeof workspace === "object" &&
-		workspace !== null &&
-		typeof (workspace as Record<string, unknown>).root === "string" &&
-		typeof (workspace as Record<string, unknown>).name === "string" &&
-		Array.isArray(identity.repositories)
-	);
+	if (typeof workspace !== "object" || workspace === null) return null;
+	const record = workspace as Record<string, unknown>;
+	if (
+		typeof record.root !== "string" ||
+		!record.root ||
+		record.root.includes("\0") ||
+		Buffer.byteLength(record.root, "utf8") > 4096 ||
+		typeof record.name !== "string" ||
+		!Array.isArray(identity.repositories)
+	)
+		return null;
+	return record.root;
 }
 
 export async function probeWorkspace(
@@ -45,6 +50,7 @@ export async function probeWorkspace(
 				return unavailable("Workspace probe could not read a valid response");
 		}
 	}
-	if (!isWorkspaceIdentity(result.value)) return unavailable("Workspace probe returned an invalid workspace identity");
-	return { status: "reachable", error: null };
+	const workspaceRoot = workspaceRootOf(result.value);
+	if (workspaceRoot === null) return unavailable("Workspace probe returned an invalid workspace identity");
+	return { status: "reachable", workspaceRoot, error: null };
 }

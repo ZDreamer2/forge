@@ -114,7 +114,7 @@ test("observations recover, retain last success, and calculate freshness from co
 	assert.equal(first?.checkedAt, first?.lastReachableAt);
 	assert.equal(initial?.servers[0]?.availability.status, "unknown");
 	assert.ok(Object.isFrozen(success) && Object.isFrozen(success?.servers) && Object.isFrozen(first));
-	assert.ok(!JSON.stringify(success).includes("/private/remote"));
+	assert.equal(success?.servers[0]?.workspaceRoot, "/private/remote");
 	const checked = time.now();
 	time.setTime(checked + 90_000);
 	assert.equal(hub.inspect()?.servers[0]?.availability.stale, false);

@@ -9,6 +9,7 @@ export interface ServerAvailability {
 }
 
 export interface ObservedServer extends ServerRegistration {
+	readonly workspaceRoot: string | null;
 	readonly availability: ServerAvailability;
 }
 
@@ -30,7 +31,7 @@ export interface ProbeDependencies {
 }
 
 export type ProbeResult =
-	| { readonly status: "reachable"; readonly error: null }
+	| { readonly status: "reachable"; readonly workspaceRoot: string; readonly error: null }
 	| { readonly status: "unavailable"; readonly error: string };
 
 export function unavailable(error: string): ProbeResult {

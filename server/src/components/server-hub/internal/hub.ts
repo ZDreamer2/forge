@@ -13,6 +13,7 @@ export interface ServerHubDeps {
 
 interface Entry {
 	registration: ServerRegistration;
+	workspaceRoot: string | null;
 	status: ServerAvailability["status"];
 	checkedAt: number | null;
 	lastReachableAt: number | null;
@@ -69,7 +70,10 @@ export function createServerHub(deps: ServerHubDeps): ServerHub {
 					entry.status = result.status;
 					entry.checkedAt = checkedAt;
 					entry.error = result.error;
-					if (result.status === "reachable") entry.lastReachableAt = checkedAt;
+					if (result.status === "reachable") {
+						entry.lastReachableAt = checkedAt;
+						entry.workspaceRoot = result.workspaceRoot;
+					}
 				} catch {
 					if (!round.controller.signal.aborted) reportFailure();
 				}
@@ -113,6 +117,7 @@ export function createServerHub(deps: ServerHubDeps): ServerHub {
 			}
 			return {
 				registration: accepted,
+				workspaceRoot: null,
 				status: "unknown" as const,
 				checkedAt: null,
 				lastReachableAt: null,
@@ -147,6 +152,7 @@ export function createServerHub(deps: ServerHubDeps): ServerHub {
 					entries.map((entry) =>
 						Object.freeze({
 							...entry.registration,
+							workspaceRoot: entry.workspaceRoot,
 							availability: Object.freeze({
 								status: entry.status,
 								checkedAt: entry.checkedAt === null ? null : new Date(entry.checkedAt).toISOString(),

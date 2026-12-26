@@ -18,18 +18,25 @@ requirements.
   passes selection and navigation through `WorkspaceReview`'s public interface. The
   URL addresses either an Issue document or a typed comparison (Working Changes at
   `/`, exact-path ChunkPlan, declared repository and MR IID, or declared repository,
-  mode and exact requested commits) with an optional literal Git path. Invalid,
-  duplicate or mixed parameters stay invalid without falling back to Working Changes;
-  history and direct links always override remembered selections.
+  mode and exact requested commits) with an optional literal Git path, plus optional
+  host presentation parameters (`?window=<id>` for remote-window SSE navigation
+  and `?sidebar=hidden` to hide the workspace sidebar). Invalid, duplicate or mixed
+  parameters stay invalid without falling back to Working Changes; history and direct
+  links always override remembered selections.
 - `WorkspaceReview` persists last location, Issue document and up to 50 recent
   comparison selections per canonical `workspace.root` in origin localStorage
   (retaining failed writes for the current mount). If Refresh observes another
   checkout root, persistence suspends until page reload.
-- Cross-workspace links (`WorkspaceSidebar`, `QuickOpen`) target `/?resume=1` as the
-  sole query parameter. The destination awaits workspace identity before reading
-  storage or loading a comparison, then replaces history with the saved address
-  (default `/`). Clicking the current workspace keeps a valid view in place unless
-  checkout identity changed, which reloads the destination.
+- Cross-workspace links (`WorkspaceSidebar`, `QuickOpen`) target `/?resume=1`,
+  preserving active host parameters (`window`, `sidebar=hidden`). The destination
+  awaits workspace identity before reading storage or loading a comparison, then
+  replaces history with the saved address (default `/`, retaining active host
+  parameters). Clicking the current workspace keeps a valid view in place unless
+  checkout identity changed, which reloads the destination. In remote-window mode,
+  `useRemoteWindowNavigation` sets the `Forge [<id>]` window title, subscribes to
+  `/api/remote-window/events?window=<id>`, and routes incoming loopback targets
+  through the router (same-origin) or full navigation (cross-origin) while preserving
+  active host parameters.
 
 ### Component and data ownership
 
@@ -67,7 +74,9 @@ Owned DataLibs (`WorkspaceReview/Lib/`):
 `WorkspaceReview` docks collapsible `WorkspaceSidebar` left of `main` and mounts
 `ComparisonPicker` between header and `main`; sidebar and tree preferred widths
 persist independently and clamp without overwriting. `WorkspaceSidebar` stays mounted
-when hidden so collapsing never interrupts hub inspection, polling or Refresh.
+when collapsed so collapsing never interrupts hub inspection, polling or Refresh;
+explicit `?sidebar=hidden` omits `WorkspaceSidebar` and its toggle controls entirely
+while `QuickOpen` still reads `ServerHubData`.
 
 ## Data and derived state
 

@@ -27,6 +27,7 @@ import {
 } from "./Internal/layoutPreferences";
 import type { PathRequest } from "./Internal/pathRequest";
 import { analyzeSignals } from "./Internal/signalAnalysis";
+import { useRemoteWindowNavigation } from "./Internal/useRemoteWindowNavigation";
 import { type DestinationChange, useWorkspaceNavigation } from "./Internal/useWorkspaceNavigation";
 import { useChangeSetAnalysis } from "./Lib/ChangeSetData/ChangeSetData";
 import { useChunkPlans } from "./Lib/ChunkPlansData/ChunkPlansData";
@@ -46,6 +47,9 @@ type ScopedPathRequest = PathRequest & { comparison: string };
 type Props = {
 	destination?: Destination;
 	onDestinationChange?: DestinationChange;
+	remoteWindow?: string | undefined;
+	sidebarHidden?: boolean | undefined;
+	onRemoteWindowSearch?: ((search: Record<string, string>) => void) | undefined;
 	resuming?: boolean;
 	selectedPath?: string | undefined;
 	invalidSelection?: boolean | undefined;
@@ -56,6 +60,9 @@ type Props = {
 export function WorkspaceReview({
 	selectedPath,
 	invalidSelection,
+	remoteWindow,
+	sidebarHidden = false,
+	onRemoteWindowSearch,
 	resuming = false,
 	onNavigate,
 	destination = workingChanges,
@@ -128,7 +135,17 @@ export function WorkspaceReview({
 	const [collapsed, setCollapsed] = useState(() => readPreference(collapsedKey) === "true");
 	const [overlayOpen, setOverlayOpen] = useState(false);
 	const narrow = viewport <= narrowViewport;
-	const sidebarOpen = narrow ? overlayOpen : !collapsed;
+	const effectiveOverlayOpen = sidebarHidden ? false : overlayOpen;
+	const sidebarOpen = sidebarHidden ? false : narrow ? overlayOpen : !collapsed;
+	const host = { remoteWindow, sidebarHidden };
+	useRemoteWindowNavigation({
+		remoteWindow,
+		sidebarHidden,
+		workspaceName: workspace.data?.workspace.name,
+		resuming,
+		invalidSelection: !!invalidSelection,
+		onSameOriginNavigate: onRemoteWindowSearch,
+	});
 	const rail = usePaneWidth("forge-workspace-sidebar-width", workspaceBounds(viewport));
 	const changes = usePaneWidth(
 		"forge-sidebar-width",
@@ -243,7 +260,7 @@ export function WorkspaceReview({
 			return tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || element.isContentEditable;
 		};
 		const onKeyDown = (event: KeyboardEvent) => {
-			if (overlayOpen) {
+			if (effectiveOverlayOpen) {
 				if (event.key === "Escape" && !document.querySelector(modalSelector)) {
 					focusToggle.current = true;
 					setOverlayOpen(false);
@@ -283,7 +300,7 @@ export function WorkspaceReview({
 		};
 		window.addEventListener("keydown", onKeyDown);
 		return () => window.removeEventListener("keydown", onKeyDown);
-	}, [copyablePath, overlayOpen, address, dialog]);
+	}, [copyablePath, effectiveOverlayOpen, address, dialog]);
 
 	function openMr(selection: GitLabMrSelection, link: string) {
 		const next = comparisonIdentity(selection);
@@ -324,7 +341,7 @@ export function WorkspaceReview({
 				{ "--workspace-sidebar-width": `${rail.width}px`, "--sidebar-width": `${changes.width}px` } as CSSProperties
 			}
 		>
-			{overlayOpen && (
+			{effectiveOverlayOpen && (
 				<div
 					className={styles.backdrop}
 					data-workspace-backdrop
@@ -335,23 +352,28 @@ export function WorkspaceReview({
 					}}
 				/>
 			)}
-			<WorkspaceSidebar
-				workspaceName={workspace.data?.workspace.name}
-				onWorkspaceClick={navigation.onWorkspaceClick}
-				open={sidebarOpen}
-				overlay={overlayOpen}
-				collapseRef={collapseRef}
-				onCollapse={toggleSidebar}
-			/>
-			<hr
-				{...rail.divider}
-				hidden={!sidebarOpen}
-				className={styles.railDivider}
-				aria-label="Resize workspace sidebar"
-			/>
-			<div className={styles.workspaceBody} inert={overlayOpen}>
+			{!sidebarHidden && (
+				<>
+					<WorkspaceSidebar
+						workspaceName={workspace.data?.workspace.name}
+						host={host}
+						onWorkspaceClick={navigation.onWorkspaceClick}
+						open={sidebarOpen}
+						overlay={effectiveOverlayOpen}
+						collapseRef={collapseRef}
+						onCollapse={toggleSidebar}
+					/>
+					<hr
+						{...rail.divider}
+						hidden={!sidebarOpen}
+						className={styles.railDivider}
+						aria-label="Resize workspace sidebar"
+					/>
+				</>
+			)}
+			<div className={styles.workspaceBody} inert={effectiveOverlayOpen}>
 				<header className={styles.header} data-workspace-header>
-					{!sidebarOpen && (
+					{!sidebarHidden && !sidebarOpen && (
 						<ActionIcon ref={showRef} variant="subtle" color="gray" aria-label="Show sidebar" onClick={toggleSidebar}>
 							<SidebarIcon open={false} />
 						</ActionIcon>
@@ -457,6 +479,7 @@ export function WorkspaceReview({
 				</header>
 				{quickOpen && (
 					<QuickOpen
+						host={host}
 						hub={hub}
 						onWorkspaceClick={navigation.onWorkspaceClick}
 						catalog={chunkPlans.catalog.data}

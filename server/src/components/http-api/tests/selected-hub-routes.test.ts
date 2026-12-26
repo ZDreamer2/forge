@@ -7,6 +7,7 @@ const server = {
 	id: "one",
 	name: "One",
 	url: "http://127.0.0.1:43100/",
+	workspaceRoot: null,
 	availability: { status: "unknown" as const, checkedAt: null, lastReachableAt: null, error: null, stale: true },
 };
 

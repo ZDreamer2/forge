@@ -431,3 +431,68 @@ test("catalog request admission owns cancellation and drains held filesystem wor
 	assert.equal(closed, true);
 	assert.equal((await app.request("/api/issues/current/chunk-plans")).status, 500);
 });
+
+test("remote-window SSE stream delivers navigation events and validates requests", { timeout: 10_000 }, async (t) => {
+	const { createRemoteWindow } = await import("../../components/remote-window/index.ts");
+	const remoteWindow = createRemoteWindow();
+	t.after(() => remoteWindow.close());
+	const app = createTestHttpApp({
+		subscribeRemoteWindow: remoteWindow.subscribe,
+		navigateRemoteWindow: remoteWindow.navigate,
+	});
+	const headers = { host: "127.0.0.1:43210" };
+
+	assert.equal((await app.request("/api/remote-window/events", { headers })).status, 400);
+	assert.equal((await app.request("/api/remote-window/events?window=BAD", { headers })).status, 400);
+	assert.equal((await app.request("/api/remote-window/events?window=herdr", { method: "HEAD", headers })).status, 405);
+	assert.equal(
+		(
+			await app.request("/api/remote-window/navigate", {
+				method: "POST",
+				headers: { ...headers, "content-type": "application/json" },
+				body: JSON.stringify({ window: "herdr", url: "https://example.com/" }),
+			})
+		).status,
+		400,
+	);
+
+	const before = await app.request("/api/remote-window/navigate", {
+		method: "POST",
+		headers: { ...headers, "content-type": "application/json" },
+		body: JSON.stringify({ window: "herdr", url: "http://127.0.0.1:4312/?window=herdr&resume=1" }),
+	});
+	assert.equal(before.status, 200);
+	assert.equal(before.headers.get("cache-control"), "no-store");
+	assert.deepEqual(await before.json(), { delivered: false });
+
+	const controller = new AbortController();
+	const streamResponse = await app.request("/api/remote-window/events?window=herdr", {
+		headers,
+		signal: controller.signal,
+	});
+	assert.equal(streamResponse.status, 200);
+	assert.match(streamResponse.headers.get("content-type") ?? "", /^text\/event-stream\b/);
+	const reader = streamResponse.body?.getReader();
+	assert.ok(reader);
+	const decoder = new TextDecoder();
+	const first = await reader.read();
+	assert.equal(first.done, false);
+	assert.match(decoder.decode(first.value), /: connected/);
+
+	const during = await app.request("/api/remote-window/navigate", {
+		method: "POST",
+		headers: { ...headers, "content-type": "application/json" },
+		body: JSON.stringify({ window: "herdr", url: "http://127.0.0.1:4312/?window=herdr&resume=1" }),
+	});
+	assert.equal(during.status, 200);
+	assert.deepEqual(await during.json(), { delivered: true });
+
+	const second = await reader.read();
+	assert.equal(second.done, false);
+	const chunk = decoder.decode(second.value);
+	assert.match(chunk, /event: navigate/);
+	assert.match(chunk, /127\.0\.0\.1:4312\/\?window=herdr&resume=1/);
+
+	controller.abort();
+	await reader.cancel();
+});

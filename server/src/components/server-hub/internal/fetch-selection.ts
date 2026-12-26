@@ -82,11 +82,23 @@ function parseServers(value: unknown): readonly ObservedServer[] | null {
 			)
 				return null;
 		} else return null;
+		let workspaceRoot: string | null = null;
+		if (entry.workspaceRoot !== undefined && entry.workspaceRoot !== null) {
+			if (
+				typeof entry.workspaceRoot !== "string" ||
+				!entry.workspaceRoot ||
+				entry.workspaceRoot.includes("\0") ||
+				Buffer.byteLength(entry.workspaceRoot, "utf8") > 4096
+			)
+				return null;
+			workspaceRoot = entry.workspaceRoot;
+		}
 		servers.push(
 			Object.freeze({
 				id: entry.id,
 				name: entry.name,
 				url: entry.url,
+				workspaceRoot,
 				availability: Object.freeze({ status, checkedAt, lastReachableAt, error, stale }),
 			}),
 		);

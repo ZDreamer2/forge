@@ -860,6 +860,7 @@ async function verifyInstalledCrossOriginResume(
 					id: `server-${i}`,
 					name: `Server ${i}`,
 					url: `${origin}/`,
+					workspaceRoot: null,
 					availability: observed,
 				})),
 				lastSuccessAt: observed.checkedAt,
@@ -938,6 +939,7 @@ async function verifyInstalledSwitcher(browser: Browser, address: string, worksp
 				id: `browser-${index}`,
 				name,
 				url: index === 6 ? base : index >= 4 ? `${address}/` : `${address}/destination-${index}/`,
+				workspaceRoot: null,
 				availability:
 					index === 6
 						? { ...observed, status: "unavailable", error: "Probe failed", stale: true }

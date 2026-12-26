@@ -108,11 +108,44 @@ function reviewPath(value: unknown, literal: boolean, root = false): value is st
 }
 
 export type ReviewLocation = { destination: Destination; path?: string | undefined };
+export type HostMode = { readonly remoteWindow?: string | undefined; readonly sidebarHidden?: boolean | undefined };
+
+const remoteWindowIdPattern = /^[a-z0-9][a-z0-9_-]{0,31}$/;
+
+export function isRemoteWindowId(value: unknown): value is string {
+	return typeof value === "string" && remoteWindowIdPattern.test(value);
+}
+
+export function parseHostMode(search: Record<string, unknown>): HostMode {
+	return {
+		remoteWindow: isRemoteWindowId(search.window) ? search.window : undefined,
+		sidebarHidden: search.sidebar === "hidden",
+	};
+}
+
+export function withHostSearch(fields: Record<string, string>, host?: HostMode): Record<string, string> {
+	return {
+		...fields,
+		...(host?.remoteWindow ? { window: host.remoteWindow } : {}),
+		...(host?.sidebarHidden ? { sidebar: "hidden" } : {}),
+	};
+}
+
+export function applyHostParams(params: URLSearchParams, host?: HostMode) {
+	if (host?.remoteWindow) params.set("window", host.remoteWindow);
+	if (host?.sidebarHidden && !params.has("sidebar")) params.set("sidebar", "hidden");
+}
 
 export function parseAddress(search: Record<string, unknown>): ReviewLocation | "resume" | undefined {
-	if (search.resume === "1" && Object.keys(search).length === 1) return "resume";
-	const destination = parseSelection(search);
-	if (destination) return { destination, path: typeof search.path === "string" ? search.path : undefined };
+	if (search.window !== undefined && !isRemoteWindowId(search.window)) return undefined;
+	if (search.sidebar !== undefined && search.sidebar !== "hidden") return undefined;
+	const rest =
+		search.window === undefined && search.sidebar === undefined
+			? search
+			: Object.fromEntries(Object.entries(search).filter(([key]) => key !== "window" && key !== "sidebar"));
+	if (rest.resume === "1" && Object.keys(rest).length === 1) return "resume";
+	const destination = parseSelection(rest);
+	if (destination) return { destination, path: typeof rest.path === "string" ? rest.path : undefined };
 }
 
 function repositoryPath(value: unknown): value is string {

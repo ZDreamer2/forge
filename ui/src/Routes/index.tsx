@@ -3,10 +3,14 @@ import { WorkspaceReview } from "../Components/WorkspaceReview/WorkspaceReview";
 import {
 	destinationSearchFields,
 	parseAddress,
+	parseHostMode,
+	withHostSearch,
 	workingChanges,
 } from "../Components/WorkspaceReview/WorkspaceReviewApi";
 
 type SelectionSearch = {
+	window?: string;
+	sidebar?: string;
 	resume?: string;
 	view?: string;
 	document?: string;
@@ -30,22 +34,28 @@ function WorkspacePage() {
 	const location = useLocation();
 	const search = location.search as SelectionSearch;
 	const navigate = Route.useNavigate();
+	const host = parseHostMode(search);
 	const parsed = parseAddress(search);
 	const selection = parsed === "resume" ? undefined : parsed;
 	return (
 		<WorkspaceReview
+			remoteWindow={host.remoteWindow}
+			sidebarHidden={host.sidebarHidden}
 			selectedPath={selection?.path}
 			invalidSelection={!parsed}
 			resuming={parsed === "resume"}
 			destination={selection?.destination ?? workingChanges}
 			address={location.href}
+			onRemoteWindowSearch={(nextSearch) => {
+				void navigate({ to: "/", search: nextSearch, replace: true });
+			}}
 			onDestinationChange={(next, { path, replace = false } = {}) => {
-				void navigate({ to: "/", search: destinationSearchFields(next, path), replace });
+				void navigate({ to: "/", search: withHostSearch(destinationSearchFields(next, path), host), replace });
 			}}
 			onNavigate={(path, replace = false) => {
 				void navigate({
 					to: "/",
-					search: destinationSearchFields(selection?.destination ?? workingChanges, path),
+					search: withHostSearch(destinationSearchFields(selection?.destination ?? workingChanges, path), host),
 					replace,
 				});
 			}}

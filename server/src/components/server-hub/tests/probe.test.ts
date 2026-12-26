@@ -49,6 +49,7 @@ test("a real workspace identity uses the configured base path and no Origin or c
 	});
 	assert.deepEqual(await probeWorkspace(target(`${f.url}prefix/`), new AbortController().signal, nativeIO), {
 		status: "reachable",
+		workspaceRoot: "/remote/private",
 		error: null,
 	});
 });

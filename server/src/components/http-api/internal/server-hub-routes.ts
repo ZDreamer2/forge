@@ -24,10 +24,11 @@ export function createServerHubRoutes({ inspectServerHub }: ServerHubRouteDeps) 
 			);
 		}
 		const result: ServerHubServers = {
-			servers: snapshot.servers.map(({ id, name, url, availability }) => ({
+			servers: snapshot.servers.map(({ id, name, url, workspaceRoot, availability }) => ({
 				id,
 				name,
 				url,
+				workspaceRoot,
 				availability: {
 					status: availability.status,
 					checkedAt: availability.checkedAt,

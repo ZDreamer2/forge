@@ -1112,8 +1112,12 @@ test("a hosted hub probes explicit remote and self registrations and applies ind
 		snapshot.servers.every((server) => server.availability.status !== "unknown"),
 	);
 	assert.deepEqual(
-		observed.servers.map(({ availability: _availability, ...server }) => server),
+		observed.servers.map(({ availability: _availability, workspaceRoot: _workspaceRoot, ...server }) => server),
 		registrations,
+	);
+	assert.deepEqual(
+		observed.servers.map((server) => server.workspaceRoot),
+		[remote.snapshot.root, host.snapshot.root, null],
 	);
 	assert.deepEqual(
 		observed.servers.map((server) => server.availability.status),

@@ -29,10 +29,13 @@ loopback rewriting or address discovery. Existing exact loopback Host guards may
 legitimately reject other configured authorities.
 
 Probes omit Origin and application credentials, refuse redirects and require JSON
-with string workspace root/name fields and a repositories array. Remote roots,
-repository payloads and response diagnostics are discarded. One three-second
-deadline covers headers and body; the streamed decoded body is limited to 64 KiB.
-Failures cancel body consumption and expose only bounded fixed diagnostics.
+with string workspace root/name fields and a repositories array. Remote
+`workspace.root` (nonempty, no NUL, up to 4096 bytes) is retained as
+`workspaceRoot` from the last reachable probe so external clients can match
+local folders to server URLs; repository payloads and response diagnostics are
+discarded. One three-second deadline covers headers and body; the streamed
+decoded body is limited to 64 KiB. Failures cancel body consumption and expose
+only bounded fixed diagnostics.
 
 An observation starts unknown and stale. A completed attempt records its time;
 success records the last reachable time and clears errors, while failure preserves

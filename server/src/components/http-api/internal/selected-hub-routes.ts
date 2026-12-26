@@ -15,10 +15,11 @@ export function createSelectedHubRoutes({ inspectSelectedHub }: SelectedHubRoute
 		const result: ServerHubSelection = {
 			source: { status: snapshot.source.status, url: snapshot.source.url },
 			servers:
-				snapshot.servers?.map(({ id, name, url, availability }) => ({
+				snapshot.servers?.map(({ id, name, url, workspaceRoot, availability }) => ({
 					id,
 					name,
 					url,
+					workspaceRoot,
 					availability: {
 						status: availability.status,
 						checkedAt: availability.checkedAt,
