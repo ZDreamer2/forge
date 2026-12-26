@@ -2,6 +2,13 @@
 
 ## Release notes
 
+- `0.7.0`: click either the workspace name or its issue in the sidebar to
+  resume the review. In Issue → Roadmap, expand chunk details in Schema or
+  switch to Markdown for the full document. Invalid roadmaps stay readable
+  with line diagnostics. The [documents API](../server/docs/protocol/issues.md#roadmap-structure)
+  adds `structure` to available roadmaps. Existing workspace, guide and hub
+  settings need no migration.
+
 - `0.6.0`: switch workspaces and resume reviews, use Quick Open (Ctrl+K or
   Cmd+K), and read the current issue's roadmap and specification. The sidebar
   shows current issues, Redmine links, outgoing commit counts and read-only
