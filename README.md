@@ -192,16 +192,16 @@ are ignored. Reads do not create files. The supported data-only YAML files are:
 `config.yaml`:
 
 ```yaml
-serverHubUrl: http://127.0.0.1:4311/
+serverHubUrl: http://127.0.0.1:8080/
 ```
 
 `server-hub.yaml`:
 
 ```yaml
 servers:
-  - id: bico
-    name: BiCo workspace
-    url: http://127.0.0.1:4311/
+  - id: example
+    name: Example workspace
+    url: http://127.0.0.1:8080/
 ```
 
 IDs are unique ASCII slugs; names are literal nonblank display strings. URLs are

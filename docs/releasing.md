@@ -2,6 +2,13 @@
 
 ## Release notes
 
+- `0.8.0`: open a dedicated review window with `?window=<id>` and optionally
+  hide the sidebar with `?sidebar=hidden`. Desktop clients can discover each
+  workspace by `workspaceRoot` in the hub and navigate an open window via
+  `POST /api/remote-window/navigate`. The window receives updates through
+  `GET /api/remote-window/events`. Existing workspace, guide and hub settings
+  need no migration.
+
 - `0.7.0`: click either the workspace name or its issue in the sidebar to
   resume the review. In Issue → Roadmap, expand chunk details in Schema or
   switch to Markdown for the full document. Invalid roadmaps stay readable
