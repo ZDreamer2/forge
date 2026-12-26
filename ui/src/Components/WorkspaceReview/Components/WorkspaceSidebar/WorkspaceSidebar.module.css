@@ -47,7 +47,7 @@
 .row:has([aria-current]) {
 	background: #dfece3;
 }
-.workspace,
+.destination,
 .agent {
 	display: grid;
 	grid-template-columns: 14px minmax(0, 1fr);
@@ -56,27 +56,19 @@
 	line-height: 18px;
 	font-weight: 600;
 	color: #384741;
+}
+.agent {
 	white-space: pre-wrap;
 	overflow-wrap: anywhere;
 }
-.workspace {
-	position: relative;
-}
 .destination {
-	display: grid;
-	grid-template-columns: subgrid;
-	grid-column: 1 / -1;
+	padding-right: 4px;
+	white-space: nowrap;
 	text-decoration: none;
-	color: inherit;
 }
-/* Keep the row's padding actionable without nesting the independent tracker link. */
-.destination::before {
-	content: "";
-	position: absolute;
-	inset: 0;
-}
-.destination > span {
-	position: relative;
+.label {
+	overflow: hidden;
+	text-overflow: ellipsis;
 }
 .destination[aria-current] {
 	color: #174e34;
@@ -95,14 +87,11 @@
 	font-weight: 400;
 	color: #66746d;
 }
-.issue a {
-	position: relative;
-	color: #365f81;
-	text-decoration: none;
+.issue {
+	display: flex;
 }
-.issue a:hover,
-.issue a:focus-visible {
-	text-decoration: underline;
+.issue small {
+	flex: none;
 }
 .outgoing {
 	display: flex;
@@ -142,7 +131,6 @@
 }
 .outgoing:focus-visible,
 .destination:focus-visible,
-.issue a:focus-visible,
 .feedback:focus-visible {
 	outline: 2px solid #708b78;
 	outline-offset: 2px;

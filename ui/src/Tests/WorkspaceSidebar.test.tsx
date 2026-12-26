@@ -613,12 +613,11 @@ it("discloses each workspace's outgoing details without navigating or dismissing
 	const local = await switcher().findByRole("button", { name: "Outgoing commits for Actual checkout" });
 	await switcher().findByRole("link", { name: /No agents/ });
 	expect(switcher().getAllByRole("link")[0]).toHaveAccessibleName("Actual checkout · No current issue · No agents");
-	expect(switcher().getByRole("link", { name: "Peer · Reachable" })).toHaveAttribute("href", `${peer.url}?resume=1`);
-	const tracker = switcher().getByRole("link", { name: "New-name" });
-	expect(tracker).toHaveAttribute("href", "https://rm.bico.su/issues/42");
-	expect(tracker).toHaveAttribute("target", "_blank");
-	expect(tracker.parentElement?.closest("a")).toBeNull();
-	expect(screen.getByRole("navigation", { name: "Workspaces" })).toHaveTextContent("New-name (stale)");
+	const destination = switcher().getByRole("link", { name: "Peer · Reachable · New-name (stale)" });
+	expect(destination).toHaveAttribute("href", `${peer.url}?resume=1`);
+	expect(destination).not.toHaveAttribute("target");
+	expect(switcher().getByText("New-name").closest("a")).toBe(destination);
+	expect(within(destination).getByTitle("New-name (stale)")).toHaveTextContent("New-name (stale)");
 	expect(switcher().queryByText(/plans\/team/)).not.toBeInTheDocument();
 	expect(switcher().getByRole("link", { name: /Partial.*Current issue unavailable/ })).toBeVisible();
 	expect(switcher().getByRole("link", { name: "Failed · Reachable · Summary unavailable" })).toBeVisible();

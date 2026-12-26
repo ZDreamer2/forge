@@ -24,18 +24,10 @@ export function matchingSummary(data: WorkspaceSummaries | undefined, id: string
 }
 
 export function issueLabel(context: CurrentIssueContext) {
-	const stale = context.stale ? " (stale)" : "";
-	if (context.status !== "selected") {
-		const label = context.status === "none" ? "No current issue" : "Current issue unavailable";
-		return { label: label + stale };
-	}
-	const { forgeDirectory, id } = context.issue;
-	const name = forgeDirectory.split("/").at(-1) ?? "";
-	const prefix = `${id}-`;
-	if (id && /^\d+$/.test(id) && name.startsWith(prefix) && name.length > prefix.length) {
-		return { label: name.slice(prefix.length), href: `https://rm.bico.su/issues/${id}`, stale };
-	}
-	return { label: name + stale };
+	if (context.status !== "selected")
+		return context.status === "none" ? "No current issue" : "Current issue unavailable";
+	const name = context.issue.forgeDirectory.split("/").at(-1) ?? "";
+	return name.replace(/^\d+-(?=.)/u, "");
 }
 
 export function outgoingLabel({ max, repositories }: WorkspaceOutgoingCommits) {

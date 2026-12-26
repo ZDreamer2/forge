@@ -843,20 +843,15 @@ async function verifyInstalledCrossOriginResume(
 	}
 }
 
-async function checkSummaryGeometry(navigation: Locator, link: Locator, disclosure: Locator, issue?: Locator) {
-	const [nav, row, toggle, label] = await Promise.all([
+async function checkSummaryGeometry(navigation: Locator, link: Locator, disclosure: Locator) {
+	const [nav, row, toggle] = await Promise.all([
 		navigation.boundingBox(),
 		link.boundingBox(),
 		disclosure.boundingBox(),
-		issue?.boundingBox(),
 	]);
 	assert.ok(nav && row && toggle);
 	assert.ok(row.x >= nav.x && row.x + row.width <= toggle.x && toggle.x + toggle.width <= nav.x + nav.width);
-	const bottom = label ?? row;
-	assert.ok(
-		toggle.y < bottom.y + bottom.height && toggle.y + toggle.height > row.y,
-		"Disclosure sits beside its workspace",
-	);
+	assert.ok(toggle.y < row.y + row.height && toggle.y + toggle.height > row.y, "Disclosure sits beside its workspace");
 	assert.ok(await navigation.evaluate((element) => element.scrollWidth <= element.clientWidth));
 }
 
@@ -929,7 +924,7 @@ async function verifyInstalledSwitcher(browser: Browser, address: string, worksp
 			currentIssue: {
 				status: "selected",
 				issue: { id: "123", forgeDirectory: `plans/Browser/123-${issueName}` },
-				stale: false,
+				stale: true,
 			},
 			outgoingCommits: {
 				observedAt: observed.checkedAt,
@@ -949,7 +944,7 @@ async function verifyInstalledSwitcher(browser: Browser, address: string, worksp
 					name,
 					url,
 					status: "available",
-					summary: index === 0 ? peer : current,
+					summary: index === 0 || index === 6 ? peer : current,
 					error: null,
 				})),
 			};
@@ -974,19 +969,19 @@ async function verifyInstalledSwitcher(browser: Browser, address: string, worksp
 		const rail = page.getByRole("complementary", { name: "Workspace navigation", exact: true });
 		const collapse = rail.getByRole("button", { name: "Collapse sidebar", exact: true });
 		const navigation = rail.getByRole("navigation", { name: "Workspaces", exact: true });
-		const links = navigation.getByRole("link").and(navigation.locator('a[href$="?resume=1"]'));
+		const links = navigation.getByRole("link");
 		const unavailable = links.last();
 		const divider = page.getByRole("separator", { name: "Resize workspace sidebar", exact: true });
 		const changes = page.getByRole("separator", { name: "Resize changes sidebar", exact: true });
 		const outgoing = (name: string) =>
 			navigation.getByRole("button", { name: `Outgoing commits for ${name}`, exact: true });
 		const counter = outgoing("First destination");
-		const issue = navigation.getByRole("link", { name: issueName, exact: true });
+		const issue = links.first().getByText(issueName, { exact: true });
 		await identity.waitFor();
 		// Summary reads do not hold Refresh disabled, so wait for the rendered observation.
 		await issue.waitFor();
-		assert.equal(await issue.getAttribute("href"), "https://rm.bico.su/issues/123");
-		assert.equal(await issue.getAttribute("target"), "_blank");
+		assert.equal(await links.first().getAttribute("href"), `${address}/destination-0?resume=1`);
+		assert.ok(await links.first().getByTitle(`${issueName} (stale)`, { exact: true }).isVisible());
 		assert.equal(await links.locator("a").count(), 0);
 		const destinationNames = (rows: Locator) =>
 			rows.evaluateAll((items) => items.map((item) => item.getAttribute("aria-label")?.split(" · ")[0]));
@@ -999,15 +994,19 @@ async function verifyInstalledSwitcher(browser: Browser, address: string, worksp
 			await issue.evaluate((element) => {
 				const style = element.ownerDocument.defaultView.getComputedStyle(element);
 				return (
-					element.getBoundingClientRect().height > 2 * Number.parseFloat(style.fontSize) &&
-					element.scrollWidth <= element.clientWidth &&
-					element.scrollHeight <= element.clientHeight
+					style.textOverflow === "ellipsis" &&
+					style.overflow === "hidden" &&
+					element.scrollWidth > element.clientWidth &&
+					element.clientHeight === Number.parseFloat(style.lineHeight)
 				);
 			}),
-			"The issue link wraps instead of truncating or overflowing",
+			"The full issue name stays on one ellipsized line",
 		);
 		assert.match(await counter.innerText(), /↑\s*12/);
-		await checkSummaryGeometry(navigation, links.first(), counter, issue);
+		await checkSummaryGeometry(navigation, links.first(), counter);
+		const staleMark = await links.first().getByText("(stale)", { exact: true }).boundingBox();
+		const label = await issue.boundingBox();
+		assert.ok(staleMark && label && staleMark.y === label.y && staleMark.x >= label.x + label.width);
 		assert.equal(await counter.getAttribute("title"), null);
 		await expectNoTooltip(page, counter, true);
 		assert.match((await links.nth(3).getAttribute("aria-label")) ?? "", /unknown.*stale/i);
@@ -1029,7 +1028,7 @@ async function verifyInstalledSwitcher(browser: Browser, address: string, worksp
 		assert.equal(await contentX(links.nth(1), "Second <literal>"), firstX);
 		assert.equal(await contentX(unavailable, "Last destination"), firstX);
 		for (const link of await links.all()) assert.equal(await link.getAttribute("title"), null);
-		assert.equal(await links.locator("[title]").count(), 0);
+		assert.equal(await mark.getAttribute("title"), null);
 		assert.equal(await agents.locator("[title]").count(), 0);
 		await expectNoTooltip(page, links.first(), true);
 		await expectNoTooltip(page, mark);
@@ -1079,7 +1078,7 @@ async function verifyInstalledSwitcher(browser: Browser, address: string, worksp
 		assert.equal(await counter.getAttribute("aria-expanded"), "true");
 		assert.ok(await repository.evaluate((element) => element.scrollWidth <= element.clientWidth));
 		assert.equal(await navigation.getByText("clean-repo", { exact: true }).count(), 0);
-		await checkSummaryGeometry(navigation, links.first(), counter, issue);
+		await checkSummaryGeometry(navigation, links.first(), counter);
 		await divider.hover();
 		await page.screenshot({ path: join(screenshots, "sidebar-overlay.png") });
 		await counter.click();
@@ -1130,7 +1129,7 @@ async function verifyInstalledSwitcher(browser: Browser, address: string, worksp
 			".",
 			"Review selection remains present before navigation",
 		);
-		await unavailable.click();
+		await unavailable.getByText(issueName, { exact: true }).click();
 		await page.waitForURL(destination);
 		await page.getByRole("heading", { name: "Destination loaded", exact: true }).waitFor();
 		assert.equal(
@@ -2651,7 +2650,7 @@ export async function verifyInstalledUi(
 		await verifyInstalledSwitcher(browser, address, workspaceName, screenshots);
 
 		console.log(
-			`Installed Chromium navigator: source-produced signed Markdown character markers, Unicode code points, unavailable/zero semantics, accessible meaning and desktop/narrow long-name geometry, real guide policies, importance defaults, expansion-visible Shown totals/help, filters/counts, mixed direct/descendant signals, hidden source navigation/reveal, located rename messages, bounded signal details, repository placeholders, ownership/rename/transition, encoded direct loads/history, fresh/stale recovery, retained help portals, name/counter tooltip absence, matching folder matrix/zero/empty/overflow states, authoritative guide context/order/tooltips and root navigation, deduplicated adjacent codebase badges, copyable native-selectable path prefixes, larger bold file counters, bold Shown totals, muted aggregate counters, persisted folder-counter toggle with reserved space and blocked-storage fallback, compact tree geometry, page-load workspace switching, wrapped issue summaries, inline outgoing details, unregistered active workspace, independent docked sidebar resizing, collapse and overlay dismissal, keyboard containment, duplicate current destinations, scrollable same-tab unavailable destination navigation, workspace header stability, local assets and persisted/blocked-storage resize/scroll/narrow layout passed. Screenshots: ${screenshots}`,
+			`Installed Chromium navigator: source-produced signed Markdown character markers, Unicode code points, unavailable/zero semantics, accessible meaning and desktop/narrow long-name geometry, real guide policies, importance defaults, expansion-visible Shown totals/help, filters/counts, mixed direct/descendant signals, hidden source navigation/reveal, located rename messages, bounded signal details, repository placeholders, ownership/rename/transition, encoded direct loads/history, fresh/stale recovery, retained help portals, name/counter tooltip absence, matching folder matrix/zero/empty/overflow states, authoritative guide context/order/tooltips and root navigation, deduplicated adjacent codebase badges, copyable native-selectable path prefixes, larger bold file counters, bold Shown totals, muted aggregate counters, persisted folder-counter toggle with reserved space and blocked-storage fallback, compact tree geometry, page-load workspace switching, single-line issue labels that resume workspaces, inline outgoing details, unregistered active workspace, independent docked sidebar resizing, collapse and overlay dismissal, keyboard containment, duplicate current destinations, scrollable same-tab unavailable destination navigation, workspace header stability, local assets and persisted/blocked-storage resize/scroll/narrow layout passed. Screenshots: ${screenshots}`,
 		);
 	} finally {
 		try {

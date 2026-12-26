@@ -185,36 +185,33 @@ function WorkspaceRow({ name, url, availability, active, indicator, summary, onC
 		typeof summary === "string"
 			? { text: "?", description: "Summary unavailable" }
 			: summary && outgoingLabel(summary.outgoingCommits);
-	const issue = summary && typeof summary !== "string" ? issueLabel(summary.currentIssue) : undefined;
-	const plainLabel = typeof summary === "string" ? "Summary unavailable" : !issue?.href ? issue?.label : undefined;
+	const showStatus = availability && (availability.status !== "reachable" || availability.stale);
+	const issue = typeof summary === "string" ? "Summary unavailable" : summary && issueLabel(summary.currentIssue);
+	const stale = typeof summary !== "string" && summary?.currentIssue.stale;
+	const fullIssue = stale ? `${issue} (stale)` : issue;
 	return (
 		<div className={styles.row}>
-			<div className={styles.workspace}>
-				<a
-					href={resumeUrl(url)}
-					onClick={onClick}
-					className={styles.destination}
-					aria-current={active ? "page" : undefined}
-					aria-label={[name, status, plainLabel, indicator?.label].filter(Boolean).join(" · ")}
-				>
-					<span className={styles.mark} data-activity={indicator?.state} aria-hidden="true">
-						{indicator?.mark}
-					</span>
-					<span>
-						{name}
-						{availability && (availability.status !== "reachable" || availability.stale) && <small>{status}</small>}
-					</span>
-					{plainLabel && <span className={styles.issue}>{plainLabel}</span>}
-				</a>
-				{issue?.href && (
-					<span className={styles.issue}>
-						<a href={issue.href} target="_blank" rel="noopener noreferrer">
-							{issue.label}
-						</a>
-						{issue.stale}
+			<a
+				href={resumeUrl(url)}
+				onClick={onClick}
+				className={styles.destination}
+				aria-current={active ? "page" : undefined}
+				aria-label={[name, status, fullIssue, indicator?.label].filter(Boolean).join(" · ")}
+			>
+				<span className={styles.mark} data-activity={indicator?.state} aria-hidden="true">
+					{indicator?.mark}
+				</span>
+				<span className={styles.label} title={showStatus ? `${name} · ${status}` : name}>
+					{name}
+					{showStatus && <small>{status}</small>}
+				</span>
+				{issue && (
+					<span className={styles.issue} title={fullIssue}>
+						<span className={styles.label}>{issue}</span>
+						{stale && <small> (stale)</small>}
 					</span>
 				)}
-			</div>
+			</a>
 			{outgoing && (
 				<button
 					type="button"
