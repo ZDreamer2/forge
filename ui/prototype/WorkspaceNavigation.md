@@ -9,9 +9,9 @@ Separate two reasons for leaving the current view:
 - Workspaces: show configured destinations in registration order. Highlight the current workspace. If it is not registered, show it first without adding a registration or implying hub reachability. Choosing a workspace resumes its own last view and selection in this tab, never the source workspace's path. With no saved location, open Working Changes.
 - Agents: show workspace, native tab name, agent kind and activity across workspaces. Put agents needing input first without reordering local session tabs. Choosing an agent opens that workspace and terminal directly. Keep the active workspace and selected agent distinct. If a target is gone, retain unsent work and require a new choice rather than redirecting to another terminal.
 
-Tier 1 summaries are independent of agent activity and hub reachability. In Workspaces, show only the issue directory's final name. For `30740-SeriyaDorabotok3Po`, show `SeriyaDorabotok3Po` as a link to `https://rm.bico.su/issues/30740`. Strip only the leading number and hyphen, preserving the rest. Open Redmine in a new tab without resuming that workspace or changing the review. If the numeric prefix or the name after the hyphen is missing, keep the full name as plain text. Wrap long names and mark stale context with `(stale)`. Distinguish no selection, unavailable issue context and an unavailable workspace summary.
+Tier 1 summaries are independent of agent activity and hub reachability. Show the issue directory's final name as a single line of plain text below the workspace name. Both resume the workspace. Strip a leading number and hyphen only when a name follows (`30740-SeriyaDorabotok3Po` becomes `SeriyaDorabotok3Po`). Truncate long names with an ellipsis, expose the full label on hover and keep `(stale)` visible for stale context. Distinguish no selection, unavailable issue context and an unavailable workspace summary.
 
-Show the largest known outgoing commit count across participating repositories only when positive (`↑ 3`). Flag partial or unknown results. Keep a separate disclosure beside the link even when the maximum is zero or unknown. Expanding it lists only repositories with positive outgoing counts, in declaration order, with paths, counts and comparison bases. Explain unavailable counts separately, not as repository rows or zero counts. If all counts are known and zero, say `No outgoing commits`. Toggling details neither navigates nor dismisses the overlay. Use no counter tooltip.
+Show the largest known outgoing commit count across participating repositories only when positive (`↑ 3`). Flag partial or unknown results. Keep a separate disclosure beside the workspace control even when the maximum is zero or unknown. Expanding it lists only repositories with positive outgoing counts, in declaration order, with paths, counts and comparison bases. Explain unavailable counts separately, not as repository rows or zero counts. If all counts are known and zero, say `No outgoing commits`. Toggling details neither navigates nor dismisses the overlay. Use no counter tooltip.
 
 Use the same activity indicator for a workspace as for its highest-priority agent across all local sessions, not just the selected one. Rank core states in attention order: blocked `!`, error `×`, done `✓`, working `◔`, idle `○`. Break ties by workspace order, then native tab and pane order. Reserve a blank slot for confirmed absence; show `?` for failed discovery and name the affected workspace and reason under Agents. Neither condition means the workspace server is unreachable.
 
@@ -19,18 +19,28 @@ Availability is the hub's last observation, not agent readiness or guaranteed br
 
 ## Workspace views and return
 
-- Issue: display the authored `IssueRoadmap.md` as rendered Markdown, preserving order, nesting, notes and links. Do not infer completion or active work from the plan catalog. Keep `IssueSpec.md` accessible even without a roadmap.
+- Issue: switch between [Roadmap](#reading-the-roadmap) and Specification. Keep `IssueSpec.md` available as rendered Markdown even when the roadmap is missing or invalid.
 - ChunkPlan: review the latest plan for the current issue. Explain missing plans. Keep synthetic previews distinct from actual changes.
 - Changes: inspect Working Changes. Keep MR and Commits readily accessible as secondary comparisons.
 - Agent: choose a local session, observe its read-only screen and address a message to the displayed recipient. Do not transfer a draft or retarget a review when switching sessions. Explain when no agents are available.
 
 Allow keyboard search across views, workspaces and agents. Direct links and history take precedence over a remembered location. Returning to an existing review restores its comparison, selected file and unfinished comments, not a saved scroll offset. An explicit new comparison still starts without a file. Keep a route back to unsent feedback even outside the review.
 
+## Reading the roadmap
+
+Help the developer scan chunk titles and inspect details without losing their place. Use the server's interpretation of `IssueRoadmap.md`; the viewer does not independently classify or repair entries.
+
+- Valid: start in Schema. Preserve document order, group nesting and authored chunk numbers even when out of order. Distinguish explicit `(DONE)` from planned work without inferring progress or an active chunk from the plan catalog.
+- Keep group headings and chunk titles visible. Only numbered chunks with descriptive content expand. Start their details collapsed, and let the reader open each independently, including standalone chunks outside groups. Show the complete authored details beneath the title. Omit links to plans, verification and other references from Schema.
+- Switch to Markdown to read the full authored document in the usual Markdown viewer, including nesting, formatting and references. Returning to Schema preserves open chunks.
+- Invalid: show the reported problems and the rendered Markdown instead of a partial tree. Include source line numbers and let the reader jump to the corresponding item where available.
+- Missing: explain that there is no roadmap yet and point to Specification. Do not present this as a validation failure.
+
 ## Current-issue orientation
 
 Show the active server's selected issue directory alongside the active workspace to identify the current devbox's work without an external tracker.
 
-- Unlike the Workspaces list, label the header's current-issue control with the server-provided directory, not a tracker link. Use workspace-relative paths inside the workspace and absolute paths outside. Do not separately display issue ID or use tracker URLs, external lookups, IssueSpec parsing, or additional browser metadata.
+- Label the header's current-issue control with the full server-provided directory rather than the shortened name in Workspaces. Use workspace-relative paths inside the workspace and absolute paths outside. Do not separately display issue ID or use tracker URLs, external lookups, IssueSpec parsing, or additional browser metadata.
 - Keep long directories on one line without obscuring navigation or header actions; expose truncated directories on hover.
 - Distinguish `No current issue` from `Current issue unavailable`. Selection does not guarantee the issue still exists.
 - Read context on initial load.

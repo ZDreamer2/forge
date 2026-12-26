@@ -1,25 +1,231 @@
 // Presentation fixtures only. These do not interpret or read the real workspace.
-// Archived #30476 IssueRoadmap.md, preserved as authored rather than inferred from the plan catalog.
-window.forgeRoadmapExample = `# Chunk Roadmap
+// Mock server results. The archived #30476 example keeps document order, not catalog order.
+window.forgeRoadmaps = (() => {
+	const group = (title, children) => ({ kind: "group", title, children });
+	const chunk = (number, status, title, links = [], notes = []) => ({
+		kind: "chunk",
+		number,
+		status,
+		title,
+		links,
+		notes,
+	});
+	// Keep both views of a demo document in sync without parsing Markdown in the browser.
+	function valid(children, note) {
+		const lines = ["# Chunk Roadmap", ""];
+		if (note) lines.push(note, "");
+		function append(node, indent) {
+			if (node.kind === "group") {
+				lines.push(`${indent}- Group: ${node.title}`);
+				for (const child of node.children) append(child, `${indent}  `);
+				return;
+			}
+			const status = node.status === "done" ? " (DONE)" : "";
+			const references = node.links.length ? ` ${node.links.join(" · ")}` : "";
+			lines.push(`${indent}- Chunk ${node.number}${status}: ${node.title}${references}`);
+			for (const detail of node.notes) lines.push(`${indent}  - ${detail}`);
+		}
+		for (const node of children) append(node, "");
+		return { status: "valid", children, note, content: lines.join("\n") };
+	}
+	const plan = (folder) => `[Plan](${folder}/ChunkPlan.md)`;
+	const verified = (folder) => [plan(folder), `[Verification](${folder}/CommitMessage.md#verification)`];
+	const completed = (number, title, folder) => chunk(number, "done", title, [`— [plan](${folder}/ChunkPlan.md)`]);
+	const planned = (number, title, notes) => chunk(number, "planned", title, [], notes);
+	return {
+		// #30740 has a standalone chunk after the two groups; the library demo has long nested notes.
+		workspace: valid([
+			group("Workspace experience (no Herdr)", [
+				completed(1, "Workspace-first shell and global Workspaces sidebar", "01-WorkspaceShellSidebar"),
+				completed(2, "Destination view navigation and Quick Open", "02-DestinationNavQuickOpen"),
+				completed(3, "Read-only current-issue documents API", "03-CurrentIssueDocumentsApi"),
+				completed(4, "Read-only Issue view for roadmap and spec", "04-ReadOnlyIssueView"),
+				completed(
+					5,
+					"Per-comparison selection restoration and cross-origin workspace resume",
+					"05-WorkspaceResumeRestoration",
+				),
+				completed(6, "Local workspace summary API and outgoing-commit cache", "06-LocalWorkspaceSummaryApi"),
+				completed(
+					7,
+					"Python ForgeServer client and `/forge load` handoff with local fallback",
+					"07-ForgeServerLoadHandoff",
+				),
+				completed(8, "Cross-server workspace summary fan-out", "08-CrossServerWorkspaceSummaries"),
+				completed(9, "Workspaces sidebar summary indicators and prototype cleanup", "09-WorkspaceSidebarSummaries"),
+			]),
+			group("Herdr discovery and cross-workspace agent list", [
+				completed(10, "Herdr-core client and local workspace agent discovery", "10-HerdrLocalAgentDiscovery"),
+				completed(11, "Cross-workspace agent discovery aggregation", "11-CrossWorkspaceAgentAggregation"),
+				completed(12, "Read-only Agents sidebar and workspace activity marks", "12-AgentsSidebarActivity"),
+			]),
+			planned(13, "Review UI polish for the Herdr App web pane", [
+				"Review the existing Forge page in a real Herdr App pane and make small visual fixes scoped to the review experience. Compare before and after in the pane and check the standalone browser for regressions. Use the [IssueSpec](IssueSpec.md#next-review-ui-polish-in-a-herdr-app-pane) for the scope and host boundary.",
+				"Agent sessions, messaging and line comments are deferred for later planning.",
+			]),
+		]),
+		library: valid([
+			group("Plan the traveling library catalog", [
+				planned(1, "Decide how readers find a book at the next library stop", [
+					"Follow a reader who remembers the cover of a book but not its title. Compare the clues on the shelf label, in the printed catalog and on the mobile results card. Decide which details must stay visible when the cover image is missing.",
+					"Make a sample collection with two editions of the same story, a translation with a different title and an audiobook narrated by the author. List what a reader should see when searching by the original title or the narrator’s name.",
+					"Distinguish a copy on the van from one at the depot. A book that can be requested for next week should not appear under **Available today**.",
+				]),
+				planned(2, "Write the catalog examples and check them with volunteer librarians", [
+					"Ask a volunteer to find a large-print edition, choose a pickup stop and explain the expected pickup date. Repeat with a route that visits the same village twice in one week and record where the dates become ambiguous.",
+					"Show the same search with no matching books, a matching book on loan and a canceled stop. Write a different next step for each case so readers know whether to edit the search, place a hold or choose another village.",
+				]),
+			]),
+			group("Build the catalog and pickup calendar", [
+				planned(3, "Group editions by story", ["Keep the format, language and illustrator on each edition."]),
+				planned(4, "Show copies by stop", ["Use the selected route date when counting available copies."]),
+				planned(5, "Save a pickup list", ["Keep the reader’s list when they change the pickup stop."]),
+			]),
+			group("Try the catalog on the road", [
+				planned(6, "Rehearse a route change", ["Move a stop to Friday and check existing pickup lists."]),
+				planned(7, "Print a route guide", ["Include a sample search and a map of the stops."]),
+			]),
+		]),
+		forge: valid(
+			[
+				chunk(
+					1,
+					"done",
+					"Review usability — disclosure, sidebar, help, status, favicon and observed-byte Markdown warnings.",
+					[plan("01-ReviewUsability"), "[Verification](DesignPrototype.md#chunk-1-build-handoff)"],
+				),
+				chunk(2, "done", "Source-owned per-file Markdown character deltas and inline markers.", [
+					plan("02-MarkdownCharacterDeltas"),
+					"[Verification](02-MarkdownCharacterDeltas/BuildReport.md)",
+				]),
+				chunk(
+					3,
+					"done",
+					"Active server's tracker-neutral current-issue header.",
+					["[Delivery record](CommitMessage.md)"],
+					["No separate ChunkPlan; Chunk 5 superseded the separate summary refresh."],
+				),
+				group("ChunkPlan preview and shared comparison review", [
+					chunk(4, "done", "Exact-path synthetic CREATE/UPDATE/DELETE previews, with entry-local diagnostics.", [
+						plan("04-ChunkPlanComparison"),
+						"[Verification](04-ChunkPlanComparison/BuildReport.md#live-local-api-verification)",
+					]),
+					chunk(5, "done", "Current-issue plan catalog, shared picker, URL/history and one workspace Refresh.", [
+						plan("05-ChunkPlanPicker"),
+						"[Delivery and verification](05-ChunkPlanPicker/CommitMessage.md)",
+					]),
+				]),
+				chunk(6, "done", "Developer-scoped current-issue chooser and acknowledged save, independent of review.", [
+					plan("06-CurrentIssueChooser"),
+				]),
+				group("GitLab merge-request review", [
+					chunk(7, "done", "Bounded, read-only acquisition of exact saved MR revisions.", [
+						plan("07-PinnedMrAcquisition"),
+						"[Managed checkout and empty-store evidence](07-PinnedMrAcquisition/CommitMessage.md)",
+					]),
+					chunk(
+						10,
+						"done",
+						"Canonical MR link resolution, pinned analysis/file reads and retained private Git storage.",
+						[
+							plan("10-GitLabMrComparison"),
+							"[Managed checkout verification](10-GitLabMrComparison/CommitMessage.md#verification)",
+						],
+					),
+					chunk(
+						8,
+						"done",
+						"MR picker, URL/history integration and pin-aware Refresh/Retry.",
+						verified("08-GitLabMrPicker"),
+					),
+				]),
+				chunk(
+					9,
+					"done",
+					"Working-change diffs ignore CR at EOL, matching pinned MR review.",
+					verified("09-IgnoreCrAtEol"),
+				),
+				group("Local Git commit review", [
+					chunk(
+						11,
+						"done",
+						"Read-only local Git source for first-parent commits, roots and two-dot ranges.",
+						verified("11-LocalGitComparison"),
+					),
+					chunk(
+						12,
+						"done",
+						"**Commits** picker with URL/history and pin-aware Refresh/Retry.",
+						verified("12-LocalCommitsPicker"),
+					),
+				]),
+			],
+			"All chunks are DONE in source. Publication and consuming-workspace adoption are separate.",
+		),
+		tender: valid([
+			group("Tender review", [
+				chunk(
+					1,
+					"done",
+					"Build the tender review screen",
+					[plan("01-Review"), "[Verification](01-Review/BuildReport.md)"],
+					[
+						"Show the buyer, deadline and delivery regions together.",
+						"Keep the search results visible while reviewing a tender.",
+					],
+				),
+				chunk(2, "done", "Show the search filters that matched each tender", [plan("02-Filters")]),
+				chunk(
+					3,
+					"done",
+					"Keep the selected tender when returning from a review",
+					[plan("03-Selection")],
+					["Restore the selected result on **Back** without resetting the search filters."],
+				),
+			]),
+			group("Explain matches", [
+				chunk(4, "done", "Separate the buyer’s region from the delivery location", [plan("04-Regions")]),
+				chunk(
+					5,
+					"planned",
+					"Explain why a tender matched",
+					[],
+					[
+						"Show the regions and categories responsible for each match.",
+						"Keep the original search terms visible when synonyms match.",
+					],
+				),
+				chunk(6, "planned", "Distinguish an empty result from a search still in progress"),
+			]),
+			group("Review with users", [
+				chunk(
+					7,
+					"planned",
+					"Check result cards with a reviewer",
+					[],
+					["Compare two tenders with the same buyer but different delivery regions."],
+				),
+				chunk(8, "planned", "Update the reviewer guide"),
+			]),
+		]),
+		geography: {
+			status: "invalid",
+			errors: [
+				{ line: 6, message: "Chunk 2 is already used on line 5. Give this chunk a unique number." },
+				{ line: 8, message: "Add a group name after “Group:”." },
+			],
+			content: `# Chunk Roadmap
 
-All chunks are DONE in source. Publication and consuming-workspace adoption are separate.
+- Group: Geographic search
+  - Chunk 1 (DONE): Show the buyer’s region
+  - Chunk 2: Filter by delivery location
+  - Chunk 2: Mark tenders with multiple delivery regions
 
-- Chunk 1 (DONE): Review usability — disclosure, sidebar, help, status, favicon and observed-byte Markdown warnings. [ChunkPlan](01-ReviewUsability/ChunkPlan.md) · [Verification](DesignPrototype.md#chunk-1-build-handoff)
-- Chunk 2 (DONE): Source-owned per-file Markdown character deltas and inline markers. [ChunkPlan](02-MarkdownCharacterDeltas/ChunkPlan.md) · [Verification](02-MarkdownCharacterDeltas/BuildReport.md)
-- Chunk 3 (DONE): Active server's tracker-neutral current-issue header. [Delivery record](CommitMessage.md) (no separate ChunkPlan; Chunk 5 superseded the separate summary refresh).
-- Group: ChunkPlan preview and shared comparison review
-  - Chunk 4 (DONE): Exact-path synthetic CREATE/UPDATE/DELETE previews, with entry-local diagnostics. [ChunkPlan](04-ChunkPlanComparison/ChunkPlan.md) · [Verification](04-ChunkPlanComparison/BuildReport.md#live-local-api-verification)
-  - Chunk 5 (DONE): Current-issue plan catalog, shared picker, URL/history and one workspace Refresh. [ChunkPlan](05-ChunkPlanPicker/ChunkPlan.md) · [Delivery and verification](05-ChunkPlanPicker/CommitMessage.md)
-- Chunk 6 (DONE): Developer-scoped current-issue chooser and acknowledged save, independent of review. [ChunkPlan](06-CurrentIssueChooser/ChunkPlan.md)
-- Group: GitLab merge-request review
-  - Chunk 7 (DONE): Bounded, read-only acquisition of exact saved MR revisions. [ChunkPlan](07-PinnedMrAcquisition/ChunkPlan.md) · [Managed checkout and empty-store evidence](07-PinnedMrAcquisition/CommitMessage.md)
-  - Chunk 10 (DONE): Canonical MR link resolution, pinned analysis/file reads and retained private Git storage. [ChunkPlan](10-GitLabMrComparison/ChunkPlan.md) · [Managed checkout verification](10-GitLabMrComparison/CommitMessage.md#verification)
-  - Chunk 8 (DONE): MR picker, URL/history integration and pin-aware Refresh/Retry. [ChunkPlan](08-GitLabMrPicker/ChunkPlan.md) · [Verification](08-GitLabMrPicker/CommitMessage.md#verification)
-- Chunk 9 (DONE): Working-change diffs ignore CR at EOL, matching pinned MR review. [ChunkPlan](09-IgnoreCrAtEol/ChunkPlan.md) · [Verification](09-IgnoreCrAtEol/CommitMessage.md#verification)
-- Group: Local Git commit review
-  - Chunk 11 (DONE): Read-only local Git source for first-parent commits, roots and two-dot ranges. [ChunkPlan](11-LocalGitComparison/ChunkPlan.md) · [Verification](11-LocalGitComparison/CommitMessage.md#verification)
-  - Chunk 12 (DONE): **Commits** picker with URL/history and pin-aware Refresh/Retry. [ChunkPlan](12-LocalCommitsPicker/ChunkPlan.md) · [Verification](12-LocalCommitsPicker/CommitMessage.md#verification)
-`;
+- Group:
+  - Chunk 4: Check the result list with a reviewer`,
+		},
+	};
+})();
 
 window.forgeGuides = [
 	{ id: "forge-base", name: "Forge base", directory: "ai/bc-plugins/dev/forge/codebases/base", parents: [] },

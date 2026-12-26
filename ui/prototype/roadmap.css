@@ -1,0 +1,127 @@
+.issue-toolbar {
+	display: flex;
+	flex-wrap: wrap;
+	justify-content: space-between;
+	gap: 8px;
+}
+.roadmap,
+.roadmap-markdown {
+	padding: 0;
+	max-width: none;
+	font-size: inherit;
+	overflow-wrap: anywhere;
+}
+.roadmap-group {
+	margin: 20px 0 10px;
+}
+.roadmap-group > h2 {
+	display: flex;
+	align-items: center;
+	gap: 12px;
+	margin: 0 0 6px;
+	padding: 0;
+	font-size: 15px;
+	border: none;
+}
+.roadmap-group > h2::after {
+	content: "";
+	flex: 1;
+	border-top: 1px solid var(--line);
+}
+.roadmap-children {
+	margin-left: 2px;
+	padding-left: 14px;
+	border-left: 1px solid var(--line);
+}
+.roadmap-chunk {
+	display: grid;
+	grid-template-columns: 12px 16px 3ch minmax(0, 1fr);
+	align-items: baseline;
+	column-gap: 8px;
+	padding: 6px 0;
+	line-height: 1.5;
+	color: #46534c;
+}
+.roadmap-chunk::before {
+	content: "";
+}
+.chunk-details > summary::before {
+	width: 6px;
+	height: 6px;
+	margin: 0 0 2px 3px;
+	border: solid #75867c;
+	border-width: 0 1.5px 1.5px 0;
+	transform: rotate(-45deg);
+}
+.chunk-details[open] > summary::before {
+	transform: translateY(-2px) rotate(45deg);
+}
+.chunk-details > summary:hover,
+.chunk-details[open] > summary {
+	background: #f5f8f6;
+}
+.chunk-details > ul {
+	margin: 6px 0 14px 52px;
+	padding-left: 1.6em;
+	color: #435149;
+	max-width: 95ch;
+}
+.chunk-details li::marker {
+	color: #95a39a;
+}
+.roadmap-status {
+	color: var(--green);
+	font: bold 15px / 1 sans-serif;
+	text-align: center;
+}
+.planned .roadmap-status {
+	color: #77877e;
+}
+.roadmap-number {
+	font: 12px / 1.5 var(--tree-font);
+	color: #69786f;
+}
+.planned .roadmap-title {
+	color: #25352c;
+	font-weight: 600;
+}
+.roadmap > p {
+	font-size: 13px;
+	color: #5f6c64;
+}
+.roadmap-errors {
+	border-left: 3px solid #ba513e;
+	background: #fff5f2;
+	padding: 10px 14px;
+	margin-bottom: 20px;
+	color: #813727;
+}
+.roadmap-errors h2 {
+	margin-bottom: 4px;
+	font-size: 14px;
+}
+.roadmap-errors button,
+.roadmap-errors div {
+	display: flex;
+	gap: 12px;
+	text-align: left;
+	border: none;
+	background: none;
+	font-size: 13px;
+	padding: 3px 0;
+	color: #594540;
+}
+.roadmap-errors strong {
+	flex: none;
+	color: #963d2a;
+}
+.roadmap-errors button strong {
+	text-decoration: underline;
+	text-underline-offset: 3px;
+}
+.roadmap-markdown .invalid-line {
+	background: #ffebe5;
+}
+.roadmap-markdown .invalid-line:focus {
+	outline: 2px solid #ba513e;
+}

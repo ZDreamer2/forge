@@ -5,22 +5,22 @@
 		"30476-SeriyaDorabotok2Po": {
 			title: "Forge workspace review",
 			goal: "Compare planned changes with the actual implementation across repositories, without losing the selected file.",
-			roadmap: window.forgeRoadmapExample,
+			roadmap: window.forgeRoadmaps.forge,
 		},
 		"30510-TenderReview": {
 			title: "Tender review",
 			goal: "Show the reviewer why a tender matched the search and which details still need attention.",
-			roadmap: `# Chunk Roadmap
-
-- Chunk 1 (DONE): Tender review. [ChunkPlan](01-Review/ChunkPlan.md)
-- Chunk 2: Explain matches
-  - Show the regions and categories responsible for each match.
-  - Distinguish an empty result from a search still in progress.
-- Chunk 3: Check result cards with a reviewer.`,
+			roadmap: window.forgeRoadmaps.tender,
 		},
 		"30740-SeriyaDorabotok3Po": {
 			title: "Forge workspace navigation",
-			goal: "Review outgoing commits and open the current issue without switching workspaces.",
+			goal: "Review the Forge workspace UI in a Herdr App pane and in a wider standalone browser.",
+			roadmap: window.forgeRoadmaps.workspace,
+		},
+		"90001-TravelingLibraryCatalog": {
+			title: "Traveling library catalog",
+			goal: "Find a book and choose a pickup stop on the traveling library’s route.",
+			roadmap: window.forgeRoadmaps.library,
 		},
 		"30419-WorkspaceNotes": {
 			title: "Workspace notes",
@@ -29,11 +29,12 @@
 		"30761-GeographicTenderSearch": {
 			title: "Geographic search",
 			goal: "Distinguish customer location from delivery region when matching tenders.",
+			roadmap: window.forgeRoadmaps.geography,
 		},
 	};
 	const defaults = {
 		bico: "30476-SeriyaDorabotok2Po",
-		bico2: "30761-GeographicTenderSearch",
+		bico2: "90001-TravelingLibraryCatalog",
 		bico3: "30510-TenderReview",
 		bico4: "30740-SeriyaDorabotok3Po",
 		bico5: "",
@@ -193,23 +194,6 @@
 	const narrow = matchMedia("(max-width: 1000px)");
 	showSidebar(!narrow.matches);
 	narrow.onchange = () => showSidebar(!narrow.matches);
-	function issueLabel(issue, stale) {
-		const match = /^(\d+)-(.+)$/.exec(issue);
-		const label = document.createElement("span");
-		label.className = "rail-detail";
-		if (match) {
-			const link = document.createElement("a");
-			link.href = `https://rm.bico.su/issues/${match[1]}`;
-			link.target = "_blank";
-			link.rel = "noopener noreferrer";
-			link.textContent = match[2];
-			label.append(link);
-		} else {
-			label.textContent = issue;
-		}
-		if (stale) label.append(" (stale)");
-		return label;
-	}
 	function appendCommits(row, name) {
 		const repositories = gitState[name];
 		const outgoing = repositories.filter((repo) => repo.ahead > 0);
@@ -263,10 +247,15 @@
 			item.dataset.activity = activity;
 			item.dataset.search = `${name} · ${issue}`;
 			if (name === current) item.setAttribute("aria-current", "page");
-			item.setAttribute("aria-label", `${name}, ${activity}, server ${status}`);
+			const issueName = issue.replace(/^\d+-(?=.)/, "");
+			const stale = state.scenario === "stale";
+			item.title = stale ? `${issueName} (stale)` : issueName;
+			item.setAttribute("aria-label", `${name}, ${item.title}, ${activity}, server ${status}`);
 			const availability = status === "reachable" ? "" : `<span class="server-status">${status}</span>`;
-			item.innerHTML = `${activityMark(activity)}<strong>${name}${availability}</strong>`;
-			row.append(item, issueLabel(issue, state.scenario === "stale"));
+			const marker = stale ? `<span class="issue-stale">(stale)</span>` : "";
+			item.innerHTML = `${activityMark(activity)}<strong>${name}${availability}</strong><span class="rail-detail"></span>${marker}`;
+			item.querySelector(".rail-detail").textContent = issueName;
+			row.append(item);
 			appendCommits(row, name);
 			list.append(row);
 		}
@@ -321,25 +310,35 @@
 			return;
 		}
 		const spec = params.get("section") === "spec";
-		pane.innerHTML = `<div class="segments"><button aria-pressed="${!spec}" class="${spec ? "" : "active"}">IssueRoadmap.md</button><button aria-pressed="${spec}" class="${spec ? "active" : ""}">IssueSpec.md</button></div><article class="markdown-body"></article>`;
+		pane.innerHTML = `<div class="issue-toolbar"><div class="segments" role="group" aria-label="Issue document"><button title="IssueRoadmap.md" aria-pressed="${!spec}" class="${spec ? "" : "active"}">Roadmap</button><button title="IssueSpec.md" aria-pressed="${spec}" class="${spec ? "active" : ""}">Specification</button></div></div><article></article>`;
 		const [roadmap, specification] = pane.querySelectorAll("button");
 		roadmap.onclick = () => go(current, { view: "issue" });
 		specification.onclick = () => go(current, { view: "issue", section: "spec" });
 		const content = pane.querySelector("article");
-		const source = spec ? `# ${issue.title}\n\n## Issue goal\n\n${issue.goal}` : issue.roadmap;
-		if (!source) {
-			content.textContent = "No roadmap yet. Open IssueSpec.md for context.";
-			return;
+		if (spec) {
+			content.className = "markdown-body";
+			content.innerHTML = window.forgeMarkdown(
+				`# ${issue.title}\n\n## Issue goal\n\n${issue.goal}`,
+				`${directory}${key}/IssueSpec.md`,
+			);
+		} else if (issue.roadmap) {
+			window.renderRoadmap(
+				content,
+				pane.querySelector(".issue-toolbar"),
+				issue.roadmap,
+				`${directory}${key}/IssueRoadmap.md`,
+			);
+		} else {
+			content.textContent = "No roadmap yet. Open Specification for context.";
 		}
-		const file = spec ? "IssueSpec.md" : "IssueRoadmap.md";
-		content.innerHTML = window.forgeMarkdown(source, `${directory}${key}/${file}`);
 		content.onclick = (event) => {
 			const link = event.target.closest("[data-md-link]");
 			if (!link) return;
 			event.preventDefault();
 			event.stopPropagation();
 			const path = link.dataset.mdLink;
-			if (window.forgeComparison.hasPlan(path)) go(current, { comparison: "chunk-plan", planPath: path });
+			if (path === `${directory}${key}/IssueSpec.md`) specification.click();
+			else if (window.forgeComparison.hasPlan(path)) go(current, { comparison: "chunk-plan", planPath: path });
 			else window.forgeFeedback.show({ id: "md-link", text: `“${path}” isn’t bundled in this prototype.` });
 		};
 	}

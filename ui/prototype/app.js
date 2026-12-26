@@ -110,7 +110,7 @@
 		}
 		return parts.join("/");
 	}
-	function renderInlineMarkdown(text, filePath) {
+	function renderInlineMarkdown(text, filePath, links = true) {
 		const tokens = [];
 		const hold = (html) => {
 			tokens.push(html);
@@ -120,6 +120,7 @@
 		out = out.replace(/``([\s\S]+?)``/g, (_, code) => hold(`<code>${code.trim()}</code>`));
 		out = out.replace(/`([^`]+)`/g, (_, code) => hold(`<code>${code}</code>`));
 		out = out.replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (_, label, href) => {
+			if (!links) return label;
 			if (/^https?:\/\//i.test(href)) {
 				return hold(`<a href="${href}" target="_blank" rel="noopener noreferrer">${label}</a>`);
 			}
@@ -151,7 +152,7 @@
 					items.push(
 						`<li class="md-task-item"><input type="checkbox" disabled${task[1].toLowerCase() === "x" ? " checked" : ""}><span>${renderInlineMarkdown(task[2], filePath)}</span>`,
 					);
-				} else items.push(`<li>${renderInlineMarkdown(bullet[2], filePath)}`);
+				} else items.push(`<li data-md-line="${index}">${renderInlineMarkdown(bullet[2], filePath)}`);
 			}
 			return `<ul${isTaskList ? ' class="md-task-list"' : ""}>${items.map((item) => `${item}</li>`).join("")}</ul>`;
 		}
@@ -282,6 +283,7 @@
 		return parts.join("");
 	}
 	window.forgeMarkdown = renderMarkdownHtml;
+	window.forgeInlineMarkdown = renderInlineMarkdown;
 	function fileViewText(file) {
 		if (typeof file.content === "string") return file.content;
 		if (!file.lines?.length) return null;

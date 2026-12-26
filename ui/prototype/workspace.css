@@ -82,7 +82,13 @@
 	color: #384741;
 }
 #server-list [data-server] {
-	padding-bottom: 0;
+	padding-right: 4px;
+}
+#server-list strong {
+	grid-column: 2 / -1;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
 }
 #workspace-rail button:hover {
 	background: #e9efeb;
@@ -92,9 +98,8 @@
 	color: #174e34;
 }
 .outgoing {
-	grid-column: 2;
-	grid-row: 1 / 3;
 	align-self: center;
+	white-space: nowrap;
 	padding: 4px 6px;
 	min-width: 28px;
 	min-height: 30px;
@@ -137,26 +142,17 @@
 	text-overflow: ellipsis;
 	white-space: nowrap;
 }
+.rail-detail:has(+ .issue-stale) {
+	grid-column: 2;
+}
 .rail-detail b {
 	font-weight: 400;
 }
-#server-list .rail-detail {
-	grid-column: 1;
-	padding: 0 4px 7px 28px;
-	overflow: visible;
-	white-space: normal;
-	overflow-wrap: anywhere;
-}
-.rail-detail a {
-	color: #365f81;
-	text-decoration: none;
-}
-.rail-detail a:hover,
-.rail-detail a:focus-visible {
-	text-decoration: underline;
-}
 .server-status {
 	margin-left: 6px;
+}
+.server-status,
+.issue-stale {
 	font-size: 11px;
 	font-weight: 400;
 	color: #93612d;
@@ -303,6 +299,10 @@
 }
 #issue-view .segments button {
 	font-size: 12px;
+}
+#issue-view .segments .active {
+	font-weight: 600;
+	color: var(--green);
 }
 #agent-view {
 	display: flex;
