@@ -45,8 +45,8 @@ Components:
 | QuickOpen | Filters views and registered workspaces via `WorkspaceSidebarApi` |
 | CurrentIssue | Active server's issue directory, absent/unavailable/stale state and chooser UI |
 | ComparisonPicker | Comparison bar above review panes, plan catalog and MR/Commits dialogs |
-| IssueView | Read-only roadmap/spec view, header-agreement gating, link routing and recovery |
-| MarkdownPreview | Shared read-only Markdown (`react-markdown`, `remark-gfm`, `remark-frontmatter`) and Shiki highlighting; caller routes workspace links |
+| IssueView | Server-driven roadmap Schema, document switching, diagnostic jumps, header-agreement gating, link routing and recovery |
+| MarkdownPreview | Shared read-only Markdown (`react-markdown`, `remark-gfm`, `remark-frontmatter`) and Shiki highlighting, optional source-line annotations and non-interactive `InlineMarkdown`; caller routes workspace links |
 | ChangesNavigator | Controlled filters, workspace-relative tree projection, expansion/reveal lifecycle and comparison status/diagnostics |
 | SelectionViewer | Canonical subject metadata, matrix, no-selection orientation and owned `FolderContext`, `PathHeader`, `SignalDetails` and `FileDiff` |
 | ChangesSummary | Shared file and line counters for navigator and viewer |
@@ -109,6 +109,14 @@ when hidden so collapsing never interrupts hub inspection, polling or Refresh.
   `IssueView` withholds content when header and documents disagree on issue identity,
   routes workspace links only to exact sibling documents and valid ChunkPlans, and
   renders embedded images as text to avoid implicit requests.
+- The [documents API](../../server/docs/protocol/issues.md#roadmap-structure) owns
+  roadmap structure, completion and reference filtering. Valid roadmaps default to
+  Schema, with static group context and independently expandable chunk details.
+  The document path scopes the reading mode and open chunk numbers: switching to
+  Markdown and back or refreshing the same valid roadmap preserves disclosures.
+  Invalid roadmaps have no Schema. `IssueView` matches diagnostics to rendered
+  Markdown source ranges for highlighting and focus, keeping unmatched messages
+  readable without jump controls. Specification always uses ordinary Markdown.
 
 ### Background polling
 

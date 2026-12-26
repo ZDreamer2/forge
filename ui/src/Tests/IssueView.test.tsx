@@ -1,6 +1,12 @@
 // @vitest-environment jsdom
-import type { CurrentIssueContext, CurrentIssueDocuments } from "@forge/api-contract";
-import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
+import type {
+	CurrentIssueContext,
+	CurrentIssueDocuments,
+	RoadmapDetailNode,
+	RoadmapRootNode,
+	RoadmapStructure,
+} from "@forge/api-contract";
+import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { createTestSuiteLifecycle } from "@zdreamer/forge-ts-react-frontend/testing";
 import { http } from "msw";
@@ -33,7 +39,14 @@ function contextHandlers(context: CurrentIssueContext) {
 }
 const failed = () => new Response(null, { status: 503 });
 const identity = () => Response.json({ workspace: { root: "/fixture", name: "Sample" }, repositories: [] });
-function available(directory = first, content = "# Roadmap"): Extract<CurrentIssueDocuments, { status: "available" }> {
+function available(
+	directory = first,
+	content = "# Roadmap",
+	structure: RoadmapStructure = {
+		status: "invalid",
+		diagnostics: [{ line: 1, message: "Add at least one '- Chunk N: title' item." }],
+	},
+): Extract<CurrentIssueDocuments, { status: "available" }> {
 	return {
 		status: "available",
 		issue: issue(directory),
@@ -43,14 +56,94 @@ function available(directory = first, content = "# Roadmap"): Extract<CurrentIss
 				status: "available",
 				path: `${directory}/IssueRoadmap.md`,
 				content,
-				structure: {
-					status: "invalid",
-					diagnostics: [{ line: 1, message: "Add at least one '- Chunk N: title' item." }],
-				},
+				structure,
 			},
 			spec: { status: "available", path: `${directory}/IssueSpec.md`, content: "# Specification" },
 		},
 	};
+}
+function validRoadmap(directory = first, heading = "Roadmap") {
+	const detail = (line: number, text: string, ...children: RoadmapDetailNode[]): RoadmapDetailNode => ({
+		kind: "detail",
+		line,
+		text,
+		children,
+	});
+	let nested: RoadmapRootNode = {
+		kind: "chunk",
+		line: 15,
+		number: 99,
+		status: "planned",
+		title: "Archive",
+		details: [],
+	};
+	for (let depth = 6; depth >= 2; depth--) {
+		nested = { kind: "group", line: depth + 8, title: `Level ${depth}`, children: [nested] };
+	}
+	const result = available(
+		directory,
+		`# ${heading}
+
+Rollout **notes**
+
+- Group: Release
+  - Before launch
+    - Check access
+  - Chunk 1000 (DONE): Deploy
+    - Publish build
+  - Group: Level 2
+    - Group: Level 3
+      - Group: Level 4
+        - Group: Level 5
+          - Group: Level 6
+            - Chunk 99: Archive
+  - After launch
+- Chunk 1001: Audit
+- Chunk 1: Monitor
+  - Watch logs
+  - [Specification](IssueSpec.md)
+  - [Outside](../other.md)
+  - ![Diagram](diagram.png)`,
+		{
+			status: "valid",
+			intro: ["Rollout **notes**"],
+			items: [
+				{
+					kind: "group",
+					title: "Release",
+					line: 5,
+					children: [
+						detail(6, "Before launch", detail(7, "Check access")),
+						{
+							kind: "chunk",
+							line: 8,
+							number: 1000,
+							status: "done",
+							title: "Deploy",
+							details: [detail(9, "Publish build")],
+						},
+						nested,
+						detail(16, "After launch"),
+					],
+				},
+				{ kind: "chunk", line: 17, number: 1001, status: "planned", title: "Audit", details: [] },
+				{
+					kind: "chunk",
+					line: 18,
+					number: 1,
+					status: "planned",
+					title: "Monitor",
+					details: [detail(19, "Watch logs")],
+				},
+			],
+		},
+	);
+	result.documents.spec = {
+		status: "available",
+		path: result.documents.spec.path,
+		content: "[Elsewhere](../other.md)",
+	};
+	return result;
 }
 function serve() {
 	const network = suite.createHttpScenario(...reviewContextHandlers(), http.get(workspace, identity));
@@ -132,6 +225,150 @@ Text[^n]
 	history.forward();
 	await screen.findByText(`${first}/IssueSpec.md`);
 	expect(read).toHaveBeenCalledOnce();
+});
+
+it("keeps independent schema disclosures through Markdown and Refresh but resets them across documents and issues", async () => {
+	const network = serve();
+	let directory = first;
+	let heading = "Roadmap";
+	network.use(
+		workspaceSummariesHandler(() => selected(directory)),
+		http.get(current, () => Response.json(selected(directory))),
+		http.get(docs, () => Response.json(validRoadmap(directory, heading))),
+		http.get("http://localhost/api/issues/choices", () =>
+			Response.json({ status: "available", plansDirectory: "plans", entries: [issue(second)] }),
+		),
+		http.put(current, () => {
+			directory = second;
+			return Response.json(selected(directory));
+		}),
+	);
+	const user = start();
+	const deploy = () => screen.getByRole("button", { name: /Deploy/ });
+	const monitor = () => screen.getByRole("button", { name: /Monitor/ });
+	await screen.findByRole("button", { name: "Schema", pressed: true });
+	expect(button("Markdown")).toHaveAttribute("aria-pressed", "false");
+	const main = screen.getByRole("main");
+	expect(main).toHaveTextContent(
+		/Rollout notes.*Release.*Before launch.*Check access.*1000.*Deploy.*Archive.*After launch.*1001.*Audit.*01.*Monitor/,
+	);
+	expect(screen.getByText("Before launch").closest("li")).toHaveTextContent("Check access");
+	expect(screen.getByRole("heading", { level: 2, name: "Release" })).toBeVisible();
+	expect(screen.getByRole("heading", { level: 3, name: "Level 2" })).toBeVisible();
+	expect(screen.getByRole("heading", { level: 6, name: "Level 6" })).toBeVisible();
+	expect(within(deploy()).getByLabelText("Done")).toBeVisible();
+	expect(within(deploy()).getByText("1000")).toBeVisible();
+	expect(within(monitor()).getByLabelText("Planned")).toBeVisible();
+	expect(within(monitor()).getByText("01")).toBeVisible();
+	expect(screen.getByText("99")).toBeVisible();
+	expect(screen.queryByRole("button", { name: /Archive/ })).toBeNull();
+	expect(deploy()).toHaveAttribute("aria-expanded", "false");
+	expect(monitor()).toHaveAttribute("aria-expanded", "false");
+	expect(main).not.toHaveTextContent(/Watch logs|Publish build/);
+	await user.click(deploy());
+	await user.click(monitor());
+	expect(screen.getByText("Publish build")).toBeVisible();
+	expect(screen.getByText("Watch logs")).toBeVisible();
+	await user.click(deploy());
+	expect(screen.queryByText("Publish build")).toBeNull();
+	expect(monitor()).toHaveAttribute("aria-expanded", "true");
+	expect(main).not.toHaveTextContent(/Specification|Outside/);
+
+	await user.click(button("Markdown"));
+	expect(button("Markdown")).toHaveAttribute("aria-pressed", "true");
+	expect(screen.getByRole("link", { name: "Specification" })).toHaveAttribute("href", "/?view=issue&document=spec");
+	expect(main).toHaveTextContent("Diagram");
+	expect(main.querySelector("img")).toBeNull();
+	await user.click(button("Outside"));
+	expect(screen.getByText(/Forge cannot open/)).toBeVisible();
+	await user.click(button("Schema"));
+	expect(screen.queryByText(/Forge cannot open/)).toBeNull();
+	expect(screen.getByText("Watch logs")).toBeVisible();
+	await user.click(button("Markdown"));
+	heading = "Revised rollout";
+	await user.click(refresh());
+	await screen.findByRole("heading", { name: heading });
+	expect(button("Markdown")).toHaveAttribute("aria-pressed", "true");
+	await user.click(button("Schema"));
+	expect(screen.getByText("Watch logs")).toBeVisible();
+	expect(deploy()).toHaveAttribute("aria-expanded", "false");
+
+	await user.click(button("Markdown"));
+	await user.click(button("IssueSpec.md"));
+	await user.click(await screen.findByRole("button", { name: "Elsewhere" }));
+	expect(screen.getByText(/Forge cannot open/)).toBeVisible();
+	expect(screen.queryByRole("button", { name: /^(Schema|Markdown)$/ })).toBeNull();
+	await user.click(button("IssueRoadmap.md"));
+	await screen.findByRole("button", { name: "Schema", pressed: true });
+	expect(monitor()).toHaveAttribute("aria-expanded", "false");
+	await user.click(monitor());
+	await user.click(button("Markdown"));
+	await user.click(button(`Switch current issue: ${first}`));
+	await user.click(await screen.findByRole("button", { name: second }));
+	await screen.findByText(`${second}/IssueRoadmap.md`);
+	expect(button("Schema")).toHaveAttribute("aria-pressed", "true");
+	expect(monitor()).toHaveAttribute("aria-expanded", "false");
+});
+
+it("targets invalid roadmap lines, rebinds unchanged diagnostics after Refresh and recovers to Schema", async () => {
+	const network = serve();
+	const invalid = (body: string) =>
+		available(first, `- Chunk 2 (WIP):\n  - Valid child\n\nWrapped problem\n${body}`, {
+			status: "invalid",
+			diagnostics: [
+				{ line: 1, message: "Missing title" },
+				{ line: 1, message: "Unexpected status" },
+				{ line: 5, message: "Invalid continuation" },
+				{ line: 7, message: "Unexpected block" },
+			],
+		});
+	let result = invalid("continued here\n\nOriginal block");
+	network.use(http.get(docs, () => Response.json(result)));
+	const user = start();
+	async function reload(next: typeof result) {
+		await waitFor(() => expect(refresh()).toBeEnabled());
+		result = next;
+		await user.click(refresh());
+	}
+	await screen.findByText("Invalid IssueRoadmap.md");
+	expect(screen.queryByRole("button", { name: /^(Schema|Markdown)$/ })).toBeNull();
+	expect(screen.getByText("Valid child")).toBeVisible();
+	for (const message of ["Missing title", "Unexpected status"]) {
+		await user.click(button(`Line 1: ${message}`));
+		const target = document.querySelector("[data-invalid-line]:focus");
+		expect(target).toHaveTextContent("Chunk 2 (WIP):");
+		expect(target?.querySelector("ul")).toBeNull();
+	}
+	await user.click(button("Line 5: Invalid continuation"));
+	const wrapped = screen.getByText(/Wrapped problem continued here/);
+	expect(wrapped).toHaveFocus();
+	expect(wrapped).toHaveAttribute("data-invalid-line");
+	expect(wrapped).toHaveAttribute("tabindex", "-1");
+	expect(screen.getByText("Original block")).toHaveAttribute("data-invalid-line");
+
+	await reload(invalid("## Separate line\n\n## Replacement block"));
+	const replacement = await screen.findByRole("heading", { name: "Replacement block" });
+	const previous = screen.getByText("Wrapped problem");
+	expect(previous).not.toHaveAttribute("data-invalid-line");
+	expect(previous).not.toHaveAttribute("tabindex");
+	await user.click(button("Line 7: Unexpected block"));
+	expect(replacement).toHaveAttribute("data-invalid-line");
+	expect(replacement).toHaveFocus();
+
+	await reload(available(first, "", { status: "invalid", diagnostics: [{ line: 1, message: "Add a chunk" }] }));
+	await screen.findByText(/Add a chunk/);
+	expect(screen.getByRole("main")).toHaveTextContent("Line 1: Add a chunk");
+	expect(screen.queryByRole("button", { name: /Line 1/ })).toBeNull();
+	expect(document.querySelector("[data-invalid-line]")).toBeNull();
+	await reload(validRoadmap());
+	await user.click(await screen.findByRole("button", { name: "Markdown" }));
+	expect(button("Markdown")).toHaveAttribute("aria-pressed", "true");
+	await reload(invalid("continued here\n\nOriginal block"));
+	await screen.findByText("Invalid IssueRoadmap.md");
+	expect(screen.queryByRole("button", { name: /^(Schema|Markdown)$/ })).toBeNull();
+	await reload(validRoadmap());
+	await screen.findByRole("button", { name: "Schema", pressed: true });
+	expect(screen.queryByText("Invalid IssueRoadmap.md")).toBeNull();
 });
 
 it("keeps spec-only and missing documents explicit and recovers workspace identity independently", async () => {

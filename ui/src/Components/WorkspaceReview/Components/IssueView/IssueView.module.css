@@ -9,6 +9,12 @@
 	margin-inline: auto;
 	padding: 20px 30px 36px;
 }
+.toolbar {
+	display: flex;
+	flex-wrap: wrap;
+	justify-content: space-between;
+	gap: 8px;
+}
 .switch {
 	padding: 0;
 	margin: 0;
@@ -54,6 +60,52 @@
 	padding: 8px;
 	max-height: 30vh;
 	overflow: auto;
+}
+.roadmapErrors {
+	border-left: 3px solid #ba513e;
+	background: #fff5f2;
+	padding: 10px 14px;
+	margin-block: 16px 20px;
+	color: #813727;
+}
+.roadmapErrors h2 {
+	margin: 0 0 4px;
+	font-size: 14px;
+}
+.roadmapErrors button,
+.roadmapErrors div {
+	display: flex;
+	gap: 12px;
+	text-align: left;
+	border: none;
+	background: none;
+	font: inherit;
+	font-size: 13px;
+	padding: 3px 0;
+	color: #594540;
+}
+.roadmapErrors strong {
+	flex: none;
+	color: #963d2a;
+}
+.roadmapErrors button {
+	cursor: pointer;
+}
+.roadmapErrors button strong {
+	text-decoration: underline;
+	text-underline-offset: 3px;
+}
+.invalidMarkdown [data-invalid-line] {
+	background: #ffebe5;
+}
+.invalidMarkdown hr[data-invalid-line] {
+	border-top-color: #ba513e;
+}
+.invalidMarkdown tr[data-invalid-line] th {
+	background: transparent;
+}
+.invalidMarkdown [data-invalid-line]:focus {
+	outline: 2px solid #ba513e;
 }
 @media (max-width: 760px) {
 	.column {

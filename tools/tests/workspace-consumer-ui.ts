@@ -267,11 +267,13 @@ async function verifyInstalledIssueView(
 	const spec = join(workspace, issue, "IssueSpec.md");
 	const content = `![Diagram](issue-diagram.png)\n\n[Review plan](11-New%20scope/ChunkPlan.md)\n\n${"- Requirement\n".repeat(80)}`;
 	writeFileSync(spec, `# Initial specification\n\n${content}`);
+	const roadmap = join(workspace, issue, "IssueRoadmap.md");
+	const work = "  - Planned work\n".repeat(80);
 	writeFileSync(
-		join(workspace, issue, "IssueRoadmap.md"),
-		"# Browser roadmap\n\n```ts\nconst phase = 1;\n```\n\n" +
-			"- Planned work\n".repeat(80) +
-			"\n[Read specification](IssueSpec.md)\n",
+		roadmap,
+		"# Browser roadmap\n\n![Diagram](issue-diagram.png)\n\n" +
+			"- Group: Delivery\n  - Chunk 1 (DONE): Prepare release\n    - Verify installed package\n" +
+			`- Chunk 2: Publish release\n${work}  - [Read specification](IssueSpec.md)\n`,
 	);
 	const before = sourceState(workspace);
 	const unexpected: string[] = [];
@@ -282,11 +284,30 @@ async function verifyInstalledIssueView(
 	const pane = page.getByRole("main");
 	const specUrl = `${address}/?view=issue&document=spec`;
 	const updated = pane.getByRole("heading", { name: "Revised specification" });
+	const schema = pane.getByRole("button", { name: "Schema", exact: true });
+	const markdown = pane.getByRole("button", { name: "Markdown", exact: true });
+	const assertFits = async () => {
+		assert.ok(
+			await pane.evaluate(
+				(element) =>
+					element.scrollWidth <= element.clientWidth &&
+					element.ownerDocument.documentElement.scrollWidth <= element.ownerDocument.defaultView.innerWidth,
+			),
+		);
+	};
 	page.on("request", recordRequest);
 	try {
 		await page.goto(`${address}/?view=issue`);
-		await pane.getByRole("heading", { name: "Browser roadmap" }).waitFor();
-		await pane.locator("pre code span[style*='color']").filter({ hasText: "const" }).waitFor();
+		await schema.waitFor();
+		assert.equal(await schema.getAttribute("aria-pressed"), "true");
+		await pane.getByRole("heading", { name: "Delivery" }).waitFor();
+		const chunk = pane.getByRole("button", { name: /Prepare release/ });
+		await chunk.getByLabel("Done", { exact: true }).waitFor();
+		await pane.getByLabel("Planned", { exact: true }).waitFor();
+		const detail = pane.getByText("Verify installed package", { exact: true });
+		assert.equal(await detail.count(), 0);
+		await chunk.click();
+		await detail.waitFor();
 		// The chooser scenario leaves the viewport narrow and the long issue selected.
 		const bar = await workspaceViews(page).boundingBox();
 		const main = await pane.boundingBox();
@@ -295,14 +316,17 @@ async function verifyInstalledIssueView(
 		assert.equal(main.x, bar.x);
 		assert.equal(main.width, bar.width);
 		assert.equal(main.y + main.height, page.viewportSize()?.height);
-		assert.ok(
-			await pane.evaluate(
-				(element) =>
-					element.scrollWidth <= element.clientWidth &&
-					element.ownerDocument.documentElement.scrollWidth <= element.ownerDocument.defaultView.innerWidth,
-			),
-		);
+		await assertFits();
 		await page.screenshot({ path: join(screenshots, "issue-view-narrow.png") });
+		await markdown.click();
+		assert.equal(await markdown.getAttribute("aria-pressed"), "true");
+		await pane.getByRole("heading", { name: "Browser roadmap" }).waitFor();
+		await pane.getByText("Diagram", { exact: true }).waitFor();
+		assert.equal(await pane.locator("img").count(), 0);
+		await schema.click();
+		await chunk.and(page.locator('[aria-expanded="true"]')).waitFor();
+		await detail.waitFor();
+		await markdown.click();
 		await pane.evaluate((element) => {
 			element.scrollTop = 100;
 		});
@@ -337,6 +361,43 @@ async function verifyInstalledIssueView(
 	await page.goBack();
 	await updated.waitFor();
 	assert.equal(page.url(), specUrl);
+
+	page.on("request", recordRequest);
+	try {
+		await pane.getByRole("button", { name: "IssueRoadmap.md", exact: true }).click();
+		await schema.waitFor();
+		writeFileSync(
+			roadmap,
+			`![Diagram](issue-diagram.png)\n\n- Chunk 1: Prepare release\n${work}` +
+				"- Chunk 1: Duplicate release\n\n```ts\nconst phase = 1;\n```\n",
+		);
+		await page.getByRole("button", { name: "Refresh workspace", exact: true }).click();
+		await pane.getByRole("heading", { name: "Invalid IssueRoadmap.md" }).waitFor();
+		assert.equal(await schema.or(markdown).count(), 0);
+		const jump = pane.getByRole("button", { name: "Line 84: Chunk 1 already appears on line 3.", exact: true });
+		await jump.waitFor();
+		await pane.locator("pre code span[style*='color']").filter({ hasText: "const" }).waitFor();
+		await pane.getByText("Diagram", { exact: true }).waitFor();
+		assert.equal(await pane.locator("img").count(), 0);
+		await assertFits();
+		const target = pane.locator("[data-invalid-line]").filter({ hasText: "Duplicate release" });
+		const main = await pane.boundingBox();
+		const start = await target.boundingBox();
+		assert.ok(main && start && start.y >= main.y + main.height, "The duplicate starts below the reading pane");
+		assert.equal(await pane.evaluate((element) => element.scrollTop), 0);
+		await jump.click();
+		await target.and(page.locator(":focus")).waitFor();
+		assert.ok(await pane.evaluate((element) => element.scrollTop > 0));
+		const end = await target.boundingBox();
+		// Chromium rounds the scroll offset to CSS pixels even for fractional line heights.
+		assert.ok(
+			end && end.y >= main.y - 1 && end.y + end.height <= main.y + main.height + 1,
+			"Jump reveals the duplicate",
+		);
+		assert.deepEqual(unexpected, [], "Roadmap Refresh and jump read no comparison or embedded image");
+	} finally {
+		page.off("request", recordRequest);
+	}
 }
 
 async function verifyInstalledChunkPlans(browser: Browser, deps: Deps, screenshots: string) {

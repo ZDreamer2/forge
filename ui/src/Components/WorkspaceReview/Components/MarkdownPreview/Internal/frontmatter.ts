@@ -19,11 +19,15 @@ function formatYamlValue(value: unknown): string {
 }
 
 /** Extract leading YAML frontmatter entries for structured display while remark-frontmatter strips them from the body. */
-export function parseFrontmatterEntries(source: string): FrontmatterEntry[] {
+export function parseFrontmatter(source: string) {
 	const normalized = source.replace(/^\uFEFF/, "").replace(/\r\n?/g, "\n");
 	const match = /^---\n([\s\S]*?)\n---(?:\n|$)/.exec(normalized);
-	if (!match) return [];
+	if (!match) return { entries: [], endLine: 0 };
 	const raw = match[1] ?? "";
+	return { entries: parseEntries(raw), endLine: raw.split("\n").length + 2 };
+}
+
+function parseEntries(raw: string): FrontmatterEntry[] {
 	try {
 		const parsed = parse(raw);
 		if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {

@@ -1,6 +1,7 @@
 import type { ThemedToken } from "@pierre/diffs";
 import {
 	Children,
+	type ComponentProps,
 	cloneElement,
 	isValidElement,
 	type ReactElement,
@@ -10,14 +11,108 @@ import {
 	useRef,
 	useState,
 } from "react";
-import ReactMarkdown, { type Components } from "react-markdown";
+import ReactMarkdown, { type AllowElement, type Components, type ExtraProps } from "react-markdown";
 import remarkFrontmatter from "remark-frontmatter";
 import remarkGfm from "remark-gfm";
 import { highlightCodeTokens } from "./Internal/codeHighlight";
-import { parseFrontmatterEntries, resolveMarkdownHref } from "./Internal/frontmatter";
+import { parseFrontmatter, resolveMarkdownHref } from "./Internal/frontmatter";
 import styles from "./MarkdownPreview.module.css";
 
 const remarkPlugins = [remarkGfm, remarkFrontmatter];
+
+// Keep block-like prefixes and literal tags as prose instead of losing them when unwrapping elements.
+function inlineOnly(this: { data(): object }) {
+	const data = this.data() as { micromarkExtensions?: unknown[] };
+	data.micromarkExtensions ??= [];
+	data.micromarkExtensions.push({
+		disable: {
+			null: [
+				"blockQuote",
+				"list",
+				"headingAtx",
+				"setextUnderline",
+				"thematicBreak",
+				"codeFenced",
+				"codeIndented",
+				"definition",
+				"htmlFlow",
+				"htmlText",
+				"gfmFootnoteDefinition",
+				"gfmFootnoteCall",
+				"table",
+			],
+		},
+	});
+}
+
+const inlinePlugins = [remarkGfm, inlineOnly];
+const inlineComponents: Components = { img: ({ alt }) => alt ?? "" };
+
+export function InlineMarkdown({ children }: { children: string }) {
+	return (
+		<ReactMarkdown
+			remarkPlugins={inlinePlugins}
+			allowedElements={["strong", "em", "del", "code", "img"]}
+			unwrapDisallowed
+			components={inlineComponents}
+		>
+			{children}
+		</ReactMarkdown>
+	);
+}
+
+type MarkdownElement = NonNullable<ExtraProps["node"]>;
+type MarkdownParent = NonNullable<Parameters<AllowElement>[2]>;
+const blocks = new Set([
+	"p",
+	"h1",
+	"h2",
+	"h3",
+	"h4",
+	"h5",
+	"h6",
+	"hr",
+	"blockquote",
+	"pre",
+	"ul",
+	"ol",
+	"li",
+	"table",
+	"tr",
+]);
+
+function lineRange(start: number, end: number) {
+	return { "data-md-line": start, "data-md-line-end": end };
+}
+
+function annotateItem(item: MarkdownElement, start: number) {
+	const index = item.children.findIndex((child) => child.type === "element" && blocks.has(child.tagName));
+	const list = item.children[index];
+	if (list?.type !== "element" || (list.tagName !== "ul" && list.tagName !== "ol") || !list.position) return;
+
+	// Tight items have no paragraph to target separately from the nested list.
+	const range = lineRange(start, Math.max(start, list.position.start.line - 1));
+	const leading = item.children.slice(0, index);
+	if (leading.some((child) => child.type !== "text" || child.value.trim())) {
+		item.children.splice(0, index, { type: "element", tagName: "span", properties: range, children: leading });
+	} else {
+		Object.assign(item.properties, range);
+	}
+}
+
+function annotateBlocks(parent: MarkdownParent) {
+	for (const child of parent.children) {
+		if (child.type !== "element") continue;
+		if (child.position && blocks.has(child.tagName)) {
+			const { start, end } = child.position;
+			Object.assign(child.properties, lineRange(start.line, end.line));
+			if (child.tagName === "li") annotateItem(child, start.line);
+		}
+		annotateBlocks(child);
+	}
+}
+
+const linePlugins = [() => annotateBlocks];
 
 const alertKinds = {
 	NOTE: { label: "NOTE", className: styles.alertNote },
@@ -65,7 +160,11 @@ function tokenStyle(token: ThemedToken) {
 	return style;
 }
 
-function FencedCodeBlock({ code, language }: { code: string; language?: string | undefined }) {
+function FencedCodeBlock({
+	code,
+	language,
+	...attributes
+}: ComponentProps<"pre"> & { code: string; language?: string | undefined }) {
 	const [tokens, setTokens] = useState<ThemedToken[][] | null>(null);
 	useEffect(() => {
 		let active = true;
@@ -80,7 +179,7 @@ function FencedCodeBlock({ code, language }: { code: string; language?: string |
 	}, [code, language]);
 
 	return (
-		<pre>
+		<pre {...attributes}>
 			{language && <div className={styles.codeLang}>{language}</div>}
 			<code>
 				{tokens
@@ -123,12 +222,14 @@ function extractCodeElement(children: ReactNode): { code: string; language?: str
 }
 
 export function MarkdownPreview({
+	annotateLines = false,
 	content,
 	filePath,
 	onWorkspaceLink,
 	resolveWorkspaceHref,
 	onUnsupportedLink,
 }: {
+	annotateLines?: boolean;
 	content: string;
 	filePath: string;
 	resolveWorkspaceHref?: (path: string) => string | undefined;
@@ -137,7 +238,7 @@ export function MarkdownPreview({
 }) {
 	// memo-reason: parsing YAML frontmatter is derived from the full document text
 	// and must not rerun on unrelated viewer state updates.
-	const frontmatter = useMemo(() => parseFrontmatterEntries(content), [content]);
+	const frontmatter = useMemo(() => parseFrontmatter(content), [content]);
 
 	const links = { onWorkspaceLink, resolveWorkspaceHref, onUnsupportedLink };
 	const linksRef = useRef(links);
@@ -225,9 +326,9 @@ export function MarkdownPreview({
 				}
 				return <blockquote {...props}>{children}</blockquote>;
 			},
-			pre({ children, ...props }): ReactElement {
+			pre({ children, node: _node, ...props }): ReactElement {
 				const block = extractCodeElement(children);
-				if (block) return <FencedCodeBlock code={block.code} language={block.language} />;
+				if (block) return <FencedCodeBlock {...props} code={block.code} language={block.language} />;
 				return <pre {...props}>{children}</pre>;
 			},
 			table({ children, ...props }) {
@@ -253,11 +354,15 @@ export function MarkdownPreview({
 			data-unpadded={resolveWorkspaceHref ? "" : undefined}
 			aria-label="Rendered Markdown"
 		>
-			{frontmatter.length > 0 && (
-				<section className={styles.frontmatter} aria-label="Document frontmatter">
+			{frontmatter.entries.length > 0 && (
+				<section
+					className={styles.frontmatter}
+					aria-label="Document frontmatter"
+					{...(annotateLines && lineRange(1, frontmatter.endLine))}
+				>
 					<div className={styles.frontmatterTitle}>Frontmatter</div>
 					<dl>
-						{frontmatter.map(({ key, value }) => (
+						{frontmatter.entries.map(({ key, value }) => (
 							<div key={key} style={{ display: "contents" }}>
 								<dt>{key}</dt>
 								<dd>{value}</dd>
@@ -266,7 +371,11 @@ export function MarkdownPreview({
 					</dl>
 				</section>
 			)}
-			<ReactMarkdown remarkPlugins={remarkPlugins} components={components}>
+			<ReactMarkdown
+				remarkPlugins={remarkPlugins}
+				rehypePlugins={annotateLines ? linePlugins : []}
+				components={components}
+			>
 				{content}
 			</ReactMarkdown>
 		</article>
