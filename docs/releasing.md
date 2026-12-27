@@ -2,6 +2,12 @@
 
 ## Release notes
 
+- `0.9.0`: switch workspaces from the header even when the sidebar is hidden.
+  Forge remembers Unified, Split or View across files and restores that choice
+  and the Markdown preview or source preference when you reload or return to
+  the same server. Each browser origin keeps its own preferences. Existing
+  workspace, guide and hub settings need no migration.
+
 - `0.8.0`: open a dedicated review window with `?window=<id>` and optionally
   hide the sidebar with `?sidebar=hidden`. Desktop clients can discover each
   workspace by `workspaceRoot` in the hub and navigate an open window via
