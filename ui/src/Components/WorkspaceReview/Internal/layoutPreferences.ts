@@ -8,7 +8,7 @@ export function readPreference(key: string) {
 	}
 }
 
-export function savePreference(key: string, value: boolean | number | undefined) {
+export function savePreference(key: string, value: boolean | number | string | undefined) {
 	try {
 		if (value === undefined) localStorage.removeItem(key);
 		else localStorage.setItem(key, String(value));

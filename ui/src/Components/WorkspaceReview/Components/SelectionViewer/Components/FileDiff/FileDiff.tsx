@@ -19,6 +19,7 @@ import {
 } from "react";
 import { reportUnexpectedError } from "../../../../../../Lib/Report/Report";
 import { type ComparisonSelection, sameHistoricalPin, workingChanges } from "../../../../Internal/comparisonSelection";
+import { readPreference, savePreference } from "../../../../Internal/layoutPreferences";
 import { useSelectedFile, useSelectedFileContent } from "../../../../Lib/ChangeSetData/ChangeSetData";
 import { MarkdownPreview } from "../../../MarkdownPreview/MarkdownPreview";
 import styles from "./FileDiff.module.css";
@@ -26,9 +27,11 @@ import type { TextObservation } from "./Internal/pierreAdapter";
 import { createFileRenderer, createRenderer, prepareHighlight } from "./Internal/pierreRenderer";
 import { type ContextPresentation, type ContextRequest, useDiffPresentation } from "./Internal/useDiffPresentation";
 
-type DiffMode = "unified" | "split";
-type Mode = DiffMode | "view";
-type MarkdownMode = "rendered" | "raw";
+const fileModes = ["unified", "split", "view"] as const;
+const markdownModes = ["rendered", "raw"] as const;
+type Mode = (typeof fileModes)[number];
+type DiffMode = Exclude<Mode, "view">;
+type MarkdownMode = (typeof markdownModes)[number];
 
 const ModeContext = createContext<{
 	mode: Mode;
@@ -36,9 +39,9 @@ const ModeContext = createContext<{
 	markdownMode: MarkdownMode;
 	setMarkdownMode: (mode: MarkdownMode) => void;
 }>({
-	mode: "unified",
+	mode: fileModes[0],
 	setMode: () => {},
-	markdownMode: "rendered",
+	markdownMode: markdownModes[0],
 	setMarkdownMode: () => {},
 });
 
@@ -46,10 +49,22 @@ function isMarkdownPath(path: string) {
 	return /\.md$/i.test(path);
 }
 
+function useModePreference<T extends string>(key: string, modes: readonly [T, ...T[]]) {
+	const [mode, setMode] = useState<T>(() => {
+		const saved = readPreference(key);
+		return modes.find((value) => value === saved) ?? modes[0];
+	});
+	function select(next: T) {
+		setMode(next);
+		savePreference(key, next);
+	}
+	return [mode, select] as const;
+}
+
 /** Mount once for a review; selection and observations reset the file session, not its mode preferences. */
 export function FileDiffScope({ children }: { children: ReactNode }) {
-	const [mode, setMode] = useState<Mode>("unified");
-	const [markdownMode, setMarkdownMode] = useState<MarkdownMode>("rendered");
+	const [mode, setMode] = useModePreference("forge-file-view-mode", fileModes);
+	const [markdownMode, setMarkdownMode] = useModePreference("forge-markdown-view-mode", markdownModes);
 	return (
 		<ModeContext.Provider value={{ mode, setMode, markdownMode, setMarkdownMode }}>{children}</ModeContext.Provider>
 	);
@@ -59,7 +74,7 @@ export function FileDiffMode() {
 	const { mode, setMode } = useContext(ModeContext);
 	return (
 		<fieldset className={styles.mode} aria-label="File view mode">
-			{(["unified", "split", "view"] as const).map((value) => (
+			{fileModes.map((value) => (
 				<button key={value} type="button" aria-pressed={mode === value} onClick={() => setMode(value)}>
 					{value === "unified" ? "Unified" : value === "split" ? "Split" : "View"}
 				</button>
@@ -208,7 +223,7 @@ function FullFileView({
 											{markdownMode === "rendered" ? "Markdown preview" : "Markdown source"}
 										</span>
 										<fieldset className={styles.compactMode} aria-label="Markdown view">
-											{(["rendered", "raw"] as const).map((value) => (
+											{markdownModes.map((value) => (
 												<button
 													key={value}
 													type="button"

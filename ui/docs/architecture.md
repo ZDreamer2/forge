@@ -206,8 +206,11 @@ switcher, polling, Refresh and Quick Open available.
 
 ### FileDiff session, hydration and Pierre
 
-- `FileDiff` owns mounted review view/Markdown mode preferences, observation-local
-  parser models, context compatibility, full-file viewing (Pierre `File` for
+- `FileDiff` restores the file and Markdown modes from origin localStorage on
+  mount and saves only explicit choices. Both apply across selections and
+  comparisons, even when storage is blocked.
+- `FileDiff` owns observation-local parser models, context compatibility,
+  full-file viewing (Pierre `File` for
   code/raw Markdown; `MarkdownPreview` for rendered Markdown) and local recovery.
   Query cache holds renderer-neutral API responses; mutable Pierre models stay
   inside `FileDiff`.

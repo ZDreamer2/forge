@@ -101,7 +101,7 @@ Workspace-relative paths provide identity across nested repositories, copied ref
 
 - For modified, added, and renamed text files (including metadata-only renames with no diff hunks), `View` shows the current file content.
 - For deleted text files, `View` shows the baseline content with an explicit notice explaining that the file was deleted.
-- For Markdown files (`.md`), `View` provides a secondary `Rendered` / `Markdown` toggle, defaulting to `Rendered` (formatted read-only Markdown supporting GFM and frontmatter) while allowing a one-click switch to raw `Markdown` source. The chosen primary mode and Markdown sub-mode persist across file selections within the review session.
+- For Markdown files (`.md`), `View` provides a secondary `Rendered` / `Markdown` toggle, defaulting to `Rendered` (formatted read-only Markdown supporting GFM and frontmatter) while allowing a one-click switch to raw `Markdown` source. The primary mode (default `Unified`) applies to all files. Forge remembers both choices across reloads and returns to the same server, independently for each browser origin.
 - Binary or otherwise unavailable files retain their explicit non-text explanation.
 
 Each header path segment copies the workspace-relative prefix through that segment on click or Enter/Space, without navigating. Dragging selects text normally rather than copying. Use a text-selection cursor, restrained hover emphasis, and compact hover/focus help showing the copied prefix plus short Click / Drag instructions. Long paths scroll horizontally without hiding selectable segments.

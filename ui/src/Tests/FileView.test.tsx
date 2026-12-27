@@ -148,7 +148,7 @@ function start(path?: string) {
 	return userEvent.setup();
 }
 
-it("switches between Unified, Split, and View, renders Markdown safely, and persists sub-modes across files", async () => {
+it("renders Markdown safely and remembers file and Markdown modes across selections and workspace resume", async () => {
 	serve();
 	const user = start("docs/guide.md");
 
@@ -200,6 +200,14 @@ it("switches between Unified, Split, and View, renders Markdown safely, and pers
 	await user.click(screen.getByRole("button", { name: "Select docs/deleted.md" }));
 	expect(await screen.findByText("Deleted file — showing baseline content.")).toBeInTheDocument();
 	expect(await screen.findByLabelText("Rendered file text")).toHaveTextContent("Old baseline text.");
+
+	// Returning from another server starts a fresh app at the workspace resume URL.
+	cleanup();
+	window.history.replaceState({}, "", "/?resume=1");
+	render(<App queryClient={suite.createQueryClient()} env="test" />);
+	expect(await screen.findByLabelText("Rendered file text")).toHaveTextContent("# Gone");
+	expect(screen.getByRole("button", { name: "View", pressed: true })).toBeVisible();
+	expect(screen.getByRole("button", { name: "Markdown", pressed: true })).toBeVisible();
 
 	// Binary file retains explicit non-text explanation in View mode.
 	await user.click(screen.getByRole("button", { name: "Select src/image.bin" }));
