@@ -1,3 +1,52 @@
+.identity {
+	flex: none;
+	max-width: min(25vw, 260px);
+	margin: 0;
+	font-size: 15px;
+	font-weight: 650;
+}
+.trigger {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	max-width: 100%;
+	padding: 4px 6px;
+	border: none;
+	border-radius: 6px;
+	background: transparent;
+	color: inherit;
+	font: inherit;
+	line-height: 22px;
+	white-space: nowrap;
+	cursor: pointer;
+}
+.trigger [aria-hidden] {
+	color: #64716a;
+	font-size: 13px;
+}
+.trigger:hover,
+.trigger[aria-expanded="true"] {
+	background: #e9efeb;
+}
+.picker {
+	max-width: calc(100vw - 16px);
+	max-height: calc(100dvh - 60px);
+	overflow: auto;
+	scrollbar-width: thin;
+	font-size: 13px;
+}
+.picker .destination {
+	grid-template-columns: 14px minmax(0, 1fr) auto;
+	padding-right: 10px;
+}
+.picker .destination:not([aria-current]) > .label,
+.picker .issue {
+	grid-column: 2 / -1;
+}
+.current {
+	font-size: 11px;
+	font-weight: 500;
+}
 .sidebar {
 	width: var(--workspace-sidebar-width);
 	flex: none;
@@ -129,6 +178,7 @@
 	font-size: 11px;
 	color: #875423;
 }
+.trigger:focus-visible,
 .outgoing:focus-visible,
 .destination:focus-visible,
 .feedback:focus-visible {

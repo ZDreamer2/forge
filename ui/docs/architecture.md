@@ -27,7 +27,7 @@ requirements.
   comparison selections per canonical `workspace.root` in origin localStorage
   (retaining failed writes for the current mount). If Refresh observes another
   checkout root, persistence suspends until page reload.
-- Cross-workspace links (`WorkspaceSidebar`, `QuickOpen`) target `/?resume=1`,
+- Cross-workspace links (`WorkspaceSidebar`, `WorkspaceSwitcher`, `QuickOpen`) target `/?resume=1`,
   preserving active host parameters (`window`, `sidebar=hidden`). The destination
   awaits workspace identity before reading storage or loading a comparison, then
   replaces history with the saved address (default `/`, retaining active host
@@ -48,7 +48,7 @@ Components:
 | Owner | Responsibility |
 | --- | --- |
 | WorkspaceReview | Composes shell, panes, QuickOpen and dialogs; owns filters, cross-pane selection/copy/command coordination, persisted layout/display preferences and coordinated Refresh |
-| WorkspaceSidebar | Active workspace, hub-ordered destinations, issue/outgoing details, activity marks and Agents list; owns `ServerHubData` and `WorkspaceAgentsData` |
+| WorkspaceSidebar | Sidebar and header workspace switcher, hub-ordered destinations, issue/outgoing details, activity marks and Agents list; owns `ServerHubData` and `WorkspaceAgentsData` |
 | QuickOpen | Filters views and registered workspaces via `WorkspaceSidebarApi` |
 | CurrentIssue | Active server's issue directory, absent/unavailable/stale state and chooser UI |
 | ComparisonPicker | Comparison bar above review panes, plan catalog and MR/Commits dialogs |
@@ -73,10 +73,12 @@ Owned DataLibs (`WorkspaceReview/Lib/`):
 
 `WorkspaceReview` docks collapsible `WorkspaceSidebar` left of `main` and mounts
 `ComparisonPicker` between header and `main`; sidebar and tree preferred widths
-persist independently and clamp without overwriting. `WorkspaceSidebar` stays mounted
-when collapsed so collapsing never interrupts hub inspection, polling or Refresh;
-explicit `?sidebar=hidden` omits `WorkspaceSidebar` and its toggle controls entirely
-while `QuickOpen` still reads `ServerHubData`.
+persist independently and clamp without overwriting. `WorkspaceNavigationScope`
+shares one destination list and one set of summary and agent polling observers
+between the sidebar and the header's `WorkspaceSwitcher`. The first current
+registration names the switcher; the checkout name is its fallback. Collapsing
+the sidebar or omitting it and its toggles with `?sidebar=hidden` leaves the
+switcher, polling, Refresh and Quick Open available.
 
 ## Data and derived state
 

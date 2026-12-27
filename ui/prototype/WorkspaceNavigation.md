@@ -11,11 +11,19 @@ Separate two reasons for leaving the current view:
 
 Tier 1 summaries are independent of agent activity and hub reachability. Show the issue directory's final name as a single line of plain text below the workspace name. Both resume the workspace. Strip a leading number and hyphen only when a name follows (`30740-SeriyaDorabotok3Po` becomes `SeriyaDorabotok3Po`). Truncate long names with an ellipsis, expose the full label on hover and keep `(stale)` visible for stale context. Distinguish no selection, unavailable issue context and an unavailable workspace summary.
 
-Show the largest known outgoing commit count across participating repositories only when positive (`↑ 3`). Flag partial or unknown results. Keep a separate disclosure beside the workspace control even when the maximum is zero or unknown. Expanding it lists only repositories with positive outgoing counts, in declaration order, with paths, counts and comparison bases. Explain unavailable counts separately, not as repository rows or zero counts. If all counts are known and zero, say `No outgoing commits`. Toggling details neither navigates nor dismisses the overlay. Use no counter tooltip.
+In the sidebar, show the largest known outgoing commit count across participating repositories only when positive (`↑ 3`). Flag partial or unknown results. Keep a separate disclosure beside the workspace control even when the maximum is zero or unknown. Expanding it lists only repositories with positive outgoing counts, in declaration order, with paths, counts and comparison bases. Explain unavailable counts separately, not as repository rows or zero counts. If all counts are known and zero, say `No outgoing commits`. Toggling details neither navigates nor dismisses the overlay. Use no counter tooltip.
 
 Use the same activity indicator for a workspace as for its highest-priority agent across all local sessions, not just the selected one. Rank core states in attention order: blocked `!`, error `×`, done `✓`, working `◔`, idle `○`. Break ties by workspace order, then native tab and pane order. Reserve a blank slot for confirmed absence; show `?` for failed discovery and name the affected workspace and reason under Agents. Neither condition means the workspace server is unreachable.
 
 Availability is the hub's last observation, not agent readiness or guaranteed browser reachability. Distinguish reachable, unavailable, unknown and stale independently of selection and agent activity. Keep unavailable destinations actionable. Allow resizing navigation independently of the change tree. Remember each preferred width separately, constrained by available reading space. Collapsing navigation gives more space to the active view without changing it or losing the preferred width.
+
+## Switching from the header
+
+Keep the active workspace name available as a switcher across views, even when the sidebar is collapsed or hidden. Use the first current registration's name from Workspaces: several checkouts can share the same project name. If none matches, use the local workspace identity, falling back to `Workspace` only when unknown. Keep the checkout root available on hover.
+
+Offer the same destinations, order, current markers and resume behavior as Workspaces. Include activity, issue names and exceptional availability to help distinguish destinations, but leave outgoing commit details and individual agents in the sidebar. Opening the list does not refresh data or expand the sidebar.
+
+Start keyboard navigation at the current workspace. Arrow keys move focus; Enter selects. Escape returns focus to the workspace name. Choosing the current workspace or dismissing the list leaves the review unchanged. Keep Refresh and issue selection separate from switching workspaces.
 
 ## Workspace views and return
 

@@ -21,8 +21,10 @@
   <div id="workspace-body">
   <header class="topbar">
     <button type="button" class="icon-button" id="rail-open" title="Show sidebar" aria-label="Show sidebar" hidden><svg viewBox="0 0 20 20" aria-hidden="true"><rect x="2" y="3" width="16" height="14" rx="2"/><path d="M8 3v14m3-10 3 3-3 3"/></svg></button>
+    <button type="button" id="workspace-trigger" popovertarget="workspace-picker" aria-label="Switch workspace: bico"><strong id="workspace-name">bico</strong><span aria-hidden="true">▾</span></button>
+    <nav id="workspace-picker" popover aria-label="Switch workspace"></nav>
     <button type="button" id="refresh" class="icon-button" aria-label="Refresh workspace"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M16.5 8a6.8 6.8 0 1 0 0 4M16.5 3.5V8H12"/></svg></button>
-    <strong id="workspace-name">bico</strong><span class="path-separator">/</span>
+    <span class="path-separator" aria-hidden="true">/</span>
     <button type="button" id="issue-trigger" class="current-issue" aria-haspopup="dialog" aria-label="Switch current issue: plans/ZDreamer/30476-SeriyaDorabotok2Po" title="plans/ZDreamer/30476-SeriyaDorabotok2Po"><span id="current-issue">plans/ZDreamer/30476-SeriyaDorabotok2Po</span><span aria-hidden="true">▾</span></button>
     <div class="workspace-actions">
       <button type="button" id="quick-open" aria-label="Quick open" aria-haspopup="dialog"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="8" cy="8" r="5.5"/><path d="m12 12 5 5"/></svg><span>Quick open</span><kbd>Ctrl K</kbd></button>

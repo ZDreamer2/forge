@@ -1,20 +1,17 @@
 // @vitest-environment jsdom
 import type { ChunkPlanCatalog, ConfigurationReload, ServerHubSelection } from "@forge/api-contract";
 import { QueryClientProvider } from "@tanstack/react-query";
-import { act, cleanup, render, renderHook, waitFor } from "@testing-library/react";
+import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
 import { createTestSuiteLifecycle } from "@zdreamer/forge-ts-react-frontend/testing";
 import { http } from "msw";
 import type { PropsWithChildren } from "react";
 import { expect, it, vi } from "vitest";
 import {
 	configurationReloadResult,
-	crossWorkspaceAgentsResult,
 	emptyWorkspaceSummariesHandler,
-	workspaceAgentsResult,
 	workspaceSummariesResult,
 } from "../../../../../Lib/Testing/Testing";
-import { ForgeTheme } from "../../../../ForgeTheme/ForgeTheme";
-import { WorkspaceSidebar } from "../../../Components/WorkspaceSidebar/WorkspaceSidebar";
+import { useServerHubSelection } from "../../../Components/WorkspaceSidebar/WorkspaceSidebarApi";
 import { useChunkPlans } from "../../ChunkPlansData/ChunkPlansData";
 import { useCurrentIssue } from "../../CurrentIssueData/CurrentIssueData";
 import { useIssueDocuments } from "../../IssueDocumentsData/IssueDocumentsData";
@@ -277,9 +274,6 @@ it("retires a pre-reload catalog read and publishes the accepted catalog without
 	const fetch = vi.spyOn(globalThis, "fetch").mockImplementation(async (input, options) => {
 		const url = new URL(String(input));
 		if (url.pathname === "/api/configuration/reload") return Response.json(configurationReloadResult());
-		if (url.pathname === "/api/workspace/agents") return Response.json(workspaceAgentsResult());
-		if (url.pathname === "/api/workspaces/agents") return Response.json(crossWorkspaceAgentsResult());
-		if (url.pathname === "/api/workspaces/summaries") return Response.json(workspaceSummariesResult());
 		if (url.pathname === "/api/server-hub/selection") {
 			if (++hubCalls === 2) return slowHub.promise;
 			return Response.json(unconfiguredHub);
@@ -294,12 +288,7 @@ it("retires a pre-reload catalog read and publishes the accepted catalog without
 		throw new Error(`Unexpected operation: ${url.pathname}`);
 	});
 	try {
-		render(
-			<ForgeTheme env="test">
-				<WorkspaceSidebar open overlay={false} onCollapse={() => {}} collapseRef={null} />
-			</ForgeTheme>,
-			{ wrapper },
-		);
+		renderHook(useServerHubSelection, { wrapper });
 		const reader = renderHook(() => useCatalogReader(), { wrapper });
 		const operation = renderHook(useLocalConfigurationActions, { wrapper });
 		await waitFor(() => expect(oldSignal).toBeDefined());

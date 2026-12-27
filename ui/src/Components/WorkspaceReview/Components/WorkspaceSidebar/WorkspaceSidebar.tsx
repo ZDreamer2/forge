@@ -1,6 +1,6 @@
 import type { ServerHubAvailability, WorkspaceSummary } from "@forge/api-contract";
-import { ActionIcon, Tooltip } from "@mantine/core";
-import { type Ref, useState } from "react";
+import { ActionIcon, Popover, Tooltip } from "@mantine/core";
+import { createContext, type ReactNode, type Ref, useContext, useRef, useState } from "react";
 import emblem from "../../Internal/Assets/forge-emblem.svg";
 import type { HostMode } from "../../Internal/comparisonSelection";
 import { useWorkspaceSummaries } from "../../Lib/WorkspaceSummariesData/WorkspaceSummariesData";
@@ -15,14 +15,18 @@ import {
 	outgoingLabel,
 	resumeUrl,
 } from "./Internal/destination";
-import { useServerHubSelection } from "./Lib/ServerHubData/ServerHubData";
+import type { useServerHubSelection } from "./Lib/ServerHubData/ServerHubData";
 import { useWorkspaceAgents } from "./Lib/WorkspaceAgentsData/WorkspaceAgentsData";
 import styles from "./WorkspaceSidebar.module.css";
 
+type NavigationProps = {
+	workspaceName: string | undefined;
+	inspection: ReturnType<typeof useServerHubSelection>;
+	host: HostMode;
+	onWorkspaceClick: (event: React.MouseEvent<HTMLAnchorElement>) => boolean;
+};
+
 type Props = {
-	workspaceName?: string | undefined;
-	host?: HostMode | undefined;
-	onWorkspaceClick?: (event: React.MouseEvent<HTMLAnchorElement>) => boolean;
 	open: boolean;
 	overlay: boolean;
 	onCollapse: () => void;
@@ -48,26 +52,67 @@ export function SidebarIcon({ open }: { open: boolean }) {
 	);
 }
 
-export function WorkspaceSidebar({
-	workspaceName = "Workspace",
-	host,
-	onWorkspaceClick,
-	open,
-	overlay,
-	onCollapse,
-	collapseRef,
-}: Props) {
-	const inspection = useServerHubSelection();
+function useDestinations({ workspaceName = "Workspace", inspection, host, onWorkspaceClick }: NavigationProps) {
 	const summaries = useWorkspaceSummaries();
-	const servers = inspection.data?.servers ?? [];
-	const current = baseUrl(window.location.href);
 	const agents = useWorkspaceAgents();
+	const current = baseUrl(window.location.href);
+	const servers = inspection.data?.servers ?? [];
 	const { lookup, rows, failures, emptyMessage } = sidebarAgents(agents, inspection, current, workspaceName);
-	const { message, detail, warning } = hubStatus(inspection);
-	const showLocal = !inspection.isPending && !servers.some(({ url }) => baseUrl(url) === current);
-	function navigate(event: React.MouseEvent<HTMLAnchorElement>) {
-		if (onWorkspaceClick?.(event) && overlay) onCollapse();
+	const destinations: Destination[] = servers.map(({ id, name, url, availability }) => {
+		const active = baseUrl(url) === current;
+		return {
+			id: `hub:${id}`,
+			name,
+			url,
+			availability,
+			active,
+			indicator: workspaceActivity(lookup(url, id)),
+			summary: active ? summaries.data?.current : matchingSummary(summaries.data, id, url),
+		};
+	});
+	const registration = destinations.find(({ active }) => active);
+	if (!inspection.isPending && !registration) {
+		destinations.unshift({
+			id: "current",
+			name: workspaceName,
+			url: current,
+			active: true,
+			indicator: workspaceActivity(lookup(current)),
+			summary: summaries.data?.current,
+		});
 	}
+	return {
+		name: registration?.name ?? workspaceName,
+		destinations,
+		host,
+		onWorkspaceClick,
+		feedback: hubStatus(inspection),
+		summaryNotice: summaries.isError
+			? summaries.data
+				? "Workspace summaries are stale"
+				: "Workspace summaries unavailable"
+			: null,
+		agents: { rows, failures, emptyMessage, notice: agents.notice },
+	};
+}
+
+const NavigationContext = createContext<ReturnType<typeof useDestinations> | null>(null);
+
+// One set of polling observers serves both surfaces without rerendering the review on each tick.
+export function WorkspaceNavigationScope({ children, ...props }: NavigationProps & { children: ReactNode }) {
+	const value = useDestinations(props);
+	return <NavigationContext.Provider value={value}>{children}</NavigationContext.Provider>;
+}
+
+function useNavigation() {
+	const navigation = useContext(NavigationContext);
+	if (!navigation) throw new Error("Workspace navigation requires WorkspaceNavigationScope");
+	return navigation;
+}
+
+export function WorkspaceSidebar({ open, overlay, onCollapse, collapseRef }: Props) {
+	const { agents } = useNavigation();
+	const { rows, failures, emptyMessage } = agents;
 	return (
 		<aside className={styles.sidebar} aria-label="Workspace navigation" hidden={!open} data-overlay={overlay}>
 			<div className={styles.heading}>
@@ -78,55 +123,7 @@ export function WorkspaceSidebar({
 				</ActionIcon>
 			</div>
 			<h2>Workspaces</h2>
-			{open && message && (
-				<Tooltip
-					label={detail || `${message}. Reload the page to update switcher information.`}
-					multiline
-					classNames={{ tooltip: styles.tooltip }}
-					events={{ hover: true, focus: true, touch: false }}
-				>
-					{/* biome-ignore lint/a11y/noNoninteractiveTabindex: Switcher status help must be available on keyboard focus. */}
-					<span className={styles.feedback} data-warning={warning} tabIndex={0}>
-						{warning ? "⚠ " : ""}
-						{message}
-					</span>
-				</Tooltip>
-			)}
-			{summaries.isError && (
-				<span className={styles.summaryNotice} role="status">
-					{summaries.data ? "Workspace summaries are stale" : "Workspace summaries unavailable"}
-				</span>
-			)}
-			<nav aria-label="Workspaces">
-				{showLocal && (
-					<WorkspaceRow
-						key="current"
-						name={workspaceName}
-						url={current}
-						host={host}
-						active
-						indicator={workspaceActivity(lookup(current))}
-						summary={summaries.data?.current}
-						onClick={navigate}
-					/>
-				)}
-				{servers.map(({ id, name, url, availability }) => {
-					const active = baseUrl(url) === current;
-					return (
-						<WorkspaceRow
-							key={`hub:${id}`}
-							name={name}
-							url={url}
-							host={host}
-							availability={availability}
-							active={active}
-							indicator={workspaceActivity(lookup(url, id))}
-							summary={active ? summaries.data?.current : matchingSummary(summaries.data, id, url)}
-							onClick={navigate}
-						/>
-					);
-				})}
-			</nav>
+			<WorkspaceList open={open} onResume={overlay ? onCollapse : undefined} />
 			<section className={styles.agents} aria-label="Agents">
 				<h2>Agents</h2>
 				{agents.notice && (
@@ -173,22 +170,133 @@ export function WorkspaceSidebar({
 	);
 }
 
-type RowProps = {
+type SwitcherProps = {
+	root: string | undefined;
+	address: string | undefined;
+	disabled: boolean;
+};
+
+export function WorkspaceSwitcher({ root, address, disabled }: SwitcherProps) {
+	const { name } = useNavigation();
+	const trigger = useRef<HTMLButtonElement>(null);
+	const [opened, setOpened] = useState<{ address: string | undefined }>();
+	if (opened && (disabled || opened.address !== address)) setOpened(undefined);
+	function dismiss() {
+		setOpened(undefined);
+		trigger.current?.focus({ preventScroll: true });
+	}
+	function navigate(event: React.KeyboardEvent<HTMLDivElement>) {
+		if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
+		event.preventDefault();
+		const links = Array.from(event.currentTarget.querySelectorAll("a"));
+		const index = event.target instanceof HTMLAnchorElement ? links.indexOf(event.target) : -1;
+		if (event.key === "ArrowDown") (links[index + 1] ?? links[0])?.focus();
+		else (links[index - 1] ?? links.at(-1))?.focus();
+	}
+	return (
+		<Popover
+			opened={!!opened}
+			onDismiss={dismiss}
+			trapFocus
+			returnFocus={false}
+			position="bottom-start"
+			offset={4}
+			shadow="md"
+			width={288}
+		>
+			<h1 className={styles.identity} aria-label={name}>
+				<Popover.Target>
+					<button
+						type="button"
+						className={styles.trigger}
+						title={root}
+						ref={trigger}
+						aria-label={`Switch workspace: ${name}`}
+						onClick={() => setOpened(opened ? undefined : { address })}
+					>
+						<span className={styles.label}>{name}</span>
+						<span aria-hidden="true">▾</span>
+					</button>
+				</Popover.Target>
+			</h1>
+			<Popover.Dropdown className={styles.picker} p={5} aria-label="Switch workspace" onKeyDown={navigate}>
+				<WorkspaceList open picker onResume={dismiss} />
+			</Popover.Dropdown>
+		</Popover>
+	);
+}
+
+function WorkspaceList({
+	open,
+	picker = false,
+	onResume,
+}: {
+	open: boolean;
+	picker?: boolean;
+	onResume: (() => void) | undefined;
+}) {
+	const { destinations, feedback, summaryNotice, agents, host, onWorkspaceClick } = useNavigation();
+	const { message, detail, warning } = feedback;
+	function navigate(event: React.MouseEvent<HTMLAnchorElement>) {
+		if (onWorkspaceClick(event)) onResume?.();
+	}
+	return (
+		<>
+			{open && message && (
+				<Tooltip
+					label={detail || `${message}. Reload the page to update switcher information.`}
+					multiline
+					classNames={{ tooltip: styles.tooltip }}
+					events={{ hover: true, focus: true, touch: false }}
+				>
+					{/* biome-ignore lint/a11y/noNoninteractiveTabindex: Switcher status help must be available on keyboard focus. */}
+					<span className={styles.feedback} data-warning={warning} tabIndex={0}>
+						{warning ? "⚠ " : ""}
+						{message}
+					</span>
+				</Tooltip>
+			)}
+			{summaryNotice && (
+				<span className={styles.summaryNotice} role="status">
+					{summaryNotice}
+				</span>
+			)}
+			{picker && agents.notice && (
+				<span className={styles.summaryNotice} role="status">
+					{agents.notice}
+				</span>
+			)}
+			<nav aria-label="Workspaces">
+				{destinations.map((destination) => (
+					<WorkspaceRow key={destination.id} {...destination} host={host} picker={picker} onClick={navigate} />
+				))}
+			</nav>
+		</>
+	);
+}
+
+type Destination = {
+	id: string;
 	name: string;
 	url: string;
-	host?: HostMode | undefined;
 	availability?: ServerHubAvailability;
 	active: boolean;
 	indicator: ReturnType<typeof workspaceActivity>;
 	summary: WorkspaceSummary | string | undefined;
+};
+
+type RowProps = Destination & {
+	host: HostMode;
+	picker: boolean;
 	onClick: React.MouseEventHandler<HTMLAnchorElement>;
 };
 
-function WorkspaceRow({ name, url, host, availability, active, indicator, summary, onClick }: RowProps) {
+function WorkspaceRow({ name, url, host, availability, active, indicator, summary, picker, onClick }: RowProps) {
 	const [expanded, setExpanded] = useState(false);
 	const status = availability && availabilityText(availability);
-	const outgoing =
-		typeof summary === "string"
+	const outgoing = picker
+		? undefined
+		: typeof summary === "string"
 			? { text: "?", description: "Summary unavailable" }
 			: summary && outgoingLabel(summary.outgoingCommits);
 	const showStatus = availability && (availability.status !== "reachable" || availability.stale);
@@ -200,8 +308,10 @@ function WorkspaceRow({ name, url, host, availability, active, indicator, summar
 			<a
 				href={resumeUrl(url, host)}
 				onClick={onClick}
+				onFocus={picker ? (event) => event.currentTarget.scrollIntoView?.({ block: "nearest" }) : undefined}
 				className={styles.destination}
 				aria-current={active ? "page" : undefined}
+				data-autofocus={picker && active ? true : undefined}
 				aria-label={[name, status, fullIssue, indicator?.label].filter(Boolean).join(" · ")}
 			>
 				<span className={styles.mark} data-activity={indicator?.state} aria-hidden="true">
@@ -211,6 +321,11 @@ function WorkspaceRow({ name, url, host, availability, active, indicator, summar
 					{name}
 					{showStatus && <small>{status}</small>}
 				</span>
+				{picker && active && (
+					<span className={styles.current} aria-hidden="true">
+						Current
+					</span>
+				)}
 				{issue && (
 					<span className={styles.issue} title={fullIssue}>
 						<span className={styles.label}>{issue}</span>

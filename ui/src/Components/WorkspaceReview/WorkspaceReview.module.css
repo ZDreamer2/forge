@@ -57,16 +57,6 @@
 	text-align: right;
 	flex: 0 0 72px;
 }
-.identity {
-	min-width: 0;
-	max-width: 240px;
-	font-size: 15px;
-	font-weight: 650;
-	margin: 0;
-	white-space: nowrap;
-	overflow: hidden;
-	text-overflow: ellipsis;
-}
 
 .backdrop {
 	position: fixed;
@@ -135,18 +125,12 @@
 		gap: 6px;
 		padding: 8px;
 	}
-	.identity {
-		max-width: 140px;
-	}
 }
 
 @media (max-width: 500px) {
 	.header {
 		gap: 3px;
 		padding-inline: 4px;
-	}
-	.identity {
-		max-width: 25vw;
 	}
 	.refreshStatus {
 		flex-basis: 64px;

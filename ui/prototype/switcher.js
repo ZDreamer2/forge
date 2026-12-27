@@ -194,6 +194,25 @@
 	const narrow = matchMedia("(max-width: 1000px)");
 	showSidebar(!narrow.matches);
 	narrow.onchange = () => showSidebar(!narrow.matches);
+	const workspacePicker = $("workspace-picker");
+	const workspaceTrigger = $("workspace-trigger");
+	workspacePicker.onkeydown = (event) => {
+		const item = event.target;
+		const next = {
+			ArrowDown: item.nextElementSibling ?? workspacePicker.firstElementChild,
+			ArrowUp: item.previousElementSibling ?? workspacePicker.lastElementChild,
+			Home: workspacePicker.firstElementChild,
+			End: workspacePicker.lastElementChild,
+		}[event.key];
+		if (!next) return;
+		event.preventDefault();
+		next.focus();
+	};
+	workspacePicker.onfocusout = (event) => {
+		if (!workspacePicker.contains(event.relatedTarget) && event.relatedTarget !== workspaceTrigger) {
+			workspacePicker.hidePopover();
+		}
+	};
 	function appendCommits(row, name) {
 		const repositories = gitState[name];
 		const outgoing = repositories.filter((repo) => repo.ahead > 0);
@@ -233,16 +252,18 @@
 		const ordered = [...agents].sort((a, b) => priority.indexOf(a.state) - priority.indexOf(b.state));
 		const list = $("server-list");
 		list.replaceChildren();
+		workspacePicker.replaceChildren();
 		for (const [name, state] of Object.entries(spaces)) {
 			const status = (mixed.checked && { bico3: "unavailable", bico4: "stale", bico5: "unknown" }[name]) || "reachable";
 			const activity = ordered.find((agent) => agent.workspace === name)?.state ?? "No agents";
 			const issue = state.scenario === "unavailable" ? "Current issue unavailable" : state.issue || "No current issue";
 			const row = document.createElement("div");
 			row.className = "workspace-row";
-			const item = button("", () => {
-				go(name, state.last);
+			function resume() {
+				if (name !== current) go(name, state.last);
 				if (narrow.matches) showSidebar(false);
-			});
+			}
+			const item = button("", resume);
 			item.dataset.server = name;
 			item.dataset.activity = activity;
 			item.dataset.search = `${name} · ${issue}`;
@@ -255,6 +276,14 @@
 			const marker = stale ? `<span class="issue-stale">(stale)</span>` : "";
 			item.innerHTML = `${activityMark(activity)}<strong>${name}${availability}</strong><span class="rail-detail"></span>${marker}`;
 			item.querySelector(".rail-detail").textContent = issueName;
+			const choice = item.cloneNode(true);
+			choice.autofocus = name === current;
+			choice.onclick = () => {
+				workspacePicker.hidePopover();
+				workspaceTrigger.focus();
+				resume();
+			};
+			workspacePicker.append(choice);
 			row.append(item);
 			appendCommits(row, name);
 			list.append(row);
@@ -444,6 +473,7 @@
 		commentText.focus();
 	};
 	function renderShell() {
+		workspacePicker.hidePopover();
 		const params = new URLSearchParams(location.search);
 		const name = params.get("workspace");
 		const workspace = Object.hasOwn(spaces, name) ? name : "bico";
@@ -451,6 +481,8 @@
 		if (workspace !== current) {
 			current = workspace;
 			$("workspace-name").textContent = current;
+			workspaceTrigger.setAttribute("aria-label", `Switch workspace: ${current}`);
+			workspaceTrigger.title = `/workspaces/${current}/newbicotender.ru`;
 			commentText.value = state.comment;
 			comment.open = Boolean(state.comment);
 			updateDraft();

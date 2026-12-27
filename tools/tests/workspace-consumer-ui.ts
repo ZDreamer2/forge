@@ -775,8 +775,8 @@ async function verifyInstalledCurrentIssue(browser: Browser, address: string, wo
 		const heading = await header.getByRole("heading", { level: 1 }).boundingBox();
 		const issueBounds = await issue.boundingBox();
 		assert.ok(refresh && heading && issueBounds);
-		assert.ok(refresh.x + refresh.width <= heading.x, "Refresh precedes the workspace name");
-		assert.ok(heading.x + heading.width <= issueBounds.x, "Current issue follows the workspace name");
+		assert.ok(heading.x + heading.width <= refresh.x, "Workspace switcher precedes Refresh");
+		assert.ok(refresh.x + refresh.width <= issueBounds.x, "Current issue follows Refresh");
 		assert.match(
 			await label.evaluate((element) => element.ownerDocument.defaultView.getComputedStyle(element).fontFamily),
 			/JetBrains Mono/,
@@ -1027,7 +1027,8 @@ async function verifyInstalledSwitcher(browser: Browser, address: string, worksp
 		await page.goto(`${address}/?path=.#review`);
 		await settled(page);
 		const header = page.locator("header[data-workspace-header]");
-		const identity = header.getByRole("heading", { level: 1, name: workspaceName, exact: true });
+		const identity = header.getByRole("heading", { level: 1, exact: true });
+		const trigger = header.getByRole("button", { name: `Switch workspace: ${names[4]}`, exact: true });
 		const show = header.getByRole("button", { name: "Show sidebar", exact: true });
 		const rail = page.getByRole("complementary", { name: "Workspace navigation", exact: true });
 		const collapse = rail.getByRole("button", { name: "Collapse sidebar", exact: true });
@@ -1040,7 +1041,7 @@ async function verifyInstalledSwitcher(browser: Browser, address: string, worksp
 			navigation.getByRole("button", { name: `Outgoing commits for ${name}`, exact: true });
 		const counter = outgoing("First destination");
 		const issue = links.first().getByText(issueName, { exact: true });
-		await identity.waitFor();
+		await trigger.waitFor();
 		// Summary reads do not hold Refresh disabled, so wait for the rendered observation.
 		await issue.waitFor();
 		assert.equal(await links.first().getAttribute("href"), `${address}/destination-0?resume=1`);
@@ -1123,6 +1124,22 @@ async function verifyInstalledSwitcher(browser: Browser, address: string, worksp
 		assert.equal(collapsed[0]?.x, 0);
 		assert.ok(collapsed[2] && docked[2]);
 		assert.equal(collapsed[2].width, docked[2].width + 300);
+		await trigger.click();
+		const picker = page.getByRole("dialog", { name: /Switch workspace/ });
+		const choices = picker.getByRole("link");
+		await choices.nth(4).and(page.locator(":focus")).waitFor();
+		assert.deepEqual(await destinationNames(choices), names);
+		assert.equal(await picker.getByRole("button").count(), 0);
+		assert.equal(await choices.last().getAttribute("href"), destination);
+		assert.equal(await choices.first().getByText(issueName, { exact: true }).isVisible(), true);
+		assert.equal(await choices.first().getByText("!", { exact: true }).isVisible(), true);
+		await page.keyboard.press("ArrowUp");
+		await choices.nth(3).and(page.locator(":focus")).waitFor();
+		await page.keyboard.press("Escape");
+		await trigger.and(page.locator(":focus")).waitFor();
+		assert.equal(await rail.isVisible(), false);
+		assert.equal(page.url(), `${address}/?path=.#review`);
+		assert.deepEqual(await workingGeometry(page), collapsed);
 		await show.click();
 		assert.deepEqual(await workingGeometry(page), docked);
 
@@ -1211,7 +1228,7 @@ async function verifyInstalledSwitcher(browser: Browser, address: string, worksp
 		snapshot.stale = true;
 		await page.setViewportSize({ width: 320, height: 740 });
 		await page.goto(`${address}/?path=.#review`);
-		await identity.waitFor();
+		await header.getByRole("heading", { name: workspaceName, exact: true }).waitFor();
 		await show.click();
 		const warning = rail.locator('[data-warning="true"]');
 		await expectPortal(page, warning, async (tooltip) => {

@@ -7,7 +7,12 @@ import { CurrentIssue } from "./Components/CurrentIssue/CurrentIssue";
 import { IssueView } from "./Components/IssueView/IssueView";
 import { QuickOpen } from "./Components/QuickOpen/QuickOpen";
 import { SelectionViewer, SelectionViewerScope } from "./Components/SelectionViewer/SelectionViewer";
-import { SidebarIcon, WorkspaceSidebar } from "./Components/WorkspaceSidebar/WorkspaceSidebar";
+import {
+	SidebarIcon,
+	WorkspaceNavigationScope,
+	WorkspaceSidebar,
+	WorkspaceSwitcher,
+} from "./Components/WorkspaceSidebar/WorkspaceSidebar";
 import { useServerHubSelection } from "./Components/WorkspaceSidebar/WorkspaceSidebarApi";
 import { analyzeChanges, importanceOf, initialFilters, resolveSelection } from "./Internal/changeAnalysis";
 import {
@@ -333,7 +338,7 @@ export function WorkspaceReview({
 			)}
 		</div>
 	);
-	return (
+	const shell = (
 		<div
 			className={styles.shell}
 			data-workspace-shell
@@ -355,9 +360,6 @@ export function WorkspaceReview({
 			{!sidebarHidden && (
 				<>
 					<WorkspaceSidebar
-						workspaceName={workspace.data?.workspace.name}
-						host={host}
-						onWorkspaceClick={navigation.onWorkspaceClick}
 						open={sidebarOpen}
 						overlay={effectiveOverlayOpen}
 						collapseRef={collapseRef}
@@ -378,6 +380,11 @@ export function WorkspaceReview({
 							<SidebarIcon open={false} />
 						</ActionIcon>
 					)}
+					<WorkspaceSwitcher
+						root={workspace.data?.workspace.root}
+						address={address}
+						disabled={!!dialog || effectiveOverlayOpen}
+					/>
 					<ActionIcon
 						variant="subtle"
 						color="gray"
@@ -388,9 +395,6 @@ export function WorkspaceReview({
 					>
 						↻
 					</ActionIcon>
-					<h1 className={styles.identity} title={workspace.data?.workspace.root}>
-						{workspace.data?.workspace.name ?? "Workspace"}
-					</h1>
 					<span aria-hidden="true" className={styles.separator}>
 						/
 					</span>
@@ -635,5 +639,15 @@ export function WorkspaceReview({
 				</SelectionViewerScope>
 			</div>
 		</div>
+	);
+	return (
+		<WorkspaceNavigationScope
+			workspaceName={workspace.data?.workspace.name}
+			inspection={hub}
+			host={host}
+			onWorkspaceClick={navigation.onWorkspaceClick}
+		>
+			{shell}
+		</WorkspaceNavigationScope>
 	);
 }

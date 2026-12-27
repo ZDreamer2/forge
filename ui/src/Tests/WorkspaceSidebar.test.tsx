@@ -200,7 +200,21 @@ it("preserves literal registration order and exact URL matches, refreshing only 
 		expect(link).toHaveAccessibleName(`${entries[index]?.name} · Reachable${issue}${activity}`);
 		expect(link.getAttribute("aria-current")).toBe(index === 0 || index === 2 ? "page" : null);
 	}
-	expect(await header().findByRole("heading", { level: 1, name: identity.workspace.name })).toBeVisible();
+	expect(header().getByRole("heading", { level: 1 })).toHaveAccessibleName(entries[0]?.name);
+	const trigger = header().getByRole("button", { name: `Switch workspace: ${entries[0]?.name}` });
+	expect(trigger).toHaveAttribute("title", identity.workspace.root);
+	await user.click(trigger);
+	const picker = within(await screen.findByRole("dialog", { name: /Switch workspace/ }));
+	const choices = picker.getAllByRole("link");
+	expect(choices.map((item) => item.getAttribute("aria-label"))).toEqual(
+		links.map((item) => item.getAttribute("aria-label")),
+	);
+	expect(picker.getAllByRole("link", { current: "page" })).toEqual([choices[0], choices[2]]);
+	expect(picker.queryByRole("button", { name: /Outgoing commits/ })).not.toBeInTheDocument();
+	await user.click(picker.getByRole("link", { name: /Duplicate current/ }));
+	expect(trigger).toHaveFocus();
+	expect(location.search).toBe("?path=a.ts");
+	expect(location.hash).toBe("#review-fragment");
 	expect(sidebar().getByRole("heading", { name: "Workspaces" })).toBeVisible();
 	expect(document.querySelector("img[onerror]")).toBeNull();
 	await user.click(screen.getByRole("button", { name: "Select b.ts" }));
@@ -260,6 +274,7 @@ it("keeps the initial inspection pending on collapse and replaces it on Refresh 
 	expect(initial.state).toBe("pending");
 	await user.click(refresh);
 	await within(navigation).findByText("After reload");
+	expect(header().getByRole("button", { name: "Switch workspace: After reload" })).toBeVisible();
 	expect(initial.state).toBe("cancelled");
 	await user.click(header().getByRole("button", { name: "Show sidebar" }));
 	expect(switcher().getByRole("link", { name: /After reload/ })).toBeVisible();
@@ -872,7 +887,7 @@ it("resumes invalid addresses locally only for a verified current checkout and s
 	}
 	expect(await intercepted()).toBe(false);
 	await act(async () => pending.release(Response.json(identity)));
-	await screen.findByRole("heading", { name: identity.workspace.name });
+	await header().findByTitle(identity.workspace.root);
 	expect(await intercepted()).toBe(true);
 	await screen.findByRole("button", { name: "Select a.ts", pressed: true });
 	const saved = localStorage.getItem(key);
@@ -881,7 +896,8 @@ it("resumes invalid addresses locally only for a verified current checkout and s
 	for (const workspace of [{ name: "Replacement", root: "/replacement" }, identity.workspace]) {
 		network.use(http.get("http://localhost/api/workspace", () => Response.json({ ...identity, workspace })));
 		await user.click(screen.getByRole("button", { name: "Refresh workspace" }));
-		await screen.findByRole("heading", { name: workspace.name });
+		await header().findByTitle(workspace.root);
+		expect(header().getByRole("heading", { name: "Here" })).toBeVisible();
 		expect(await intercepted()).toBe(false);
 		await user.click(screen.getByRole("button", { name: "Select b.ts" }));
 		expect(localStorage.getItem(key)).toBe(saved);

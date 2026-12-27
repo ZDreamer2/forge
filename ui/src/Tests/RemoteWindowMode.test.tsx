@@ -198,6 +198,14 @@ it("hides the workspace sidebar and preserves sidebar=hidden when explicitly req
 	expect(screen.queryByRole("navigation", { name: /workspaces/i })).toBeNull();
 	expect(new URLSearchParams(window.location.search).get("sidebar")).toBe("hidden");
 
+	const trigger = screen.getByRole("button", { name: "Switch workspace: Sample" });
+	await user.click(trigger);
+	const picker = within(await screen.findByRole("dialog", { name: /Switch workspace/ }));
+	const peer = await picker.findByRole("link", { name: /Peer Workspace/ });
+	expect(peer).toHaveAttribute("href", "http://127.0.0.1:4312/?resume=1&window=herdr&sidebar=hidden");
+	expect(await picker.findByRole("link", { current: "page", name: /Sample · A/ })).toBeVisible();
+	await user.keyboard("{Escape}");
+	expect(trigger).toHaveFocus();
 	await user.click(screen.getByRole("button", { name: "Quick open" }));
 	const dialog = await screen.findByRole("dialog", { name: "Quick open" });
 	const peerQuickLink = await within(dialog).findByRole("link", { name: /Peer Workspace/ });

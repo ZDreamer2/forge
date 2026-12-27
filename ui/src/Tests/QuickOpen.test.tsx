@@ -37,7 +37,7 @@ function serve() {
 async function start() {
 	const user = userEvent.setup();
 	render(<App queryClient={suite.createQueryClient()} env="test" />);
-	await screen.findByRole("heading", { name: "Devbox" });
+	await screen.findByTitle("/fixture");
 	return user;
 }
 async function palette() {
