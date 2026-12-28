@@ -36,6 +36,20 @@
 		padding: 2px 5px;
 	}
 }
+.add {
+	display: block;
+	width: 16px;
+	height: 16px;
+	margin-top: 2px;
+	border-radius: 4px;
+	background: #196845;
+	color: white;
+	font:
+		16px / 16px system-ui,
+		sans-serif;
+	text-align: center;
+	cursor: pointer;
+}
 .canvas {
 	container-type: inline-size;
 	min-width: 0;

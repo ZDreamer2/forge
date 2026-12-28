@@ -119,62 +119,99 @@ export function codeHighlightBoundary() {
 }
 
 export function rendererBoundary() {
+	type Side = "base" | "current";
+	type OnComment = (side: Side, line: number) => void;
+	type Target = { containerWrapper: HTMLElement; lineAnnotations?: readonly unknown[] };
+	const label = (side: Side, line: number) => `Comment on ${side === "base" ? "Before " : ""}L${line}`;
+
+	function surface(onComment?: OnComment) {
+		// Repaint only the mock view; React owns the sibling portal host's children.
+		const view = document.createElement("div");
+		let host: HTMLElement | undefined;
+		return {
+			paint(wrapper: HTMLElement, name: string, text: string, lines: Partial<Record<Side, number | undefined>>) {
+				if (!host) {
+					host = document.createElement("div");
+					wrapper.replaceChildren(view, host);
+				}
+				const content = document.createElement("pre");
+				content.setAttribute("aria-label", name);
+				content.textContent = text;
+				view.replaceChildren(content);
+				for (const side of ["base", "current"] as const) {
+					const line = lines[side];
+					if (!onComment || line === undefined) continue;
+					const button = document.createElement("button");
+					button.type = "button";
+					button.setAttribute("aria-label", label(side, line));
+					button.addEventListener("click", () => onComment(side, line));
+					view.append(button);
+				}
+				return view;
+			},
+			getContainer: () => host,
+			focusLine(side: Side, line: number) {
+				view.querySelector<HTMLButtonElement>(`button[aria-label="${label(side, line)}"]`)?.focus();
+			},
+			cleanUp() {
+				view.remove();
+				host?.remove();
+				host = undefined;
+			},
+		};
+	}
+
 	return {
 		prepareHighlight: async () => {},
 		createRenderer: (
 			_options?: unknown,
 			_fail?: (error: unknown) => void,
 			onRequestContext?: () => void,
-			initialExpandable = false,
+			expandable = false,
+			onComment?: OnComment,
 		) => {
-			let expandable = initialExpandable;
-			let lastDiff: FileDiffMetadata | undefined;
-			let lastContainer: HTMLElement | undefined;
-			const paint = () => {
-				if (!lastDiff || !lastContainer) return;
-				const nodes: HTMLElement[] = [];
-				if (lastDiff.isPartial && expandable) {
-					const button = document.createElement("button");
-					button.type = "button";
-					button.dataset.expandButton = "";
-					button.textContent = "Expand omitted context";
-					button.addEventListener("click", () => onRequestContext?.());
-					nodes.push(button);
-				}
-				const content = document.createElement("pre");
-				content.setAttribute("aria-label", "Rendered diff text");
-				content.textContent = lastDiff.deletionLines.join("") + lastDiff.additionLines.join("");
-				nodes.push(content);
-				lastContainer.replaceChildren(...nodes);
-			};
+			const { paint, ...renderer } = surface(onComment);
 			return {
-				render({ fileDiff, containerWrapper }: { fileDiff: FileDiffMetadata; containerWrapper: HTMLElement }) {
-					lastDiff = fileDiff;
-					lastContainer = containerWrapper;
-					paint();
+				...renderer,
+				render({ fileDiff, containerWrapper }: Target & { fileDiff: FileDiffMetadata }) {
+					const text = fileDiff.deletionLines.join("") + fileDiff.additionLines.join("");
+					const view = paint(containerWrapper, "Rendered diff text", text, {
+						base: fileDiff.hunks.find((hunk) => hunk.deletionCount > 0)?.deletionStart,
+						current: fileDiff.hunks.find((hunk) => hunk.additionCount > 0)?.additionStart,
+					});
+					if (fileDiff.isPartial && expandable) {
+						const button = document.createElement("button");
+						button.type = "button";
+						button.dataset.expandButton = "";
+						button.textContent = "Expand omitted context";
+						button.addEventListener("click", () => onRequestContext?.());
+						view.prepend(button);
+					}
 					return true;
 				},
 				setPresentation(_nextOptions: unknown, nextExpandable: boolean) {
 					expandable = nextExpandable;
 				},
 				resetExpansion() {},
-				cleanUp() {
-					lastContainer?.replaceChildren();
-				},
 			};
 		},
-		createFileRenderer: () => ({
-			render({ file, containerWrapper }: { file: FileContents; containerWrapper: HTMLElement }) {
-				const content = document.createElement("pre");
-				content.setAttribute("aria-label", "Rendered file text");
-				content.textContent = file.contents;
-				containerWrapper.replaceChildren(content);
-				return true;
-			},
-			setOptions() {},
-			rerender() {},
-			cleanUp() {},
-		}),
+		createFileRenderer: (
+			_options?: unknown,
+			_fail?: (error: unknown) => void,
+			onComment?: OnComment,
+			side: Side = "current",
+		) => {
+			const { paint, ...renderer } = surface(onComment);
+			return {
+				...renderer,
+				render({ file, containerWrapper }: Target & { file: FileContents }) {
+					paint(containerWrapper, "Rendered file text", file.contents, { [side]: 1 });
+					return true;
+				},
+				setOptions() {},
+				rerender() {},
+			};
+		},
 	};
 }
 

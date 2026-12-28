@@ -8,6 +8,7 @@ import { http } from "msw";
 import { expect, it, vi } from "vitest";
 import { fileObservation } from "../../../../../../../Lib/Testing/Testing";
 import { ForgeTheme } from "../../../../../../ForgeTheme/ForgeTheme";
+import { createReviewDraftStore, ReviewDraftContext } from "../../../../../Lib/ReviewDraftData/ReviewDraftData";
 import { FileDiff, FileDiffScope } from "../FileDiff";
 import * as renderer from "../Internal/pierreRenderer";
 
@@ -36,6 +37,57 @@ const summary: AnalysisWireNode = {
 	attentionTotals: { added: 1, removed: 1 },
 	statistics: { added: 1, removed: 1, binary: false },
 };
+
+it("keeps a saved draft through plain-patch fallback and reattaches it on reload", async () => {
+	const store = createReviewDraftStore();
+	store.bind("/checkout");
+	store.upsert({
+		id: "one",
+		comparison: { kind: "working-changes" },
+		path: summary.path,
+		side: "current",
+		line: 1,
+		quote: "new file.ts 0",
+		mode: "unified",
+		text: "Keep this note",
+	});
+	const key = "forge-workspace-review-draft:v1:/checkout";
+	const saved = localStorage.getItem(key);
+	expect(saved).toContain("Keep this note");
+	const observation = fileObservation(summary, {
+		root: ".",
+		nodes: { "file.ts": summary },
+		codebases: {},
+		handlers: {},
+		guidance: { workspace: [], codebases: {} },
+	});
+	suite.createHttpScenario(http.get("http://localhost/api/changes/file", () => Response.json(observation)));
+	const failure = new Error("highlight failed");
+	const prepare = vi.spyOn(renderer, "prepareHighlight").mockRejectedValueOnce(failure);
+	const report = vi.spyOn(console, "error").mockImplementation(() => {});
+	try {
+		const user = userEvent.setup();
+		render(
+			<QueryClientProvider client={suite.createQueryClient()}>
+				<ForgeTheme env="test">
+					<ReviewDraftContext.Provider value={store}>
+						<FileDiff path={summary.path} summary={summary} />
+					</ReviewDraftContext.Provider>
+				</ForgeTheme>
+			</QueryClientProvider>,
+		);
+		await user.click(await screen.findByRole("button", { name: "Show plain patch" }));
+		expect(screen.getByRole("region", { name: "Plain text patch" })).toHaveTextContent("new file.ts");
+		expect(localStorage.getItem(key)).toBe(saved);
+		await user.click(screen.getByRole("button", { name: "Reload file" }));
+		expect(await screen.findByRole("button", { name: /Draft.*Keep this note/ })).toBeInTheDocument();
+		expect(report).toHaveBeenCalledTimes(1);
+		expect(report).toHaveBeenCalledWith("Unexpected Forge failure", failure);
+	} finally {
+		prepare.mockRestore();
+		report.mockRestore();
+	}
+});
 
 it("contains an asynchronous highlighter rejection and recovers through explicit reload", async () => {
 	let reads = 0;

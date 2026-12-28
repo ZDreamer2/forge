@@ -6,7 +6,7 @@ import type {
 	WorkspaceFileDiff,
 } from "@forge/api-contract";
 import { Button } from "@mantine/core";
-import type { FileDiffMetadata, FileDiffOptions, FileOptions } from "@pierre/diffs";
+import type { DiffLineAnnotation, FileDiffOptions, FileOptions } from "@pierre/diffs";
 import {
 	createContext,
 	type ReactElement,
@@ -14,18 +14,22 @@ import {
 	useCallback,
 	useContext,
 	useEffect,
+	useLayoutEffect,
 	useRef,
 	useState,
 } from "react";
+import { createPortal } from "react-dom";
 import { reportUnexpectedError } from "../../../../../../Lib/Report/Report";
 import { type ComparisonSelection, sameHistoricalPin, workingChanges } from "../../../../Internal/comparisonSelection";
 import { readPreference, savePreference } from "../../../../Internal/layoutPreferences";
 import { useSelectedFile, useSelectedFileContent } from "../../../../Lib/ChangeSetData/ChangeSetData";
 import { MarkdownPreview } from "../../../MarkdownPreview/MarkdownPreview";
+import { InlineComment } from "./Components/InlineComment/InlineComment";
 import styles from "./FileDiff.module.css";
 import type { TextObservation } from "./Internal/pierreAdapter";
 import { createFileRenderer, createRenderer, prepareHighlight } from "./Internal/pierreRenderer";
 import { type ContextPresentation, type ContextRequest, useDiffPresentation } from "./Internal/useDiffPresentation";
+import { type CommentSource, useFileComments } from "./Internal/useFileComments";
 
 const fileModes = ["unified", "split", "view"] as const;
 const markdownModes = ["rendered", "raw"] as const;
@@ -149,6 +153,8 @@ function DiffView({
 						<TextDiff
 							key={data.observation}
 							observation={observation}
+							comparison={comparison}
+							pin={pin}
 							diffMode={diffMode}
 							complete={complete.data}
 							contextRequest={{
@@ -246,8 +252,7 @@ function FullFileView({
 								) : (
 									<FullTextSurface
 										key={data.observation}
-										name={path}
-										contents={observation.content}
+										source={{ observation, comparison, pin, mode: "view" }}
 										reload={() => void data.reload()}
 									/>
 								)}
@@ -373,6 +378,8 @@ function ObservationFacts({ observation, summary }: { observation: FileObservati
 }
 
 function TextDiff({
+	comparison,
+	pin,
 	observation,
 	diffMode,
 	complete,
@@ -380,6 +387,8 @@ function TextDiff({
 	loadComplete,
 	reload,
 }: {
+	comparison: ComparisonSelection;
+	pin: HistoricalComparisonIdentity | undefined;
 	observation: TextObservation;
 	diffMode: DiffMode;
 	complete: WorkspaceFileDiff | undefined;
@@ -414,9 +423,8 @@ function TextDiff({
 	return (
 		<>
 			<ContextControls context={presentation.context} loadComplete={loadComplete} reload={reload} />
-			<DiffCanvas
-				model={presentation.model}
-				mode={diffMode}
+			<Canvas
+				source={{ model: presentation.model, mode: diffMode, observation, comparison, pin }}
 				expandable={expandable}
 				onRequestContext={loadComplete}
 				onError={presentation.onRenderError}
@@ -467,12 +475,25 @@ function ContextControls({
 
 const sharedPierreCss = `
 	:host { --diffs-font-family: "JetBrains Mono", Consolas, monospace; --diffs-font-size: 12px; --diffs-line-height: 20px; color-scheme: light; }
+	[data-column-number][role="button"] { padding-left: 24px; }
+	[data-column-number][role="button"] [data-gutter-utility-slot] { left: 5px; right: auto; justify-content: flex-start; }
+	[data-column-number][role="button"]:focus-visible { outline: 2px solid #196845; outline-offset: -2px; }
+	[data-column-number][role="button"]:focus-visible:not(:has([data-gutter-utility-slot]))::after {
+		content: '+'; position: absolute; left: 6px; color: #196845; font-weight: bold;
+	}
 	/* Compact spacing must still reserve Pierre's 4px change bar before the first digit. */
 	@container (max-width: 160px) {
 		[data-overflow="wrap"] [data-separator-content] { min-width: 0; }
 		[data-overflow="wrap"] [data-column-number],
 		[data-overflow="wrap"] [data-gutter-buffer] { padding-inline: 4px 0; }
 		[data-overflow="wrap"] [data-line] { padding-inline: 0; }
+		[data-overflow="wrap"] [data-column-number][role="button"] { padding-left: 13px; }
+		[data-column-number][role="button"] [data-line-number-content] { min-width: 0; font-size: 10px; }
+		[data-column-number][role="button"] [data-gutter-utility-slot] { transform: scale(.5); transform-origin: top left; top: 4px; }
+		/* On narrow panes use the blank gutter beside each note, not just the remaining code width. */
+		[data-line-annotation] { min-width: 0; z-index: 4; }
+		[data-annotation-content] { margin-left: calc(100% - 100cqw + 2px); }
+		[data-diff-type="split"] [data-annotation-content] { margin-left: calc(100% - 50cqw + 2px); }
 	}
 `;
 
@@ -507,7 +528,8 @@ const fileRenderOptions: FileOptions<undefined, undefined> = {
 	unsafeCSS: sharedPierreCss,
 };
 
-function FullTextSurface({ name, contents, reload }: { name: string; contents: string; reload: () => void }) {
+function FullTextSurface({ source, reload }: { source: Extract<CommentSource, { mode: "view" }>; reload: () => void }) {
+	const contents = source.observation.content;
 	const [failed, setFailed] = useState<{ error: unknown; fallback: "message" | "plain" }>();
 	const reported = useRef<{ error: unknown } | undefined>(undefined);
 	useEffect(() => {
@@ -551,94 +573,127 @@ function FullTextSurface({ name, contents, reload }: { name: string; contents: s
 			</>
 		);
 	}
-	return <FileCanvas name={name} contents={contents} onError={onRenderError} />;
+	return <Canvas source={source} onError={onRenderError} />;
 }
 
-function FileCanvas({
-	name,
-	contents,
-	onError,
-}: {
-	name: string;
-	contents: string;
-	onError: (error: unknown) => void;
-}) {
-	const host = useRef<HTMLDivElement>(null);
-	useEffect(() => {
-		let active = true;
-		let renderer: ReturnType<typeof createFileRenderer> | undefined;
-		const fail = (error: unknown) => {
-			if (active) onError(error);
-		};
+type Renderer = ReturnType<typeof createRenderer | typeof createFileRenderer>;
 
-		void prepareHighlight(name)
-			.then(() => {
-				if (!active || !host.current) return;
-				renderer = createFileRenderer(fileRenderOptions, fail);
-				renderer.render({ file: { name, contents }, containerWrapper: host.current });
-			})
-			.catch(fail);
-		return () => {
-			active = false;
-			renderer?.cleanUp();
-		};
-	}, [name, contents, onError]);
-	return <div className={styles.canvas} ref={host} />;
-}
-
-function DiffCanvas({
-	model,
-	mode,
-	expandable,
+function Canvas({
+	source,
+	expandable = false,
 	onRequestContext,
 	onError,
 }: {
-	model: FileDiffMetadata;
-	mode: DiffMode;
-	expandable: boolean;
-	onRequestContext: () => void;
+	source: CommentSource;
+	expandable?: boolean;
+	onRequestContext?: () => void;
 	onError: (error: unknown) => void;
 }) {
 	const host = useRef<HTMLDivElement>(null);
-	const instance = useRef<ReturnType<typeof createRenderer> | undefined>(undefined);
-	const latest = useRef({ model, mode, expandable, onRequestContext });
-	latest.current = { model, mode, expandable, onRequestContext };
-
+	const [renderer, setRenderer] = useState<Renderer>();
+	const [container, setContainer] = useState<HTMLElement>();
+	const { enabled, slots, open, update, focus } = useFileComments(source);
+	const latest = useRef({ source, expandable, onRequestContext, open });
+	const name = source.observation.path;
+	useLayoutEffect(() => {
+		latest.current = { source, expandable, onRequestContext, open };
+	});
 	useEffect(() => {
 		let active = true;
-		let renderer: ReturnType<typeof createRenderer> | undefined;
+		let instance: Renderer | undefined;
 		const fail = (error: unknown) => {
 			if (active) onError(error);
 		};
-
-		void prepareHighlight(model.name)
+		const trigger = enabled ? (side: "base" | "current", line: number) => latest.current.open(side, line) : undefined;
+		void prepareHighlight(name)
 			.then(() => {
-				if (!active || !host.current) return;
+				if (!active) return;
 				const current = latest.current;
-				renderer = createRenderer(
-					{ ...renderOptions, diffStyle: current.mode },
-					fail,
-					() => latest.current.onRequestContext(),
-					current.expandable,
-				);
-				instance.current = renderer;
-				renderer.render({ fileDiff: current.model, containerWrapper: host.current });
+				instance =
+					current.source.mode === "view"
+						? createFileRenderer(fileRenderOptions, fail, trigger, current.source.observation.side)
+						: createRenderer(
+								{ ...renderOptions, diffStyle: current.source.mode },
+								fail,
+								() => latest.current.onRequestContext?.(),
+								current.expandable,
+								trigger,
+							);
+				setRenderer(instance);
 			})
 			.catch(fail);
 		return () => {
 			active = false;
-			renderer?.cleanUp();
-			if (instance.current === renderer) instance.current = undefined;
+			instance?.cleanUp();
+			setRenderer(undefined);
+			setContainer(undefined);
 		};
-	}, [model.name, onError]);
+	}, [name, onError, enabled]);
 
-	useEffect(() => {
-		const renderer = instance.current;
-		if (!renderer || !host.current) return;
-		if (model.isPartial && !expandable) renderer.resetExpansion();
-		renderer.setPresentation({ ...renderOptions, diffStyle: mode }, expandable);
-		renderer.render({ fileDiff: model, containerWrapper: host.current, forceRender: true });
-	}, [model, mode, expandable]);
-
-	return <div className={styles.canvas} ref={host} />;
+	// Pierre replaces the shadow tree when annotations change. Keep React's editors in the light DOM,
+	// keyed by slot (not array index), and only send Pierre changes to the set of coordinates.
+	const model = source.mode === "view" ? source.observation.content : source.model;
+	const previous = useRef<
+		{ renderer: Renderer; model: typeof model; mode: Mode; expandable: boolean; keys: string } | undefined
+	>(undefined);
+	useLayoutEffect(() => {
+		const containerWrapper = host.current;
+		if (!renderer || !containerWrapper) return;
+		const last = previous.current;
+		const mode = source.mode;
+		const keys = Array.from(slots.keys()).sort().join(",");
+		const changed =
+			last?.renderer !== renderer || last.model !== model || last.mode !== mode || last.expandable !== expandable;
+		if (changed || last.keys !== keys) {
+			previous.current = { renderer, model, mode, expandable, keys };
+			const active = document.activeElement;
+			const coordinates = Array.from(slots.values(), (slot) => slot.coordinate);
+			if ("setPresentation" in renderer && source.mode !== "view") {
+				if (changed && last?.renderer === renderer) {
+					if (source.model.isPartial && !expandable) renderer.resetExpansion();
+					renderer.setPresentation({ ...renderOptions, diffStyle: source.mode }, expandable);
+				}
+				renderer.render({
+					fileDiff: source.model,
+					containerWrapper,
+					forceRender: changed,
+					lineAnnotations: coordinates.filter((item): item is DiffLineAnnotation => "side" in item),
+				});
+			} else if (!("setPresentation" in renderer) && source.mode === "view") {
+				renderer.render({
+					file: { name, contents: source.observation.content },
+					containerWrapper,
+					lineAnnotations: coordinates,
+				});
+			}
+			setContainer(renderer.getContainer());
+			if (active instanceof HTMLElement && container?.contains(active) && document.activeElement !== active)
+				active.focus({ preventScroll: true });
+		}
+		const request = focus.current;
+		if (!request || !container) return;
+		focus.current = null;
+		if (request.target === "editor")
+			container.querySelector<HTMLTextAreaElement>(`[slot="${request.slot}"] textarea`)?.focus();
+		else renderer.focusLine(request.side, request.line);
+	});
+	return (
+		<>
+			<div className={styles.canvas} ref={host} />
+			{container &&
+				Array.from(slots, ([slot, { comment }]) =>
+					createPortal(
+						<div data-annotation-slot="" slot={slot}>
+							<InlineComment
+								comment={comment}
+								open={() => open(comment.side, comment.line)}
+								update={(text, editing) => update(comment, text, editing)}
+							/>
+						</div>,
+						container,
+						slot,
+					),
+				)}
+		</>
+	);
 }

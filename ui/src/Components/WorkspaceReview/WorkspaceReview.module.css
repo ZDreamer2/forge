@@ -26,6 +26,20 @@
 	flex: 1;
 	isolation: isolate;
 }
+.draftWarning {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 8px;
+	padding: 4px 12px;
+	background: #fff9eb;
+	border-bottom: 1px solid #ecdfbf;
+	color: #72521f;
+	font-size: 12px;
+}
+.draftWarning span {
+	overflow-wrap: anywhere;
+}
 .resume {
 	flex: 1;
 	padding: 24px;

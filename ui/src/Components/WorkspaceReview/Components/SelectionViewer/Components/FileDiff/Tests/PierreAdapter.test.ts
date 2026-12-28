@@ -6,6 +6,7 @@ import {
 	parseObservation,
 	type TextObservation,
 } from "../Internal/pierreAdapter";
+import { text } from "./text";
 
 describe("Pierre selected-file adaptation", () => {
 	it("accepts synthetic prefix insertion without Git modes and keeps plan identity during hydration", () => {
@@ -179,23 +180,6 @@ function synthetic(body: string, context: 3 | "all" = 3): TextObservation {
 		base: { path: "file.ts", kind: "file", present: true },
 		current: { path: "file.ts", kind: "file", present: true },
 		statistics: { added: 1, removed: 0, binary: false },
-	};
-}
-
-function text(body: string, overrides: Partial<TextObservation> = {}): TextObservation {
-	return {
-		kind: "text",
-		path: "file.ts",
-		repo: ".",
-		changeKind: "modified",
-		context: 3,
-		baseline: { kind: "commit", oid: "abc123" },
-		codebases: {},
-		base: { path: "file.ts", kind: "file", mode: "100644", present: true },
-		current: { path: "file.ts", kind: "file", mode: "100644", present: true },
-		statistics: { added: 2, removed: 2, binary: false },
-		patch: `diff --git a/file.ts b/file.ts\n--- a/file.ts\n+++ b/file.ts\n${body}`,
-		...overrides,
 	};
 }
 

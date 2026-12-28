@@ -1,6 +1,6 @@
 import type { GitLabMrSelection } from "@forge/api-contract";
 import { ActionIcon, Button, Tooltip } from "@mantine/core";
-import { type CSSProperties, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { type CSSProperties, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { ChangesNavigator } from "./Components/ChangesNavigator/ChangesNavigator";
 import { type ComparisonDialog, ComparisonPicker } from "./Components/ComparisonPicker/ComparisonPicker";
 import { CurrentIssue } from "./Components/CurrentIssue/CurrentIssue";
@@ -39,6 +39,11 @@ import { useChunkPlans } from "./Lib/ChunkPlansData/ChunkPlansData";
 import { useCurrentIssue } from "./Lib/CurrentIssueData/CurrentIssueData";
 import { useIssueDocumentsFetching } from "./Lib/IssueDocumentsData/IssueDocumentsData";
 import { useLocalConfigurationActions } from "./Lib/LocalConfigurationData/LocalConfigurationData";
+import {
+	createReviewDraftStore,
+	ReviewDraftContext,
+	type ReviewDraftStore,
+} from "./Lib/ReviewDraftData/ReviewDraftData";
 import { useWorkspaceIdentity } from "./Lib/WorkspaceData/WorkspaceData";
 import styles from "./WorkspaceReview.module.css";
 
@@ -61,6 +66,30 @@ type Props = {
 	address?: string | undefined;
 	onNavigate: (path: string | undefined, replace?: boolean) => void;
 };
+
+function DraftWarning({ store }: { store: ReviewDraftStore }) {
+	const warning = useSyncExternalStore(store.subscribe, () => store.getSnapshot().warning);
+	const [dismissed, setDismissed] = useState<typeof warning>();
+	if (!warning || (dismissed?.kind === warning.kind && dismissed.occurrence === warning.occurrence)) return null;
+	return (
+		<div className={styles.draftWarning} role="status">
+			<span>
+				{warning.kind === "checkout-mismatch"
+					? "The workspace checkout changed. Please reload to resume commenting."
+					: "Review draft changes are only in memory. If you leave or reload this workspace, you’ll lose them."}
+			</span>
+			<Button
+				size="compact-xs"
+				variant="subtle"
+				color="dark"
+				aria-label="Dismiss draft warning"
+				onClick={() => setDismissed(warning)}
+			>
+				Dismiss
+			</Button>
+		</div>
+	);
+}
 
 export function WorkspaceReview({
 	selectedPath,
@@ -100,6 +129,11 @@ export function WorkspaceReview({
 	const issueData = useCurrentIssue();
 	const configuration = useLocalConfigurationActions();
 	const { workspace } = workspaceData;
+	const [draftStore] = useState(() => createReviewDraftStore());
+	const root = workspace.data?.workspace.root;
+	useLayoutEffect(() => {
+		if (root) draftStore.bind(root);
+	}, [draftStore, root]);
 	const { analysis, pin } = changeSetData;
 	const [resolvedLink, setResolvedLink] = useState<{ identity: string; link: string }>();
 	const navigation = useWorkspaceNavigation({
@@ -108,7 +142,7 @@ export function WorkspaceReview({
 		selectedPath,
 		invalid: !!invalidSelection,
 		resuming,
-		root: workspace.data?.workspace.root,
+		root,
 		pending: workspace.isPending,
 		onDestinationChange,
 	});
@@ -380,11 +414,7 @@ export function WorkspaceReview({
 							<SidebarIcon open={false} />
 						</ActionIcon>
 					)}
-					<WorkspaceSwitcher
-						root={workspace.data?.workspace.root}
-						address={address}
-						disabled={!!dialog || effectiveOverlayOpen}
-					/>
+					<WorkspaceSwitcher root={root} address={address} disabled={!!dialog || effectiveOverlayOpen} />
 					<ActionIcon
 						variant="subtle"
 						color="gray"
@@ -516,6 +546,7 @@ export function WorkspaceReview({
 					onRetry={() => void chunkPlans.refresh()}
 				/>
 
+				<DraftWarning store={draftStore} />
 				<SelectionViewerScope>
 					{resuming ? (
 						<main className={styles.resume}>
@@ -647,7 +678,7 @@ export function WorkspaceReview({
 			host={host}
 			onWorkspaceClick={navigation.onWorkspaceClick}
 		>
-			{shell}
+			<ReviewDraftContext.Provider value={draftStore}>{shell}</ReviewDraftContext.Provider>
 		</WorkspaceNavigationScope>
 	);
 }

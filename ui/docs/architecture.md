@@ -64,6 +64,7 @@ Owned DataLibs (`WorkspaceReview/Lib/`):
 | Owner | Responsibility |
 | --- | --- |
 | WorkspaceData | Workspace identity and repository-context reads, independent retry and freshness |
+| ReviewDraftData | Browser-owned unsent review, anchor matching and single-tab persistence per verified workspace root |
 | LocalConfigurationData | Serialized reload/issue-write admission, per-concern reconciliation and freshness |
 | CurrentIssueData | Accepted current-issue reads, fresh chooser reads and acknowledged writes |
 | ChunkPlansData | Current-issue catalog reads with captured issue identity, cancellation and retirement |
@@ -233,7 +234,18 @@ switcher, polling, Refresh and Quick Open available.
   destination and offer a plain-patch fallback while metadata, signals and tree stay
   usable. Pierre renders read-only Shadow DOM with bundled Shiki JS and the fixed
   light theme via a thin adapter over its vanilla renderer's async highlight error
-  callback (no editor, worker pool or external loader).
+  callback (no source editor, worker pool or external loader).
+- `WorkspaceReview` binds the draft to the canonical workspace root. Early edits
+  merge on first bind. Storage failures leave the draft in memory with a warning;
+  unread storage is never overwritten. A checkout change suspends the draft until
+  reload rather than moving feedback between checkouts.
+- `FileDiff` projects matching comments into Unified, Split and raw View. The
+  comparison, historical pin where applicable, change path, side, original path
+  on renamed base lines, number and exact source quote identify a line across
+  modes. Stale notes stay in the draft without attaching to different code.
+  Pierre receives coordinates only. React owns keyed light-DOM portals in the
+  annotation slots, so typing does not rebuild code or reset expanded context.
+  Line numbers share one keyboard tab stop; code selection remains independent.
 
 ## Comparison and recovery
 

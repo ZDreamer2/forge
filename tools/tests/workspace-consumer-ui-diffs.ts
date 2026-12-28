@@ -255,6 +255,13 @@ export async function verifyInstalledDiffs({ page, address, workspace, screensho
 				);
 			}
 		}
+		await noOverflow(target, gutters);
+		console.log(
+			`Installed wrapping geometry: ${JSON.stringify({ viewport: target.page().viewportSize(), gutters, sidebar: await target.page().getByRole("separator", { name: "Resize changes sidebar" }).getAttribute("aria-valuenow"), columnWidths: geometry.map((line) => Math.round(line.columnRight - line.columnLeft)), lineCharacters: geometry.map((line) => line.lineCharacters), endpointVisible: true, firstLineGutters: gutters })}`,
+		);
+		return geometry;
+	}
+	async function noOverflow(target: Locator, gutters: boolean) {
 		assert.ok(
 			await target
 				.page()
@@ -276,10 +283,179 @@ export async function verifyInstalledDiffs({ page, address, workspace, screensho
 					.evaluateAll((elements) => elements.every((element) => element.scrollWidth <= element.clientWidth + 1)),
 				"Every split/unified code column wraps within its own bounds",
 			);
-		console.log(
-			`Installed wrapping geometry: ${JSON.stringify({ viewport: target.page().viewportSize(), gutters, sidebar: await target.page().getByRole("separator", { name: "Resize changes sidebar" }).getAttribute("aria-valuenow"), columnWidths: geometry.map((line) => Math.round(line.columnRight - line.columnLeft)), lineCharacters: geometry.map((line) => line.lineCharacters), endpointVisible: true, firstLineGutters: gutters })}`,
+	}
+	const draftKey = `forge-workspace-review-draft:v1:${workspace}`;
+	const canvas = page.locator("diffs-container");
+	const gutter = (location: string) => canvas.getByRole("button", { name: `Comment on ${location}`, exact: true });
+	const editor = (location: string) => canvas.getByRole("textbox", { name: `Comment on ${location}`, exact: true });
+	const preview = (location: string, note: string) =>
+		canvas.getByRole("button", { name: new RegExp(`Draft.*${location}\\b.*${note}`) });
+	const mode = (name: string) => page.getByRole("button", { name, exact: true }).click();
+	async function focusedGutter(location: string) {
+		await gutter(location).and(page.locator(":focus")).waitFor();
+		assert.equal(await canvas.locator('[data-column-number][tabindex="0"]').count(), 1);
+		assert.equal(await gutter(location).getAttribute("tabindex"), "0");
+	}
+	const typed = "Keep this\nsource line";
+	async function typeComment(location: string) {
+		const field = editor(location);
+		await field.and(page.locator(":focus")).waitFor();
+		await page.mouse.move(1, 1);
+		const probe = await field.evaluateHandle((textarea) => {
+			const root = textarea.closest("diffs-container").shadowRoot;
+			let mutations = 0;
+			const observer = new textarea.ownerDocument.defaultView.MutationObserver((records: unknown[]) => {
+				mutations += records.length;
+			});
+			observer.observe(root, { subtree: true, attributes: true, childList: true, characterData: true });
+			return () => {
+				observer.disconnect();
+				return {
+					mutations,
+					focused: textarea.ownerDocument.activeElement === textarea,
+					value: textarea.value,
+					caret: [textarea.selectionStart, textarea.selectionEnd],
+				};
+			};
+		});
+		// Use the active element, never a locator action that would silently refocus it.
+		await page.keyboard.type("Keep");
+		await page.keyboard.press("Space");
+		await page.keyboard.type("this");
+		await page.keyboard.press("Enter");
+		await page.keyboard.type("line");
+		await page.keyboard.press("Control+Home");
+		await page.keyboard.press("ArrowDown");
+		await page.keyboard.type("source ");
+		const caret = typed.indexOf("line");
+		assert.deepEqual(await probe.evaluate((finish) => finish()), {
+			mutations: 0,
+			focused: true,
+			value: typed,
+			caret: [caret, caret],
+		});
+		await probe.dispose();
+	}
+	async function commentLayout(name: string, location: string, nextRow?: [string, string]) {
+		const viewport = page.viewportSize();
+		assert.ok(viewport);
+		for (const width of [viewport.width, 360]) {
+			await page.setViewportSize({ ...viewport, width });
+			await gutter(location).evaluate((row) => row.scrollIntoView({ block: "center" }));
+			await gutter(location).hover();
+			const indicator = await canvas.getByText("+", { exact: true }).boundingBox();
+			const digits = await gutter(location).locator("[data-line-number-content]").boundingBox();
+			assert.ok(
+				indicator && digits && indicator.x + indicator.width <= digits.x + 1,
+				`${name}: + leaves digits visible at ${width}px`,
+			);
+			await noOverflow(canvas, true);
+			assert.ok(
+				await canvas
+					.locator("[data-annotation-slot], [data-annotation-slot] textarea, [data-annotation-slot] button")
+					.evaluateAll((nodes) => nodes.every((node) => node.scrollWidth <= node.clientWidth + 1)),
+				`${name}: comment controls and text wrap at ${width}px`,
+			);
+			if (nextRow) {
+				const left = await gutter(nextRow[0]).boundingBox();
+				const right = await gutter(nextRow[1]).boundingBox();
+				assert.ok(left && right && Math.abs(left.y - right.y) < 1, `${name}: rows align below comments at ${width}px`);
+			}
+		}
+		await page.setViewportSize(viewport);
+	}
+	async function unifiedComments() {
+		await gutter("L29").hover();
+		// Hit the visual + even if it leaves pointer events to its gutter.
+		const plus = await canvas.getByText("+", { exact: true }).boundingBox();
+		assert.ok(plus);
+		await page.mouse.click(plus.x + plus.width / 2, plus.y + plus.height / 2);
+		await editor("L29").and(page.locator(":focus")).waitFor();
+		await page.keyboard.type("temporary");
+		await gutter("L30").locator("[data-line-number-content]").click();
+		await typeComment("L30");
+		await page.keyboard.press("Shift+ArrowLeft");
+		const survivor = await editor("L30").elementHandle();
+		assert.ok(survivor);
+		await canvas
+			.locator("[data-annotation-slot]")
+			.filter({ has: page.getByRole("textbox", { name: "Comment on L29" }) })
+			.getByRole("button", { name: "Remove" })
+			.click();
+		await focusedGutter("L29");
+		assert.deepEqual(
+			await editor("L30").evaluate(
+				(node, previous) => [node === previous, node.value, node.selectionStart, node.selectionEnd],
+				survivor,
+			),
+			[true, typed, typed.indexOf("line") - 1, typed.indexOf("line")],
+			"Removing a preceding slot preserves the surviving textarea and its selection",
 		);
-		return geometry;
+		await survivor.dispose();
+		await commentLayout("unified-editor", "L30");
+		await canvas.getByRole("button", { name: "Done", exact: true }).click();
+		await focusedGutter("L30");
+		await preview("L30", "Keep this").focus();
+		await page.keyboard.press("Enter");
+		await editor("L30").and(page.locator(":focus")).waitFor();
+		await page.keyboard.press("Control+Enter");
+		await focusedGutter("L30");
+		await page.keyboard.press("ArrowDown");
+		await focusedGutter("L31");
+		await page.keyboard.press("Enter");
+		await editor("L31").and(page.locator(":focus")).waitFor();
+		await page.keyboard.press("Escape");
+		await focusedGutter("L31");
+		await commentLayout("unified-preview", "L30");
+
+		const line = code().filter({ hasText: "line28 = 28;" });
+		await line.hover();
+		const bounds = await line.boundingBox();
+		assert.ok(bounds);
+		const y = bounds.y + bounds.height / 2;
+		await page.mouse.move(bounds.x + 5, y);
+		await page.mouse.down();
+		await page.mouse.move(bounds.x + 180, y, { steps: 10 });
+		await page.mouse.up();
+		assert.match(
+			await line.evaluate((node) => node.ownerDocument.defaultView.getSelection().toString()),
+			/const line28/,
+		);
+		assert.equal(await canvas.getByRole("textbox").count(), 0, "Dragging code does not open a comment");
+		await gutter("L70").click();
+		await editor("L70").and(page.locator(":focus")).waitFor();
+		await page.keyboard.type("Expanded context");
+		await page.keyboard.press("Control+Enter");
+		await preview("L70", "Expanded context").waitFor();
+	}
+	async function splitComments() {
+		await gutter("Before L30").click();
+		await editor("Before L30").fill(`Original value: ${"long-token".repeat(10)}`);
+		await gutter("L30").click();
+		assert.equal(await editor("L30").inputValue(), typed);
+		const before = await editor("Before L30").boundingBox();
+		const after = await editor("L30").boundingBox();
+		assert.ok(before && after && before.x + before.width <= after.x, "Each editor occupies its own split column");
+		await commentLayout("split-editors", "Before L30", ["Before L31", "L31"]);
+		await editor("Before L30").press("Control+Enter");
+		await editor("L30").press("Control+Enter");
+		await preview("Before L30", "Original value").waitFor();
+		await preview("L30", "Keep this").waitFor();
+		await commentLayout("split-previews", "L30", ["Before L31", "L31"]);
+
+		// Immediately after the insertion, base 101 is displayed as 102 in Unified.
+		await gutter("Before L101").click();
+		await editor("Before L101").fill("Offset context");
+		await commentLayout("split-single", "Before L101", ["Before L102", "L103"]);
+		await editor("Before L101").press("Control+Enter");
+		await mode("Unified");
+		await canvas.locator("[data-unified]").waitFor();
+		await preview("Before L101", "Offset context").click();
+		await editor("Before L101").and(page.locator(":focus")).waitFor();
+		await page.keyboard.press("Escape");
+		await focusedGutter("L102");
+		await mode("Split");
+		await canvas.locator("[data-deletions]").waitFor();
 	}
 	async function screenshot(name: string) {
 		await page.mouse.move(1, 1);
@@ -405,6 +581,14 @@ export async function verifyInstalledDiffs({ page, address, workspace, screensho
 		numberedLines[99_999] = `${"word ".repeat(60)}END_NUMBER_WORDS`;
 		numberedLines[100_001] = `${"T".repeat(260)}END_NUMBER_TOKEN`;
 		write(numbersPath, numberedLines.join("\n"), true);
+		// The stale-context fixture below removes this extra line before wrapping checks.
+		write(
+			contextPath,
+			context
+				.replace("line30 = 30", "line30 = 300")
+				.replace("line100 = 100;", "line100 = 1000;\nexport const inserted = true;"),
+			true,
+		);
 		await page.goto(`${address}/?path=${encodeURIComponent(contextPath)}`);
 		assert.equal(
 			await page.evaluate(() => Reflect.get(navigator, "onLine")),
@@ -471,8 +655,10 @@ export async function verifyInstalledDiffs({ page, address, workspace, screensho
 		await text("line1 = 1;");
 		await text("line70 = 70;");
 		await text("line160 = 160;");
-		await page.getByRole("button", { name: "Split", exact: true }).click();
+		await unifiedComments();
+		await mode("Split");
 		await diff().locator("diffs-container [data-deletions]").waitFor();
+		await splitComments();
 		await text("line160 = 160;");
 		await refresh();
 		await text("line30 = 300");
@@ -503,6 +689,21 @@ export async function verifyInstalledDiffs({ page, address, workspace, screensho
 		);
 		await refresh();
 		await text("line30 = 300");
+		await mode("View");
+		await preview("L70", "Expanded context").waitFor();
+		await preview("L30", "Keep this").click();
+		assert.equal(await editor("L30").inputValue(), typed);
+		await editor("L30").fill("Edited in View");
+		await page.reload();
+		assert.equal(await editor("L30").inputValue(), "Edited in View");
+		assert.equal(await editor("L30").evaluate((field) => field.matches(":focus")), false);
+		await commentLayout("view-editor", "L30");
+		await editor("L30").press("Control+Enter");
+		await focusedGutter("L30");
+		await preview("L30", "Edited in View").waitFor();
+		await commentLayout("view-preview", "L30");
+		await mode("Split");
+		await preview("L30", "Edited in View").waitFor();
 		await selected("app/diff-add.ts");
 		await text("export const added = true;");
 		route = async (request) => {
@@ -572,6 +773,32 @@ export async function verifyInstalledDiffs({ page, address, workspace, screensho
 		await text("export const added = true;");
 		assert.equal(await page.getByRole("button", { name: "Split", exact: true }).getAttribute("aria-pressed"), "true");
 		await selected("app/diff-delete.txt");
+		await text("deleted text");
+		await mode("View");
+		await page
+			.getByRole("region", { name: "File view" })
+			.getByText(/Deleted file/)
+			.waitFor();
+		await gutter("Before L1").click();
+		await typeComment("Before L1");
+		await commentLayout("view-deleted", "Before L1");
+		const draft = await page.evaluate((key) => JSON.parse(localStorage.getItem(key) ?? "null"), draftKey);
+		assert.partialDeepStrictEqual(
+			draft.comments.find((comment: { path: string }) => comment.path === "app/diff-delete.txt"),
+			{
+				side: "base",
+				line: 1,
+				quote: "deleted text",
+				mode: "view",
+				text: typed,
+				editing: true,
+			},
+		);
+		await mode("Split");
+		await text("deleted text");
+		// Drop the in-memory draft too, so unrelated wrapping measurements have no annotations.
+		await page.evaluate((key) => localStorage.removeItem(key), draftKey);
+		await page.reload();
 		await text("deleted text");
 		for (const path of [
 			"app/diff-empty-add.txt",
@@ -811,7 +1038,7 @@ export async function verifyInstalledDiffs({ page, address, workspace, screensho
 		assert.deepEqual(errors, []);
 		assert.deepEqual(external, []);
 		console.log(
-			`Installed Chromium Pierre: unified/split highlighting, complete-context expansion/retry, Refresh, metadata/empty/mode/rename/type transitions, unsupported responses, CRLF/EOF, measured sidebar selections, substantial diff, wrapped words/tokens in unified/split ordinary/narrow/resized panes, first-line/six-digit gutters, injected long plain-patch fallback/Reload and narrow long paths passed. Screenshots: ${screenshots}`,
+			`Installed Chromium Pierre: unified/split highlighting, inline draft editing, selection, gutter focus, raw View and reload, complete-context expansion/retry, Refresh, metadata/empty/mode/rename/type transitions, unsupported responses, CRLF/EOF, measured sidebar selections, substantial diff, wrapped words/tokens in unified/split ordinary/narrow/resized panes, first-line/six-digit gutters, injected long plain-patch fallback/Reload and narrow long paths passed. Screenshots: ${screenshots}`,
 		);
 	} finally {
 		if (delayed) await delayed.abort().catch(() => {});
@@ -832,5 +1059,6 @@ export async function verifyInstalledDiffs({ page, address, workspace, screensho
 		for (const path of fixtureObjects) rmSync(path, { force: true });
 		page.off("pageerror", onError);
 		page.off("request", onRequest);
+		await page.evaluate((key) => localStorage.removeItem(key), draftKey);
 	}
 }
