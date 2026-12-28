@@ -43,6 +43,12 @@ export function createTestHttpApp(overrides: Partial<HttpAppDeps> = {}) {
 			current: { status: "available", observedAt: new Date(0).toISOString(), coreId: "core", agents: [] },
 			servers: null,
 		}),
+		sendWorkspaceAgentMessage: async ({ coreId, address }) => ({
+			status: "accepted",
+			coreId,
+			address,
+			tabName: "First",
+		}),
 		readWorkspaceAgents: async () => ({
 			status: "available",
 			observedAt: new Date(0).toISOString(),

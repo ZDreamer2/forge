@@ -6,6 +6,9 @@ import { test } from "node:test";
 import { createWorkspaceTree } from "../../components/workspace-tree/index.ts";
 import { createTestHttpApp } from "./support/http-app.ts";
 
+const sendPath = "/api/workspace/agents/send";
+const sendBody = JSON.stringify({ coreId: "core", address: "t1", text: "hello" });
+
 test("HTTP page and API operations have consistent routing failures", async (t) => {
 	const uiDirectory = await mkdtemp(join(tmpdir(), "forge-http-assets-"));
 	t.after(() => rm(uiDirectory, { recursive: true, force: true }));
@@ -72,6 +75,19 @@ test("HTTP page and API operations have consistent routing failures", async (t) 
 		assert.equal((await app.request("/api/issues/current", { method, headers })).status, 200);
 		assert.equal((await app.request("/api/issues/choices", { method, headers })).status, 200);
 	}
+	const submission = await app.request(sendPath, {
+		method: "POST",
+		headers: { ...headers, "content-type": "application/json" },
+		body: sendBody,
+	});
+	assert.equal(submission.status, 200);
+	assert.equal(submission.headers.get("cache-control"), "no-store");
+	for (const method of ["GET", "HEAD", "PUT", "PATCH", "DELETE", "OPTIONS"]) {
+		const unsupported = await app.request(sendPath, { method, headers });
+		assert.equal(unsupported.status, 405);
+		assert.equal(unsupported.headers.get("allow"), "POST");
+		assert.equal(unsupported.headers.get("cache-control"), "no-store");
+	}
 	const selection = await app.request("/api/server-hub/selection", { headers });
 	assert.equal(selection.status, 200);
 	assert.equal(selection.headers.get("cache-control"), null);
@@ -94,6 +110,8 @@ test("HTTP page and API operations have consistent routing failures", async (t) 
 		"/workspace",
 		"/changes",
 		"/api/unknown",
+		`${sendPath}/extra`,
+		"/api/workspaces/agents/send",
 		"/api/workspace/agents/extra",
 		"/api/workspaces/agents/extra",
 		"/api/workspace/summary/extra",
@@ -223,7 +241,12 @@ test("access rejection precedes all paths and unexpected failures reveal no diag
 	let outgoingReads = 0;
 	let summaryReads = 0;
 	let agentReads = 0;
+	let agentSends = 0;
 	const app = createTestHttpApp({
+		sendWorkspaceAgentMessage: async () => {
+			agentSends++;
+			throw new Error("Unexpected workspace agent send");
+		},
 		readCrossWorkspaceAgents: async () => {
 			agentReads++;
 			throw new Error("Unexpected cross-workspace agents read");
@@ -290,6 +313,8 @@ test("access rejection precedes all paths and unexpected failures reveal no diag
 		"/explode",
 		"/api/workspace",
 		"/api/workspace/agents",
+		sendPath,
+		`${sendPath}/extra`,
 		"/api/workspace/agents/extra",
 		"/api/workspaces/agents",
 		"/api/workspaces/agents/extra",
@@ -319,7 +344,7 @@ test("access rejection precedes all paths and unexpected failures reveal no diag
 				const denied = await app.request(path, {
 					method,
 					headers: { ...headers, "content-type": "application/json" },
-					...(method === "POST" ? { body: "{}" } : {}),
+					...(method === "POST" ? { body: path === sendPath ? sendBody : "{}" } : {}),
 				});
 				assert.equal(denied.status, 403);
 				assert.equal(denied.headers.get("access-control-allow-origin"), null);
@@ -334,6 +359,7 @@ test("access rejection precedes all paths and unexpected failures reveal no diag
 	assert.equal(outgoingReads, 0);
 	assert.equal(summaryReads, 0);
 	assert.equal(agentReads, 0);
+	assert.equal(agentSends, 0);
 	const hubHeaders = { host: "127.0.0.1:43210" };
 	const selected = await app.request("/api/server-hub/selection", { headers: hubHeaders });
 	assert.equal(selected.status, 200);

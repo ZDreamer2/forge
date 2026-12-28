@@ -65,6 +65,23 @@ export type WorkspaceAgentsUnavailableStatus =
 	| "no_match"
 	| "ambiguous_match";
 
+export type WorkspaceAgentSendInput = {
+	readonly coreId: string;
+	readonly address: string;
+	readonly text: string;
+};
+
+export type WorkspaceAgentSendRejectionReason =
+	| WorkspaceAgentsUnavailableStatus
+	| "recipient_unavailable"
+	| "blocked"
+	| "refused";
+
+export type WorkspaceAgentSendResult =
+	| { readonly status: "accepted"; readonly coreId: string; readonly address: string; readonly tabName: string }
+	| { readonly status: "rejected"; readonly reason: WorkspaceAgentSendRejectionReason; readonly diagnostic: string }
+	| { readonly status: "uncertain"; readonly diagnostic: string };
+
 export type WorkspaceAgents =
 	| {
 			readonly status: "available";

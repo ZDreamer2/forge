@@ -42,7 +42,7 @@ its design context.
 | `server-hub` | Independent hosted observations and selected-hub consumption; background refresh and reconciliation | configuration (type-only) |
 | `remote-window` | [Remote window](../server/src/components/remote-window/docs/UnitGuide.md): browser window SSE subscriptions and loopback navigation delivery/relay across hub peers | None |
 | `workspace-repositories` | Observed participating repositories: startup resolution, status, path participation | workspace-config |
-| `workspace-agents` | [Workspace agents](../server/src/components/workspace-agents/docs/UnitGuide.md): local Herdr App layout and terminal discovery, short-lived cache and on-demand peer observations | None |
+| `workspace-agents` | [Workspace agents](../server/src/components/workspace-agents/docs/UnitGuide.md): local Herdr App layout and terminal discovery, short-lived cache, local message submission and on-demand peer observations | None |
 | `workspace-summary` | [Workspace summaries](../server/src/components/workspace-summary/docs/UnitGuide.md): coalesced local Git scans, local cache and on-demand peer reads | workspace-repositories; current-issue (type-only) |
 | `workspace-tree` | Canonical tree vocabulary, ownership and derived review data | workspace-config |
 | `comparison` | Owns the comparison contract and concrete sources for change discovery, tree materialization and bounded file reads | workspace-tree, workspace-repositories, workspace-config |
@@ -71,8 +71,9 @@ admitted selection writes through completion, including on disconnect or shutdow
 App captures the accepted issue with its freshness once per catalog or document read.
 `chunk-plans` and `issue-documents` apply repository participation to that scope.
 Each has independent admission, cancellation and shutdown drainage.
-Local agent reads share a short-lived cache and an on-demand scan. Shutdown
-cancels the scan and drains its socket. Neither startup, configuration reload,
+Local agent reads share a short-lived cache and an on-demand scan. Each local
+submission verifies the recipient on its own uncached connection. Shutdown
+cancels the scan and all submissions and drains their sockets. Neither startup, configuration reload,
 hub activity nor workspace summary or review reads initiate agent discovery.
 Workspace summaries combine cached local Git observations with accepted issue
 state read at response time. For independent agent and summary aggregate reads,

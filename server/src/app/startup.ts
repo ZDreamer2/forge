@@ -216,6 +216,7 @@ export async function start(options: Options) {
 			inspectCurrentIssue,
 			readWorkspaceAgents: workspaceAgents.readWorkspaceAgents,
 			readCrossWorkspaceAgents: crossWorkspaceAgents.readCrossWorkspaceAgents,
+			sendWorkspaceAgentMessage: workspaceAgents.sendWorkspaceAgentMessage,
 			readWorkspaceSummaries: workspaceSummaries.readWorkspaceSummaries,
 			readOutgoingCommits: workspaceSummary.readOutgoingCommits,
 			listIssueChoices: (clientSignal) =>

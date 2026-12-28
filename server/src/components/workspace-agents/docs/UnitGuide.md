@@ -16,8 +16,25 @@ A cached observation is not suitable for authorizing a later send or attach.
 The last disconnect, budget expiry and shutdown cancel active work. A new
 reader waits for socket drainage rather than joining a cancelled scan. A stuck
 filesystem call cannot be cancelled: detach without waiting at shutdown, but
-admit no further scan while it occupies the filesystem slot. Never cache a
-timeout or use a late completion to populate the cache.
+count abandoned calls until settlement. Healthy scans and submissions can
+resolve folders concurrently. While any abandoned call remains, refuse new
+scans, preflights and further filesystem work to avoid exhausting libuv.
+Never cache a timeout or use a late completion to populate the cache.
+
+## Local submission
+
+Each send owns its connection and cancellation independently of discovery and
+other sends. Recheck core identity, methods, layout and live eligibility within
+three seconds. Keep reading the same socket across folder resolution: a lost
+connection invalidates the preflight, not an invitation to reconnect. A blocked
+agent remains eligible for core to decide; never force delivery.
+
+At `terminal.send` the budget switches to 75 seconds to accommodate unfinished
+input. The program can still change after verification. Only a valid turn
+confirms submission; only known, consistent pre-delivery errors confirm refusal.
+Treat other post-write failures as uncertain and never retry. Shutdown stops
+admission and drains all sockets, not detached filesystem calls. See the
+[HTTP contract](../../../../docs/protocol/overview.md#send-a-local-agent-message).
 
 ## Cross-workspace reads
 

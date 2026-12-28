@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { once } from "node:events";
+import { EventEmitter, once } from "node:events";
 import fs, { mkdir, mkdtemp, readdir, readFile, realpath, rm, symlink, writeFile } from "node:fs/promises";
 import { createServer as createHttpServer, request, type ServerResponse } from "node:http";
 import { syncBuiltinESMExports } from "node:module";
@@ -126,6 +126,75 @@ test("agent discovery matches a symlink on demand, independently of reload and s
 	await once(socket, "data", { signal: AbortSignal.timeout(2000) });
 	const closed = once(socket, "close", { signal: AbortSignal.timeout(1500) });
 	await Promise.all([second.close(), closed, pending]);
+});
+
+test("agent sends refresh the tab, wait for delivery, and drain on POST disconnect or shutdown", {
+	timeout: 10000,
+}, async (t) => {
+	const { root, directory, options } = await fixture(t, { git: false });
+	const endpoint = join(directory, "core.sock");
+	const tab = { id: "tab", name: "First", root: { type: "block", content: { terminal: "t1" } } };
+	const spaces = [{ id: "space", folder: root, tabs: [tab] }];
+	const terminals = [{ address: "t1", state: "live", labels: {}, status: { state: "working", app: "Pi" } }];
+	const methods = ["doc.get", "terminal.list", "terminal.send"];
+	const replies = new Map<string, unknown>([
+		["hello", { generation: 1, framed: false, core: { id: "core" }, methods }],
+		["doc.get", { version: 1, value: { spaces } }],
+		["terminal.list", { terminals }],
+	]);
+	const submissions = new EventEmitter();
+	const core = createServer((socket) => {
+		createInterface({ input: socket }).on("line", (line) => {
+			const { id, method, params } = JSON.parse(line);
+			const reply = (result: unknown) => socket.write(`${JSON.stringify({ jsonrpc: "2.0", id, result })}\n`);
+			if (method === "terminal.send") submissions.emit("send", socket, params, reply);
+			else reply(replies.get(method));
+		});
+	});
+	core.listen(endpoint);
+	await once(core, "listening");
+	t.after(() => {
+		core.close();
+	});
+	const server = await start({ ...options, env: { ...options.env, HC_SOCKET: endpoint } });
+	t.after(server.close);
+	const url = `${server.address}/api/workspace/agents`;
+	const warm = (await (await fetch(url)).json()) as WorkspaceAgents;
+	assert.equal(warm.status, "available");
+	assert.equal(warm.agents[0]?.tabName, "First");
+	tab.name = "Renamed";
+	const input = { coreId: "core", address: "t1", text: " Привет\n🌍\n" };
+	async function heldSend() {
+		const sent = once(submissions, "send", { signal: AbortSignal.timeout(2000) });
+		const controller = new AbortController();
+		let settled = false;
+		const pending = fetch(`${url}/send`, {
+			method: "POST",
+			headers: { "content-type": "application/json" },
+			body: JSON.stringify(input),
+			signal: controller.signal,
+		}).finally(() => {
+			settled = true;
+		});
+		void pending.catch(() => {});
+		const [socket, params, reply] = (await sent) as [Socket, unknown, (result: unknown) => void];
+		assert.deepEqual(params, { terminal: input.address, text: input.text });
+		assert.equal(settled, false);
+		return { controller, pending, reply, closed: once(socket, "close", { signal: AbortSignal.timeout(1500) }) };
+	}
+	const first = await heldSend();
+	first.reply({ turn: 1, started: false });
+	const response = await first.pending;
+	assert.equal(response.status, 200);
+	assert.deepEqual(await response.json(), { status: "accepted", coreId: "core", address: "t1", tabName: "Renamed" });
+	await first.closed;
+
+	const disconnected = await heldSend();
+	disconnected.controller.abort();
+	await Promise.all([assert.rejects(disconnected.pending, { name: "AbortError" }), disconnected.closed]);
+
+	const last = await heldSend();
+	await Promise.all([server.close(), last.closed, last.pending.catch(() => undefined)]);
 });
 
 function signalListeners() {

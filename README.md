@@ -109,7 +109,8 @@ allowlist is `ZD_AI_FORGE_PORT`, `BC_AI_AGENT_DEV_NAME`,
 interpolation. Unreadable or invalid-encoding files fail startup.
 
 [Local agent discovery](server/docs/protocol/overview.md#read-local-workspace-agents)
-connects only to an existing `herdr-core` Unix socket. It uses the process
+and [message submission](server/docs/protocol/overview.md#send-a-local-agent-message)
+connect only to an existing `herdr-core` Unix socket. Both use the process
 environment at startup, never the checkout's `.env` or Herdr's `config.toml`.
 Set `HC_SOCKET` to the absolute socket path for a custom endpoint. Otherwise
 `HC_SESSION` (default `default`) selects `<session>.sock` under

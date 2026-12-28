@@ -98,7 +98,7 @@ reload/discover participation.
 
 `GET /workspace/agents` and HEAD return 200 with `Cache-Control: no-store`.
 Any query parameter (including `refresh`) returns 400 `invalid_request`;
-other methods return 405 with `Allow: GET, HEAD`. Subpaths return 404.
+other methods return 405 with `Allow: GET, HEAD`. Unknown subpaths return 404.
 `observedAt` is the UTC ISO timestamp at observation completion.
 
 - `{status: "available", observedAt, coreId, agents}`: exactly one Herdr App
@@ -119,6 +119,31 @@ Reads share one scan and reuse completed results for one second. A three-second
 budget expiry returns uncached `core_unavailable`, as do reads blocked by an
 abandoned filesystem operation. Reads never launch a core, query peers, reload
 configuration or run Git.
+
+#### Send a local agent message
+
+`POST /workspace/agents/send` requires `Content-Type: application/json`, no
+query parameters and exactly `{coreId, address, text}` (strings, 512 KiB body
+limit). Use the local discovery identity unchanged: nonblank, at most 256 UTF-16
+code units each, no control characters or `/` in the address. All strings must
+be well-formed Unicode. `text` must be nonblank, without NUL and at most 256 KiB
+in UTF-8. Invalid requests return 400 `invalid_request`; other methods return
+405 with `Allow: POST`. Responses use `Cache-Control: no-store`.
+
+Forge rechecks the core, workspace and agent on a fresh connection within three
+seconds. There is no peer relay. HTTP 200 returns one of:
+
+- `{status: "accepted", coreId, address, tabName}`: core confirmed submission,
+  not that a turn started or finished. Render the fresh tab name as literal text.
+- `{status: "rejected", reason, diagnostic}`: no dispatch or an explicit
+  pre-delivery refusal. Reasons are the four local discovery failures above,
+  `recipient_unavailable`, `blocked` or `refused`.
+- `{status: "uncertain", diagnostic}`: delivery cannot be ruled out. Core can
+  defer a paste while the user is typing. The separate 75-second send deadline
+  is not proof of cancellation.
+
+If interrupted without a definitive response, retain the text and check the
+terminal before resending. There is no deduplication or automatic retry.
 
 #### Read cross-workspace agents
 
@@ -312,7 +337,7 @@ link syntax and recoverable failures.
 ## Future capabilities
 
 Directory listing, arbitrary path-to-codebase lookup, review checkpoints/progress,
-agent observation streams, messaging and workspace actions remain future contracts. Directory listing
+agent observation streams and workspace actions remain future contracts. Directory listing
 is intended to return immediate tracked/non-ignored children (workspace root
 default), including required ancestor directories across participants and excluding
 Git internals; links are identified without traversal. Display

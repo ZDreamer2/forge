@@ -75,6 +75,7 @@ export async function discoverAgents(
 	snapshot: HerdrSnapshot,
 	root: string,
 	realpath: (path: string) => Promise<string>,
+	signal?: AbortSignal,
 ): Promise<Discovery> {
 	if (!validId(snapshot.coreId)) return unavailable("core_unavailable");
 	const spaces = readSpaces(snapshot.document);
@@ -87,6 +88,7 @@ export async function discoverAgents(
 		try {
 			if (folder !== root && (await realpath(folder)) !== root) continue;
 		} catch (error) {
+			signal?.throwIfAborted();
 			if (error instanceof Error && error.name === "AbortError") throw error;
 			const code = error instanceof Error && "code" in error ? error.code : undefined;
 			// An unreadable directory might match, but cannot undo two proven matches.
