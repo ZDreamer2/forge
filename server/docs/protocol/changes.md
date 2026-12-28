@@ -118,10 +118,10 @@ Recover missing objects by making them available in the checkout and retrying.
 
 `GET /changes/gitlab-mr/resolve?url=<link>` and HEAD resolve one canonical
 `https://<configured authority>/<namespace>/<project>/-/merge_requests/<IID>`
-URL. The resolver also accepts the `/edit` suffix and an optional single trailing
-slash on either form. It matches the project path against the effective fetch
-origins of available declared repositories using bounded local Git probes. One
-match returns 200 with `{kind: "gitlab-mr", repository, iid}` and
+URL. The resolver also accepts `/edit` or `/diffs` after the IID. All three forms
+allow one trailing slash, but no query or fragment. The resolver matches the
+project path against the effective fetch origins of available declared repositories
+using bounded local Git probes. One match returns 200 with `{kind: "gitlab-mr", repository, iid}` and
 `Cache-Control: no-store`.
 The result names a selection. GitLab metadata and Git objects are acquired when
 that selection is opened.

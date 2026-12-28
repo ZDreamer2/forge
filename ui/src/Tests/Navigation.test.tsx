@@ -608,16 +608,16 @@ async function openMrDialog(user: ReturnType<typeof userEvent.setup>) {
 	return within(await screen.findByRole("dialog", { name: "Open merge request" }));
 }
 
-it("resolves a pasted MR edit link, preserves it across failed analysis, and navigates exact MR history", async () => {
+it("resolves a pasted MR diffs link, preserves it across failed analysis, and navigates exact MR history", async () => {
 	const network = serve();
-	const trailingSlashLink = `${mrLink}/`;
-	const editLink = `${mrLink}/edit`;
+	const editLink = `${mrLink}/edit/`;
+	const diffsLink = `${mrLink}/diffs`;
 	const facts = { ...fixture([literalGitPath]), comparison: mrPin };
 	let resolutions = 0;
 	let analyses = 0;
 	network.use(
 		http.get("http://localhost/api/changes/gitlab-mr/resolve", ({ request }) => {
-			expect(new URL(request.url).searchParams.get("url")).toBe(resolutions === 0 ? trailingSlashLink : editLink);
+			expect(new URL(request.url).searchParams.get("url")).toBe(resolutions === 0 ? editLink : diffsLink);
 			return ++resolutions === 1 ? new Response("private failure detail", { status: 503 }) : Response.json(mrSelection);
 		}),
 		http.get("http://localhost/api/changes/analysis", ({ request }) => {
@@ -646,19 +646,19 @@ it("resolves a pasted MR edit link, preserves it across failed analysis, and nav
 	expect(dialog.getByRole("alert")).toHaveTextContent("Paste the HTTPS link");
 	expect(resolutions).toBe(0);
 	await user.clear(field);
-	await user.paste(`${editLink}#note_1`);
+	await user.paste(`${diffsLink}#note_1`);
 	await user.keyboard("{Enter}");
 	expect(dialog.getByRole("alert")).toHaveTextContent("Remove any query or fragment");
 	expect(resolutions).toBe(0);
 	await user.clear(field);
-	await user.paste(trailingSlashLink);
+	await user.paste(editLink);
 	await user.keyboard("{Enter}");
 	expect(await dialog.findByRole("alert")).toHaveTextContent("This merge request is unavailable");
 	expect(dialog.queryByText("private failure detail")).not.toBeInTheDocument();
-	expect(field).toHaveValue(trailingSlashLink);
+	expect(field).toHaveValue(editLink);
 	expect(selectedPath()).toBe("src/a.ts");
 	await user.clear(field);
-	await user.paste(editLink);
+	await user.paste(diffsLink);
 	await user.click(dialog.getByRole("button", { name: "Open MR" }));
 
 	const retry = await screen.findByRole("button", { name: "Retry changes" });
@@ -669,7 +669,7 @@ it("resolves a pasted MR edit link, preserves it across failed analysis, and nav
 	expect(screen.getByRole("navigation", { name: "Workspace views" })).toHaveTextContent(/MR repos\/empty\s*!42/);
 	expect(trigger()).toHaveFocus();
 	const reopened = await openMrDialog(user);
-	expect(reopened.getByRole("textbox", { name: "GitLab MR link" })).toHaveValue(editLink);
+	expect(reopened.getByRole("textbox", { name: "GitLab MR link" })).toHaveValue(diffsLink);
 	await user.keyboard("{Escape}");
 	await waitFor(() => expect(trigger()).toHaveFocus());
 	const cancelled = await openMrDialog(user);

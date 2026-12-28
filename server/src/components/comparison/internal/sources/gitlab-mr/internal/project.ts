@@ -19,7 +19,7 @@ export async function resolveProjectLink(
 	value: string,
 	callerSignal: AbortSignal,
 ): Promise<Extract<ComparisonSelection, { kind: "gitlab-mr" }>> {
-	const link = value.replace(/\/(?:edit\/?)?$/, "");
+	const link = value.replace(/\/(?:(?:edit|diffs)\/?)?$/, "");
 	const prefix = `${origin.origin}/`;
 	const match = /^([a-z0-9_][a-z0-9_.-]*(?:\/[a-z0-9_][a-z0-9_.-]*)+)\/-\/merge_requests\/([1-9][0-9]*)$/i.exec(
 		link.startsWith(prefix) ? link.slice(prefix.length) : "",

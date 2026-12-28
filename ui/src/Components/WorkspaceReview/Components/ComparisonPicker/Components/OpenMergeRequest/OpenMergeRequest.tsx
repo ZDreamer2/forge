@@ -4,7 +4,7 @@ import { type FormEvent, useLayoutEffect, useRef, useState } from "react";
 import { resolveMergeRequest } from "../../../../Lib/ChangeSetData/ChangeSetData";
 
 const invalidLink =
-	"Paste the HTTPS link to a GitLab merge request on this server's configured GitLab instance. Remove any query or fragment after the MR number.";
+	"Paste the HTTPS link to a merge request on the configured GitLab instance. End the link with the MR number, /diffs or /edit. Remove any query or fragment.";
 
 function isMergeRequestLink(link: string) {
 	try {
@@ -12,7 +12,7 @@ function isMergeRequestLink(link: string) {
 		return (
 			url.protocol === "https:" &&
 			link === url.origin + url.pathname &&
-			/\/-\/merge_requests\/[1-9][0-9]*(?:\/edit)?\/?$/.test(url.pathname)
+			/\/-\/merge_requests\/[1-9][0-9]*(?:\/(?:edit|diffs))?\/?$/.test(url.pathname)
 		);
 	} catch {
 		return false;
