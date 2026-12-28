@@ -24,6 +24,18 @@
 .preview:hover {
 	background: #ebf4ef;
 }
+.preview:focus,
+.editor:has(textarea:focus) {
+	animation: highlight 1.6s ease-out;
+}
+@keyframes highlight {
+	0%,
+	30% {
+		background: #d3efde;
+		border-left-color: #196845;
+		box-shadow: inset 0 0 0 2px #59967b;
+	}
+}
 .preview span,
 .actions span {
 	font-size: 11px;

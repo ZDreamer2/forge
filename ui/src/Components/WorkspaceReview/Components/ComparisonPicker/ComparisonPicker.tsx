@@ -1,6 +1,6 @@
 import type { ChunkPlanCatalog, GitLabMrSelection, WorkspaceIdentity } from "@forge/api-contract";
 import { Popover } from "@mantine/core";
-import { useRef, useState } from "react";
+import { type Ref, useRef, useState } from "react";
 import {
 	comparisonLabel,
 	type Destination,
@@ -8,6 +8,7 @@ import {
 	planIdentityLabel,
 	workingChanges,
 } from "../../Internal/comparisonSelection";
+import { useReviewDraft } from "../../Lib/ReviewDraftData/ReviewDraftData";
 import styles from "./ComparisonPicker.module.css";
 import { OpenCommits } from "./Components/OpenCommits/OpenCommits";
 import { OpenMergeRequest } from "./Components/OpenMergeRequest/OpenMergeRequest";
@@ -16,7 +17,9 @@ export type ComparisonDialog = "mr" | "commits";
 export function ComparisonPicker({
 	activeDialog,
 	onDialogChange,
-	quickOpen,
+	otherDialogOpen,
+	reviewTriggerRef,
+	onReview,
 	selection,
 	invalid = false,
 	resuming = false,
@@ -34,7 +37,9 @@ export function ComparisonPicker({
 }: {
 	activeDialog: ComparisonDialog | undefined;
 	onDialogChange: (kind: ComparisonDialog | undefined) => void;
-	quickOpen: boolean;
+	otherDialogOpen: boolean;
+	reviewTriggerRef: Ref<HTMLButtonElement>;
+	onReview: () => void;
 	selection: Destination;
 	invalid?: boolean;
 	resuming?: boolean;
@@ -54,7 +59,8 @@ export function ComparisonPicker({
 
 	const trigger = useRef<HTMLButtonElement>(null);
 	const [more, setMore] = useState<{ address: string; expanded: boolean }>();
-	const disabled = !!activeDialog || quickOpen;
+	const { comments, overallMessage, suspended } = useReviewDraft();
+	const disabled = !!activeDialog || otherDialogOpen;
 	if (more && (disabled || more.address !== address)) setMore(undefined);
 	function dismiss() {
 		setMore(undefined);
@@ -136,6 +142,7 @@ export function ComparisonPicker({
 						<button
 							type="button"
 							aria-label="More comparisons"
+							disabled={otherDialogOpen}
 							ref={trigger}
 							aria-current={current === "gitlab-mr" || current === "git-commits" ? "page" : undefined}
 							onClick={() => setMore(more ? undefined : { address, expanded: false })}
@@ -219,6 +226,25 @@ export function ComparisonPicker({
 							))}
 					</span>
 				)}
+				<button
+					type="button"
+					ref={reviewTriggerRef}
+					className={styles.review}
+					aria-label="Review"
+					aria-haspopup="dialog"
+					disabled={resuming}
+					onClick={onReview}
+				>
+					Review
+					{!suspended &&
+						(comments.length > 0 ? (
+							<span className={styles.count}>{comments.length}</span>
+						) : overallMessage.trim() ? (
+							<span aria-hidden="true" className={styles.dot}>
+								•
+							</span>
+						) : null)}
+				</button>
 			</nav>
 			{activeDialog === "mr" && (
 				<OpenMergeRequest

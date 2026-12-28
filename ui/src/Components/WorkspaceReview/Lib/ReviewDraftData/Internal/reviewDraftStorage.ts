@@ -127,17 +127,25 @@ export function createReviewDraftStore(storage?: DraftStorage) {
 			return false;
 		}
 		const saved = decode(raw);
-		draft = { ...saved, comments: draft.comments.reduce<readonly ReviewComment[]>(put, saved.comments) };
+		draft = {
+			comments: draft.comments.reduce<readonly ReviewComment[]>(put, saved.comments),
+			// Clearing temporary text cannot delete an instruction the editor has not seen yet.
+			overallMessage: draft.overallMessage.trim() ? draft.overallMessage : saved.overallMessage,
+		};
 		hydrated = true;
 		return true;
 	}
 
+	function hasContent() {
+		return draft.comments.length > 0 || !!draft.overallMessage.trim();
+	}
+
 	function save() {
-		if (!key) return publish(draft.comments.length ? "unbound" : undefined);
+		if (!key) return publish(hasContent() ? "unbound" : undefined);
 		if (!hydrated && !hydrate(key)) return publish("unavailable");
 		try {
 			const target = storage ?? globalThis.localStorage;
-			if (!draft.comments.length && !draft.overallMessage.trim()) target.removeItem(key);
+			if (!hasContent()) target.removeItem(key);
 			else target.setItem(key, JSON.stringify({ version: 1, ...draft }));
 		} catch {
 			return publish("unavailable");
@@ -151,7 +159,7 @@ export function createReviewDraftStore(storage?: DraftStorage) {
 		if (key === name) return;
 		if (key) return publish("checkout-mismatch");
 		key = name;
-		const pending = draft.comments.length > 0;
+		const pending = hasContent();
 		hydrate(name);
 		if (pending) save();
 		else publish(hydrated ? undefined : "unavailable");
@@ -173,8 +181,15 @@ export function createReviewDraftStore(storage?: DraftStorage) {
 		save();
 	}
 
+	function setOverallMessage(text: string) {
+		if (snapshot.suspended) return;
+		draft = { ...draft, overallMessage: text };
+		save();
+	}
+
 	return {
 		bind,
+		setOverallMessage,
 		upsert,
 		remove,
 		getSnapshot: () => snapshot,

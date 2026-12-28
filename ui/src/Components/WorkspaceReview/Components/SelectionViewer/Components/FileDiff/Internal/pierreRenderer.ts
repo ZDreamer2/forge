@@ -9,6 +9,7 @@ import {
 	FileDiff as PierreFileDiff,
 } from "@pierre/diffs";
 import { commentGutter, type OpenComment } from "./commentGutter";
+import { collapsedBaseToAdditionLine } from "./lineQuotes";
 
 // Placeholder loader passed to Pierre so DiffHunksRenderer renders inline expand
 // controls on partial diffs; ContainedDiff intercepts loadFilesIfNecessary so
@@ -63,12 +64,22 @@ class ContainedDiff extends PierreFileDiff {
 	getContainer() {
 		return this.fileContainer;
 	}
+	private unifiedIndex(side: "base" | "current", line: number) {
+		return this.options.diffStyle === "unified"
+			? this.getLineIndex(line, side === "base" ? "deletions" : "additions")?.[0]
+			: undefined;
+	}
 	focusLine(side: "base" | "current", line: number) {
-		const index =
-			this.options.diffStyle === "unified"
-				? this.getLineIndex(line, side === "base" ? "deletions" : "additions")?.[0]
-				: undefined;
-		this.gutter.focusLine(side, line, index);
+		this.gutter.focusLine(side, line, this.unifiedIndex(side, line));
+	}
+	revealLineForSide(side: "base" | "current", line: number) {
+		const model = this.getRenderedDiff();
+		if (!model) return;
+		const addition = side === "base" ? collapsedBaseToAdditionLine(model, line) : line;
+		if (addition !== undefined) this.revealLine(addition);
+	}
+	scrollToLine(side: "base" | "current", line: number) {
+		this.gutter.scrollToLine(side, line, this.unifiedIndex(side, line));
 	}
 	resetExpansion(): void {
 		this.hunksRenderer.setExpandedHunksMap(new Map());
@@ -77,6 +88,7 @@ class ContainedDiff extends PierreFileDiff {
 
 class ContainedFile extends PierreFile {
 	readonly focusLine: ReturnType<typeof commentGutter>["focusLine"];
+	readonly scrollToLine: ReturnType<typeof commentGutter>["scrollToLine"];
 	private readonly fail: (error: unknown) => void;
 	getContainer() {
 		return this.fileContainer;
@@ -84,11 +96,12 @@ class ContainedFile extends PierreFile {
 	constructor(
 		options: FileOptions<undefined, undefined>,
 		fail: (error: unknown) => void,
-		focusLine: ReturnType<typeof commentGutter>["focusLine"],
+		gutter: ReturnType<typeof commentGutter>,
 	) {
-		super({ ...options, disableErrorHandling: true });
+		super({ ...options, ...gutter.options, disableErrorHandling: true });
 		this.fail = fail;
-		this.focusLine = focusLine;
+		this.focusLine = gutter.focusLine;
+		this.scrollToLine = gutter.scrollToLine;
 		this.fileRenderer.onHighlightError = fail;
 	}
 	override render(input: FileRenderProps<undefined>): boolean {
@@ -125,6 +138,5 @@ export function createFileRenderer(
 	open: OpenComment | undefined,
 	side: "base" | "current",
 ) {
-	const gutter = commentGutter(open, side);
-	return new ContainedFile({ ...options, ...gutter.options }, fail, gutter.focusLine);
+	return new ContainedFile(options, fail, commentGutter(open, side));
 }

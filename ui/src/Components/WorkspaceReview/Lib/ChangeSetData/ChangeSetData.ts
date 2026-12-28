@@ -82,6 +82,11 @@ function analysisRead(selection: ComparisonSelection) {
 		},
 	});
 }
+
+export function getCachedAnalysis(queryClient: QueryClient, selection: ComparisonSelection) {
+	return queryClient.getQueryData(analysisRead(selection).queryKey);
+}
+
 const filePrefix = ["workspace", "file"] as const;
 function selectionPrefix(selection: ComparisonSelection) {
 	return [...filePrefix, comparisonIdentity(selection)] as const;

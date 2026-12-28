@@ -26,10 +26,13 @@ import { useSelectedFile, useSelectedFileContent } from "../../../../Lib/ChangeS
 import { MarkdownPreview } from "../../../MarkdownPreview/MarkdownPreview";
 import { InlineComment } from "./Components/InlineComment/InlineComment";
 import styles from "./FileDiff.module.css";
+import { ActiveFileContext, PublishFileContext, useObservedAnchors } from "./Internal/activeFileStale";
+import type { AnchorEvaluation, FileObservation } from "./Internal/anchorEvaluation";
 import type { TextObservation } from "./Internal/pierreAdapter";
 import { createFileRenderer, createRenderer, prepareHighlight } from "./Internal/pierreRenderer";
 import { type ContextPresentation, type ContextRequest, useDiffPresentation } from "./Internal/useDiffPresentation";
 import { type CommentSource, useFileComments } from "./Internal/useFileComments";
+import { type Jump, type JumpRequest, useDiffJump, useFileJump, useTextJump } from "./Internal/useFileJump";
 
 const fileModes = ["unified", "split", "view"] as const;
 const markdownModes = ["rendered", "raw"] as const;
@@ -69,8 +72,13 @@ function useModePreference<T extends string>(key: string, modes: readonly [T, ..
 export function FileDiffScope({ children }: { children: ReactNode }) {
 	const [mode, setMode] = useModePreference("forge-file-view-mode", fileModes);
 	const [markdownMode, setMarkdownMode] = useModePreference("forge-markdown-view-mode", markdownModes);
+	const [active, publish] = useState<AnchorEvaluation>();
 	return (
-		<ModeContext.Provider value={{ mode, setMode, markdownMode, setMarkdownMode }}>{children}</ModeContext.Provider>
+		<PublishFileContext.Provider value={publish}>
+			<ActiveFileContext.Provider value={active}>
+				<ModeContext.Provider value={{ mode, setMode, markdownMode, setMarkdownMode }}>{children}</ModeContext.Provider>
+			</ActiveFileContext.Provider>
+		</PublishFileContext.Provider>
 	);
 }
 
@@ -93,7 +101,11 @@ export function FileDiff({
 	comparison = workingChanges,
 	pin,
 	onNavigatePath,
+	jumpRequest,
+	onJumpResolved,
 }: {
+	jumpRequest?: JumpRequest | undefined;
+	onJumpResolved?: ((occurrence: number, error?: string) => void) | undefined;
 	comparison?: ComparisonSelection;
 	pin?: HistoricalComparisonIdentity | undefined;
 	path: string;
@@ -101,13 +113,15 @@ export function FileDiff({
 	onRefresh?: () => void;
 	onNavigatePath?: ((path: string) => void) | undefined;
 }) {
-	const { mode } = useContext(ModeContext);
-	if (mode === "view") {
-		return (
-			<FullFileView path={path} summary={summary} comparison={comparison} pin={pin} onNavigatePath={onNavigatePath} />
-		);
-	}
-	return <DiffView path={path} summary={summary} comparison={comparison} pin={pin} diffMode={mode} />;
+	const preferences = useContext(ModeContext);
+	const { crossing, jump } = useFileJump(jumpRequest, onJumpResolved, isMarkdownPath(path), preferences);
+	if (crossing) return null;
+	const props = { path, summary, comparison, pin, jump };
+	return preferences.mode === "view" ? (
+		<FullFileView {...props} onNavigatePath={onNavigatePath} />
+	) : (
+		<DiffView {...props} diffMode={preferences.mode} />
+	);
 }
 
 function DiffView({
@@ -116,7 +130,9 @@ function DiffView({
 	comparison,
 	pin,
 	diffMode,
+	jump,
 }: {
+	jump: Jump | undefined;
 	comparison: ComparisonSelection;
 	pin?: HistoricalComparisonIdentity | undefined;
 	path: string;
@@ -129,6 +145,9 @@ function DiffView({
 	const mismatched =
 		file.data && historical && (pin?.kind !== comparison.kind || !sameHistoricalPin(file.data.comparison, pin));
 	const observation = mismatched ? undefined : file.data;
+	const textJump = useTextJump(jump, file, observation);
+	// TextDiff publishes the parsed (possibly hydrated) model instead.
+	useObservedAnchors(comparison, path, file.data, file.isSuccess && !file.isFetching && observation?.kind !== "text");
 	return (
 		<section aria-label="File diff" className={styles.diff}>
 			{file.isFetching && <p role="status">{file.data ? "Updating file…" : "Loading file…"}</p>}
@@ -154,7 +173,7 @@ function DiffView({
 							key={data.observation}
 							observation={observation}
 							comparison={comparison}
-							pin={pin}
+							jump={textJump}
 							diffMode={diffMode}
 							complete={complete.data}
 							contextRequest={{
@@ -162,7 +181,7 @@ function DiffView({
 								pending: complete.isFetching,
 								blocked: !file.isSuccess || file.isFetching,
 							}}
-							loadComplete={() => void data.loadComplete()}
+							loadComplete={data.loadComplete}
 							reload={() => void data.reload()}
 						/>
 					) : (
@@ -180,7 +199,9 @@ function FullFileView({
 	comparison,
 	pin,
 	onNavigatePath,
+	jump,
 }: {
+	jump: Jump | undefined;
 	comparison: ComparisonSelection;
 	pin?: HistoricalComparisonIdentity | undefined;
 	path: string;
@@ -194,6 +215,8 @@ function FullFileView({
 	const mismatched =
 		content.data && historical && (pin?.kind !== comparison.kind || !sameHistoricalPin(content.data.comparison, pin));
 	const observation = mismatched ? undefined : content.data;
+	const textJump = useTextJump(jump, content, observation);
+	const anchors = useObservedAnchors(comparison, path, content.data, content.isSuccess && !content.isFetching);
 	const markdown = isMarkdownPath(path);
 	return (
 		<section aria-label="File view" className={styles.diff}>
@@ -252,7 +275,8 @@ function FullFileView({
 								) : (
 									<FullTextSurface
 										key={data.observation}
-										source={{ observation, comparison, pin, mode: "view" }}
+										source={{ observation, anchors, mode: "view" }}
+										jump={textJump}
 										reload={() => void data.reload()}
 									/>
 								)}
@@ -306,8 +330,6 @@ function baselineLabel(baseline: FileBaseline): string {
 			return "unborn";
 	}
 }
-
-type FileObservation = WorkspaceFileDiff | WorkspaceFileContent;
 
 function observationLabel(observation: Exclude<FileObservation, { kind: "not_changed" | "unavailable" }>): string {
 	const pin = observation.comparison;
@@ -379,7 +401,7 @@ function ObservationFacts({ observation, summary }: { observation: FileObservati
 
 function TextDiff({
 	comparison,
-	pin,
+	jump,
 	observation,
 	diffMode,
 	complete,
@@ -388,15 +410,18 @@ function TextDiff({
 	reload,
 }: {
 	comparison: ComparisonSelection;
-	pin: HistoricalComparisonIdentity | undefined;
+	jump: Jump | undefined;
 	observation: TextObservation;
 	diffMode: DiffMode;
 	complete: WorkspaceFileDiff | undefined;
 	contextRequest: ContextRequest;
-	loadComplete: () => void;
+	loadComplete: () => Promise<unknown>;
 	reload: () => void;
 }) {
 	const presentation = useDiffPresentation({ observation, complete, request: contextRequest });
+	const ready = presentation.kind === "ready" ? presentation : undefined;
+	const anchors = useObservedAnchors(comparison, observation.path, observation, !contextRequest.blocked, ready?.model);
+	const landing = useDiffJump(jump, anchors, observation, ready?.context, contextRequest.pending, loadComplete);
 	if (presentation.kind === "failed")
 		return (
 			<>
@@ -424,7 +449,8 @@ function TextDiff({
 		<>
 			<ContextControls context={presentation.context} loadComplete={loadComplete} reload={reload} />
 			<Canvas
-				source={{ model: presentation.model, mode: diffMode, observation, comparison, pin }}
+				source={{ model: presentation.model, mode: diffMode, observation, anchors }}
+				jump={landing}
 				expandable={expandable}
 				onRequestContext={loadComplete}
 				onError={presentation.onRenderError}
@@ -528,7 +554,15 @@ const fileRenderOptions: FileOptions<undefined, undefined> = {
 	unsafeCSS: sharedPierreCss,
 };
 
-function FullTextSurface({ source, reload }: { source: Extract<CommentSource, { mode: "view" }>; reload: () => void }) {
+function FullTextSurface({
+	source,
+	jump,
+	reload,
+}: {
+	source: Extract<CommentSource, { mode: "view" }>;
+	jump: Jump | undefined;
+	reload: () => void;
+}) {
 	const contents = source.observation.content;
 	const [failed, setFailed] = useState<{ error: unknown; fallback: "message" | "plain" }>();
 	const reported = useRef<{ error: unknown } | undefined>(undefined);
@@ -545,6 +579,12 @@ function FullTextSurface({ source, reload }: { source: Extract<CommentSource, { 
 		setFailed((previous) => previous ?? { error, fallback: "message" });
 	}, []);
 
+	const matched = jump && source.anchors.evaluate(jump.comment) === "match";
+	useEffect(() => {
+		if (!jump) return;
+		if (failed) jump.resolve("The file could not be rendered.");
+		else if (!matched) jump.resolve("The source no longer matches the quoted line.");
+	});
 	if (failed) {
 		return (
 			<>
@@ -573,24 +613,27 @@ function FullTextSurface({ source, reload }: { source: Extract<CommentSource, { 
 			</>
 		);
 	}
-	return <Canvas source={source} onError={onRenderError} />;
+	return <Canvas source={source} jump={matched ? jump : undefined} onError={onRenderError} />;
 }
 
 type Renderer = ReturnType<typeof createRenderer | typeof createFileRenderer>;
 
 function Canvas({
 	source,
+	jump,
 	expandable = false,
 	onRequestContext,
 	onError,
 }: {
 	source: CommentSource;
+	jump: Jump | undefined;
 	expandable?: boolean;
 	onRequestContext?: () => void;
 	onError: (error: unknown) => void;
 }) {
 	const host = useRef<HTMLDivElement>(null);
 	const [renderer, setRenderer] = useState<Renderer>();
+	const renderFailed = useRef(false);
 	const [container, setContainer] = useState<HTMLElement>();
 	const { enabled, slots, open, update, focus } = useFileComments(source);
 	const latest = useRef({ source, expandable, onRequestContext, open });
@@ -601,8 +644,12 @@ function Canvas({
 	useEffect(() => {
 		let active = true;
 		let instance: Renderer | undefined;
+		renderFailed.current = false;
 		const fail = (error: unknown) => {
-			if (active) onError(error);
+			if (!active) return;
+			// A failed in-place repaint can leave the old portal focusable until React mounts the fallback.
+			renderFailed.current = true;
+			onError(error);
 		};
 		const trigger = enabled ? (side: "base" | "current", line: number) => latest.current.open(side, line) : undefined;
 		void prepareHighlight(name)
@@ -676,6 +723,26 @@ function Canvas({
 		if (request.target === "editor")
 			container.querySelector<HTMLTextAreaElement>(`[slot="${request.slot}"] textarea`)?.focus();
 		else renderer.focusLine(request.side, request.line);
+	});
+	useEffect(() => {
+		if (!jump || !renderer || !container || renderFailed.current || renderer.getContainer() !== container) return;
+		const { side, line, id } = jump.comment;
+		const slot = Array.from(slots).find(([, item]) => item.comment.id === id)?.[0];
+		try {
+			if ("revealLineForSide" in renderer) renderer.revealLineForSide(side, line);
+			if (renderFailed.current) return;
+			renderer.scrollToLine(side, line);
+			// An annotation can already be in the light DOM while its row is collapsed.
+			// Only a focusable projection proves the jump actually landed.
+			const target = slot && container.querySelector<HTMLElement>(`[slot="${slot}"] [data-comment-target]`);
+			if (target) {
+				target.focus({ preventScroll: true });
+				if (document.activeElement === target) return jump.resolve();
+			}
+			jump.resolve("The comment could not be shown.");
+		} catch (error) {
+			onError(error);
+		}
 	});
 	return (
 		<>

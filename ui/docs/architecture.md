@@ -64,7 +64,7 @@ Owned DataLibs (`WorkspaceReview/Lib/`):
 | Owner | Responsibility |
 | --- | --- |
 | WorkspaceData | Workspace identity and repository-context reads, independent retry and freshness |
-| ReviewDraftData | Browser-owned unsent review, anchor matching and single-tab persistence per verified workspace root |
+| ReviewDraftData | Browser-owned comments and optional overall instruction, anchor matching, grouped outgoing message format and single-tab persistence per verified workspace root |
 | LocalConfigurationData | Serialized reload/issue-write admission, per-concern reconciliation and freshness |
 | CurrentIssueData | Accepted current-issue reads, fresh chooser reads and acknowledged writes |
 | ChunkPlansData | Current-issue catalog reads with captured issue identity, cancellation and retirement |
@@ -195,8 +195,8 @@ switcher, polling, Refresh and Quick Open available.
   read policy. Selection acquires a fresh short observation; leaving cancels
   in-flight reads and releases inactive patch data. Filters, signals and view mode
   do not change file request identity.
-- Only inline hunk-separator expansion requests complete context, hydrating the
-  active renderer session so the clicked hunk expands immediately. Any new short
+- Inline hunk-separator expansion and jumps to omitted citations request complete
+  context, hydrating the active renderer session in place. Any new short
   request or coordinated Refresh retires complete context (even when a failed short
   reload retains stale content); expansion resumes only after a successful short
   read.
@@ -235,6 +235,13 @@ switcher, polling, Refresh and Quick Open available.
   usable. Pierre renders read-only Shadow DOM with bundled Shiki JS and the fixed
   light theme via a thin adapter over its vanilla renderer's async highlight error
   callback (no source editor, worker pool or external loader).
+
+### Review draft and citation navigation
+
+- The view bar opens `WorkspaceReview`'s `ReviewDialog` across destinations. It
+  groups the live draft by comparison, observed revision and canonical file, not
+  by visible tree rows. Empty editors survive only in the open dialog and block
+  copying. Copy requires a comment and never clears the draft.
 - `WorkspaceReview` binds the draft to the canonical workspace root. Early edits
   merge on first bind. Storage failures leave the draft in memory with a warning;
   unread storage is never overwritten. A checkout change suspends the draft until
@@ -246,6 +253,15 @@ switcher, polling, Refresh and Quick Open available.
   Pierre receives coordinates only. React owns keyed light-DOM portals in the
   annotation slots, so typing does not rebuild code or reset expanded context.
   Line numbers share one keyboard tab stop; code selection remains independent.
+- Opening or copying a draft does not load cited files. The dialog combines cached
+  analyses with the active observation exposed by `SelectionViewerApi`. Missing
+  evidence (such as omitted context) is not evidence that the source changed.
+- A citation navigates directly to the file, bypassing remembered paths without
+  changing filters. `WorkspaceReview` waits for Refresh and analysis, checks the
+  pin and path, then hands a one-shot request to `FileDiff`. It restores the
+  reading mode, hydrates omitted context and asks Pierre to reveal the line.
+  Raw View can substitute only for the side it serves. If the original note
+  cannot be focused, the user gets a notice rather than a relocated comment.
 
 ## Comparison and recovery
 

@@ -8,6 +8,7 @@ import {
 } from "./Internal/reviewAnchor";
 import { createReviewDraftStore } from "./Internal/reviewDraftStorage";
 
+export { formatReviewMessage, groupReviewComments, reviewName, reviewSourceLabel } from "./Internal/reviewFormat";
 export {
 	createReviewDraftStore,
 	matchesReviewAnchor,
@@ -27,5 +28,10 @@ const noSnapshot = () => null;
 export function useReviewDraft() {
 	const store = useContext(ReviewDraftContext);
 	const draft = useSyncExternalStore(store?.subscribe ?? noSubscription, store?.getSnapshot ?? noSnapshot);
-	return { store, comments: draft?.comments ?? noComments, suspended: draft?.suspended ?? false };
+	return {
+		store,
+		comments: draft?.comments ?? noComments,
+		overallMessage: draft?.overallMessage ?? "",
+		suspended: draft?.suspended ?? false,
+	};
 }

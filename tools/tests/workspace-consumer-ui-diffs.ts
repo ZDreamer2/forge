@@ -448,14 +448,146 @@ export async function verifyInstalledDiffs({ page, address, workspace, screensho
 		await editor("Before L101").fill("Offset context");
 		await commentLayout("split-single", "Before L101", ["Before L102", "L103"]);
 		await editor("Before L101").press("Control+Enter");
+		await gutter("Before L130").click();
+		await editor("Before L130").fill("Trailing gap");
+		await editor("Before L130").press("Control+Enter");
 		await mode("Unified");
 		await canvas.locator("[data-unified]").waitFor();
 		await preview("Before L101", "Offset context").click();
 		await editor("Before L101").and(page.locator(":focus")).waitFor();
 		await page.keyboard.press("Escape");
 		await focusedGutter("L102");
+		// Retain the explicit base side but make Unified the last editing mode.
+		await preview("Before L130", "Trailing gap").click();
+		await editor("Before L130").fill("Check trailing gap");
+		await editor("Before L130").press("Control+Enter");
+		await focusedGutter("L131");
 		await mode("Split");
 		await canvas.locator("[data-deletions]").waitFor();
+	}
+	const planPath = "app/ChunkPlan.md";
+	const views = page.getByRole("navigation", { name: "Workspace views", exact: true });
+	const review = views.getByRole("button", { name: /^Review\b/ });
+	const dialog = page.getByRole("dialog", { name: "Review draft", exact: true });
+	const jump = (location: string) =>
+		dialog.getByRole("button", {
+			name: new RegExp(`^Jump to (?=.*app/diff-context\\.ts).*(?<!Before )\\b${location}\\b`),
+		});
+	async function navigate(query: URLSearchParams) {
+		// A document navigation must not abort unrelated workspace/catalog reads in the shared consumer page.
+		await Promise.all(
+			(await page.requests())
+				.filter((request) => request.timing().responseEnd < 0)
+				.map(async (request) => (await request.response())?.finished()),
+		);
+		await page.goto(query.size ? `${address}/?${query}` : address);
+	}
+	async function jumpToGap(location: string, displayed: string, marker: string, note: string) {
+		assert.equal(await code().filter({ hasText: marker }).count(), 0, `${location} is initially omitted`);
+		await review.click();
+		await jump(location).click();
+		await dialog.waitFor({ state: "hidden" });
+		await canvas.locator("[data-unified]").waitFor();
+		await preview(location, note).and(page.locator(":focus")).waitFor();
+		const pane = page.getByTestId("selection-scroll");
+		assert.ok(await pane.evaluate((node) => node.scrollTop > 0), `${location} scrolls the selection pane`);
+		const bounds = await pane.boundingBox();
+		const row = await code().filter({ hasText: marker }).boundingBox();
+		const number = await gutter(displayed).boundingBox();
+		assert.ok(
+			bounds &&
+				row &&
+				number &&
+				Math.abs(row.y - number.y) < 1 &&
+				row.y >= bounds.y &&
+				row.y + row.height <= bounds.y + bounds.height,
+			`${location} lands on visible ${displayed}`,
+		);
+	}
+	async function reviewTrigger(narrow = false) {
+		await review.filter({ hasText: "8" }).waitFor();
+		await views.evaluate((nav) => {
+			nav.scrollLeft = 0;
+		});
+		const bar = await views.boundingBox();
+		const button = await review.boundingBox();
+		assert.ok(
+			bar &&
+				button &&
+				button.x >= bar.x &&
+				button.x + button.width <= bar.x + bar.width + 1 &&
+				bar.x + bar.width - button.x - button.width < 32,
+			"Review and count stay at the right edge",
+		);
+		if (narrow) {
+			assert.ok(
+				await views.evaluate((nav) => {
+					nav.scrollLeft = (nav.scrollWidth - nav.clientWidth) / 2;
+					return nav.scrollLeft > 0;
+				}),
+				"Narrow view bar actually scrolls",
+			);
+			assert.equal((await review.boundingBox())?.x, button.x, "Review stays pinned while scrolling");
+		}
+	}
+	async function reviewLayout() {
+		const desktop = page.viewportSize();
+		assert.ok(desktop);
+		for (const width of [desktop.width, 360]) {
+			await page.setViewportSize({ ...desktop, width });
+			await reviewTrigger();
+			await review.click();
+			const stale = dialog.getByText(/Source changed/).first();
+			await stale.waitFor();
+			await dialog.getByRole("textbox", { name: "Overall instruction" }).fill("Review these changes together.");
+			const copy = dialog.getByRole("button", { name: "Copy review", exact: true });
+			await copy.click({ trial: true });
+			assert.ok(
+				await dialog.evaluate((node) => {
+					const rect = node.getBoundingClientRect();
+					const view = node.ownerDocument.defaultView;
+					return (
+						rect.left >= 0 &&
+						rect.right <= view.innerWidth &&
+						rect.top >= 0 &&
+						rect.bottom <= view.innerHeight &&
+						node.scrollWidth <= node.clientWidth + 1 &&
+						Array.from<typeof node>(node.querySelectorAll("*")).every((item) => {
+							if (item.scrollHeight <= item.clientHeight) return true;
+							return item.scrollWidth <= item.clientWidth + 1;
+						})
+					);
+				}),
+				`Review dialog and scrollable body fit at ${width}px`,
+			);
+			if (width === 360) {
+				await copy.click();
+				await dialog.getByText(/copied/i).waitFor();
+				const packet = await copy.evaluate((node) => node.ownerDocument.defaultView.navigator.clipboard.readText());
+				assert.match(packet, /^Review · .+\n\nReview these changes together\.\n\n/);
+				assert.deepEqual(packet.split("\n\n").slice(2), [
+					`1. app/diff-context.ts:30 (Working Changes)\n> export const line30 = 300;\n${typed}`,
+					"2. app/diff-context.ts:70 (Working Changes)\n> export const line70 = 70;\nExpanded context",
+					`3. app/diff-context.ts (Before L30 · Working Changes)\n> export const line30 = 30;\nOriginal value: ${"long-token".repeat(10)}`,
+					"4. app/diff-context.ts (Before L101 · Working Changes)\n> export const line101 = 101;\nOffset context",
+					"5. app/diff-context.ts (Before L130 · Working Changes)\n> export const line130 = 130;\nCheck trailing gap",
+					"6. app/diff-rename-edited.txt (Before L2, renamed to other/diff-renamed-edited.txt · Working Changes)\n> second rename line\nCheck rename",
+					`7. app/diff-delete.txt (Before L1 · Working Changes)\n> deleted text\n${typed}`,
+					`8. app/proposed.ts:1 (Synthetic ChunkPlan · ${planPath})\n>   - Proposed change\nCheck proposal`,
+				]);
+			}
+			await page.keyboard.press("Escape");
+			await dialog.waitFor({ state: "hidden" });
+		}
+		// Compact labels can all fit at 360px. Exercise sticky placement below their intrinsic width.
+		await page.setViewportSize({ ...desktop, width: 280 });
+		await reviewTrigger(true);
+		await page.setViewportSize(desktop);
+		await review.click();
+		await jump("L30").click();
+		await page.getByText(/Could not jump/).waitFor();
+		await text("line30 = 301");
+		assert.equal(await preview("L30", "Keep this").count(), 0, "Stale comment is not attached to replacement text");
 	}
 	async function screenshot(name: string) {
 		await page.mouse.move(1, 1);
@@ -563,7 +695,7 @@ export async function verifyInstalledDiffs({ page, address, workspace, screensho
 			["app/diff-large.ts", "added0 = 0;"],
 		]) {
 			assert.ok(path && marker);
-			await page.goto(address);
+			await navigate(new URLSearchParams());
 			await measuredSelection(path, marker, "cold page, first sidebar file");
 			for (let sample = 1; sample <= 2; sample++) {
 				await selected(path === "app/diff-add.ts" ? "app/diff-large.ts" : "app/diff-add.ts");
@@ -589,7 +721,7 @@ export async function verifyInstalledDiffs({ page, address, workspace, screensho
 				.replace("line100 = 100;", "line100 = 1000;\nexport const inserted = true;"),
 			true,
 		);
-		await page.goto(`${address}/?path=${encodeURIComponent(contextPath)}`);
+		await navigate(new URLSearchParams({ path: contextPath }));
 		assert.equal(
 			await page.evaluate(() => Reflect.get(navigator, "onLine")),
 			false,
@@ -664,6 +796,41 @@ export async function verifyInstalledDiffs({ page, address, workspace, screensho
 		await text("line30 = 300");
 		assert.equal(await page.getByRole("button", { name: "Split", exact: true }).getAttribute("aria-pressed"), "true");
 		assert.equal(await code().filter({ hasText: "line1 = 1;" }).count(), 0, "Refresh resets context expansion");
+		await jumpToGap("L70", "L70", "line70 = 70;", "Expanded context");
+		await mode("Split");
+		await canvas.locator("[data-deletions]").waitFor();
+		await jumpToGap("Before L130", "L131", "line130 = 130;", "Check trailing gap");
+		await mode("Split");
+		await selected("other/diff-renamed-edited.txt");
+		await gutter("Before L2").click();
+		await editor("Before L2 · app/diff-rename-edited.txt").fill("Check rename");
+		await selected("app/diff-delete.txt");
+		await text("deleted text");
+		await mode("View");
+		await page
+			.getByRole("region", { name: "File view" })
+			.getByText(/Deleted file/)
+			.waitFor();
+		await gutter("Before L1").click();
+		await typeComment("Before L1");
+		await commentLayout("view-deleted", "Before L1");
+		const draft = await page.evaluate((key) => JSON.parse(localStorage.getItem(key) ?? "null"), draftKey);
+		assert.partialDeepStrictEqual(
+			draft.comments.find((comment: { path: string }) => comment.path === "app/diff-delete.txt"),
+			{ side: "base", line: 1, quote: "deleted text", mode: "view", text: typed, editing: true },
+		);
+		await mode("Split");
+		await text("deleted text");
+		write(planPath, "# Proposal\n\n## Files\n\n- CREATE `app/proposed.ts`\n  - Proposed change\n");
+		await navigate(
+			new URLSearchParams({ comparison: "chunk-plan", planPath, path: "app/proposed.ts", sidebar: "hidden" }),
+		);
+		await text("Proposed change");
+		await gutter("L1").click();
+		await editor("L1").fill("Check proposal");
+		await reviewTrigger();
+		await navigate(new URLSearchParams({ path: contextPath }));
+		await text("line30 = 300");
 		writeFileSync(
 			join(workspace, contextPath),
 			context.replace("line30 = 30", "line30 = 301").replace("line100 = 100", "line100 = 1000"),
@@ -683,6 +850,10 @@ export async function verifyInstalledDiffs({ page, address, workspace, screensho
 		);
 		await page.getByRole("button", { name: "Reload file", exact: true }).click();
 		await text("line30 = 301");
+		await reviewLayout();
+		await mode("Split");
+		await canvas.locator("[data-deletions]").waitFor();
+		rmSync(join(workspace, planPath));
 		writeFileSync(
 			join(workspace, contextPath),
 			context.replace("line30 = 30", "line30 = 300").replace("line100 = 100", "line100 = 1000"),
@@ -773,28 +944,6 @@ export async function verifyInstalledDiffs({ page, address, workspace, screensho
 		await text("export const added = true;");
 		assert.equal(await page.getByRole("button", { name: "Split", exact: true }).getAttribute("aria-pressed"), "true");
 		await selected("app/diff-delete.txt");
-		await text("deleted text");
-		await mode("View");
-		await page
-			.getByRole("region", { name: "File view" })
-			.getByText(/Deleted file/)
-			.waitFor();
-		await gutter("Before L1").click();
-		await typeComment("Before L1");
-		await commentLayout("view-deleted", "Before L1");
-		const draft = await page.evaluate((key) => JSON.parse(localStorage.getItem(key) ?? "null"), draftKey);
-		assert.partialDeepStrictEqual(
-			draft.comments.find((comment: { path: string }) => comment.path === "app/diff-delete.txt"),
-			{
-				side: "base",
-				line: 1,
-				quote: "deleted text",
-				mode: "view",
-				text: typed,
-				editing: true,
-			},
-		);
-		await mode("Split");
 		await text("deleted text");
 		// Drop the in-memory draft too, so unrelated wrapping measurements have no annotations.
 		await page.evaluate((key) => localStorage.removeItem(key), draftKey);
@@ -1038,7 +1187,7 @@ export async function verifyInstalledDiffs({ page, address, workspace, screensho
 		assert.deepEqual(errors, []);
 		assert.deepEqual(external, []);
 		console.log(
-			`Installed Chromium Pierre: unified/split highlighting, inline draft editing, selection, gutter focus, raw View and reload, complete-context expansion/retry, Refresh, metadata/empty/mode/rename/type transitions, unsupported responses, CRLF/EOF, measured sidebar selections, substantial diff, wrapped words/tokens in unified/split ordinary/narrow/resized panes, first-line/six-digit gutters, injected long plain-patch fallback/Reload and narrow long paths passed. Screenshots: ${screenshots}`,
+			`Installed Chromium Pierre: unified/split highlighting, inline draft editing, grouped clipboard review, omitted-context jumps, stale-source notice, selection, gutter focus, raw View and reload, complete-context expansion/retry, Refresh, metadata/empty/mode/rename/type transitions, unsupported responses, CRLF/EOF, measured sidebar selections, substantial diff, wrapped words/tokens in unified/split ordinary/narrow/resized panes, first-line/six-digit gutters, injected long plain-patch fallback/Reload and narrow long paths passed. Screenshots: ${screenshots}`,
 		);
 	} finally {
 		if (delayed) await delayed.abort().catch(() => {});

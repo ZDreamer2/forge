@@ -1,0 +1,143 @@
+.content[data-modal-content] {
+	display: flex;
+	flex-direction: column;
+	max-height: min(85dvh, 880px);
+	overflow: hidden;
+	font-size: 13px;
+	color: #303b34;
+}
+.header,
+.footer {
+	flex: none;
+	gap: 10px;
+	padding: 12px 16px;
+}
+.header {
+	border-bottom: 1px solid #dce1de;
+}
+.header h2 {
+	flex: none;
+}
+.summary,
+.source,
+.body label {
+	font-size: 12px;
+	color: #66776c;
+}
+.summary {
+	margin-right: auto;
+	display: flex;
+	gap: 8px;
+	min-width: 0;
+	white-space: nowrap;
+}
+.summary span {
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+.content .body {
+	overflow-y: auto;
+	overscroll-behavior: contain;
+	padding: 16px;
+}
+.body textarea {
+	display: block;
+	width: 100%;
+	field-sizing: content;
+	resize: vertical;
+	min-height: 56px;
+	max-height: 200px;
+	margin-top: 5px;
+	padding: 7px 10px;
+	border: 1px solid #c5d0ca;
+	border-radius: 4px;
+	color: #303b34;
+	font:
+		13px / 1.5 system-ui,
+		sans-serif;
+}
+.file {
+	margin-top: 16px;
+	padding-top: 12px;
+	border-top: 1px solid #dce1de;
+	overflow-wrap: anywhere;
+}
+.path,
+.rename,
+.anchor code {
+	font:
+		12px / 1.7 "JetBrains Mono",
+		Consolas,
+		monospace;
+}
+.path {
+	font-weight: 600;
+}
+.rename {
+	margin-top: 8px;
+	color: #536159;
+}
+.anchor {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	margin-block: 8px 4px;
+	font-size: 12px;
+}
+.anchor code {
+	flex: 1;
+	color: #536159;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: pre;
+}
+.anchor button {
+	border: none;
+	border-radius: 4px;
+	padding: 3px 8px;
+	font: inherit;
+	cursor: pointer;
+}
+.anchor .cite {
+	font-weight: 600;
+	color: #206443;
+	background: #edf5f0;
+}
+.cite:hover:not(:disabled) {
+	text-decoration: underline;
+}
+.anchor button:disabled {
+	opacity: 0.5;
+	cursor: default;
+}
+.remove {
+	background: transparent;
+	color: #65756c;
+}
+.remove:hover {
+	color: #a33b35;
+	background: #fff0ed;
+}
+.stale {
+	font-size: 12px;
+	color: #936014;
+}
+.status:not(:empty) {
+	padding: 8px 16px;
+	background: #f7f5eb;
+}
+.footer {
+	display: flex;
+	justify-content: flex-end;
+	border-top: 1px solid #dce1de;
+}
+@media (max-width: 500px) {
+	.header {
+		flex-wrap: wrap;
+		gap: 4px;
+	}
+	.summary {
+		order: 1;
+		flex-basis: 100%;
+	}
+}

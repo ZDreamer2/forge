@@ -96,7 +96,7 @@ function sameIdentity(left: TextObservation, right: TextObservation): boolean {
 	);
 }
 
-function sideStart(start: number, count: number): number {
+export function sideStart(start: number, count: number): number {
 	return start - (count === 0 ? 0 : 1);
 }
 

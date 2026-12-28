@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
-import { diffQuote, fileLines } from "../Internal/lineQuotes";
-import { parseObservation } from "../Internal/pierreAdapter";
+import { collapsedBaseToAdditionLine, diffQuote, fileLines } from "../Internal/lineQuotes";
+import { hydrateObservation, parseObservation } from "../Internal/pierreAdapter";
 import { text } from "./text";
 
 it("indexes packed hunks independently without borrowing a row from a zero-count side", () => {
@@ -16,6 +16,23 @@ it("indexes packed hunks independently without borrowing a row from a zero-count
 	expect(diffQuote(model, "base", 21)).toBe("before");
 	expect(diffQuote(model, "current", 22)).toBe("after");
 	expect(diffQuote(model, "current", 23)).toBeUndefined();
+});
+
+it("translates only complete Before gaps across zero-count insertion and deletion boundaries", () => {
+	const short = text("@@ -2,0 +3,2 @@\n+a\n+b\n@@ -5,1 +6,0 @@\n-5\n@@ -8,2 +9,2 @@\n 8\n-9\n+changed\n");
+	const partial = parseObservation(short);
+	expect(collapsedBaseToAdditionLine(partial, 1)).toBeUndefined();
+	const model = hydrateObservation(
+		short,
+		partial,
+		text("@@ -1,10 +1,11 @@\n 1\n 2\n+a\n+b\n 3\n 4\n-5\n 6\n 7\n 8\n-9\n+changed\n 10\n", { context: "all" }),
+	);
+	expect(collapsedBaseToAdditionLine(model, 2)).toBe(2);
+	expect(collapsedBaseToAdditionLine(model, 3)).toBe(5);
+	expect(collapsedBaseToAdditionLine(model, 4)).toBe(6);
+	expect(collapsedBaseToAdditionLine(model, 6)).toBe(7);
+	expect(collapsedBaseToAdditionLine(model, 10)).toBe(11);
+	for (const line of [0, 5, 8, 9, 11]) expect(collapsedBaseToAdditionLine(model, line)).toBeUndefined();
 });
 
 it("preserves source whitespace across full diff and raw View with mixed endings and repaired EOF", () => {

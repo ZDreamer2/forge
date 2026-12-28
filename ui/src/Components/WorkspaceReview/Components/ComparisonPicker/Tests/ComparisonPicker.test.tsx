@@ -12,7 +12,13 @@ createTestSuiteLifecycle({
 	runCleanup: (finish) => act(finish),
 });
 
-const dialogs = { activeDialog: undefined, quickOpen: false, onDialogChange: () => {} };
+const dialogs = {
+	activeDialog: undefined,
+	otherDialogOpen: false,
+	reviewTriggerRef: null,
+	onReview: () => {},
+	onDialogChange: () => {},
+};
 it("offers the latest plan directly and resets All ChunkPlans after choosing another plan", async () => {
 	const user = userEvent.setup();
 	const onSelect = vi.fn();
@@ -125,5 +131,30 @@ it("keeps Issue first and independent of comparison status and catalog availabil
 	const issue = screen.getByRole("button", { name: "Issue", current: "page" });
 	expect(screen.getAllByRole("button")[0]).toBe(issue);
 	expect(issue).toBeEnabled();
-	expect(screen.getByRole("navigation")).toHaveTextContent(/^IssueChunkPlanChangesMore ▾$/);
+	expect(screen.getByRole("navigation", { name: "Workspace views" })).toHaveTextContent(
+		/^IssueChunkPlanChangesMore ▾Review$/,
+	);
+	expect(screen.getByRole("button", { name: "Review" })).toBeEnabled();
+});
+
+it("disables Review during resume and More while another dialog is open", () => {
+	const view = (resuming: boolean) => (
+		<ForgeTheme env="test">
+			<ComparisonPicker
+				{...dialogs}
+				resuming={resuming}
+				otherDialogOpen={!resuming}
+				selection={{ kind: "working-changes" }}
+				catalog={undefined}
+				failed={false}
+				pending={false}
+				onSelect={() => {}}
+				onRetry={() => {}}
+			/>
+		</ForgeTheme>
+	);
+	const mounted = render(view(true));
+	expect(screen.getByRole("button", { name: "Review" })).toBeDisabled();
+	mounted.rerender(view(false));
+	expect(screen.getByRole("button", { name: "More comparisons" })).toBeDisabled();
 });

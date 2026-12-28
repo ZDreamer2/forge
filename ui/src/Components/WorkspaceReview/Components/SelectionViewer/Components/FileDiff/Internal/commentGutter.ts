@@ -83,19 +83,25 @@ export function commentGutter(open: OpenComment | undefined, fileSide?: Side) {
 			) ?? cells[0],
 		);
 	}
-	function focusLine(target: Side, line: number, unifiedIndex?: number) {
+	function locateLine(target: Side, line: number, unifiedIndex?: number) {
 		// Unified context displays the current number even for a slotted Before comment.
-		const cell = cells.find((cell) =>
+		return cells.find((cell) =>
 			unifiedIndex !== undefined
 				? Number(cell.dataset.lineIndex?.split(",")[0]) === unifiedIndex
 				: side(cell) === target && Number(cell.dataset.columnNumber) === line,
 		);
+	}
+	function focusLine(target: Side, line: number, unifiedIndex?: number) {
+		const cell = locateLine(target, line, unifiedIndex);
 		if (!cell) return;
 		select(cell);
 		cell.focus({ preventScroll: true });
 	}
 	return {
 		focusLine,
+		scrollToLine(target: Side, line: number, unifiedIndex?: number) {
+			locateLine(target, line, unifiedIndex)?.scrollIntoView({ block: "center" });
+		},
 		options: !open
 			? {}
 			: {

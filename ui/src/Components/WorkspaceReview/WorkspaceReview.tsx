@@ -6,6 +6,7 @@ import { type ComparisonDialog, ComparisonPicker } from "./Components/Comparison
 import { CurrentIssue } from "./Components/CurrentIssue/CurrentIssue";
 import { IssueView } from "./Components/IssueView/IssueView";
 import { QuickOpen } from "./Components/QuickOpen/QuickOpen";
+import { ReviewDialog } from "./Components/ReviewDialog/ReviewDialog";
 import { SelectionViewer, SelectionViewerScope } from "./Components/SelectionViewer/SelectionViewer";
 import {
 	SidebarIcon,
@@ -33,6 +34,7 @@ import {
 import type { PathRequest } from "./Internal/pathRequest";
 import { analyzeSignals } from "./Internal/signalAnalysis";
 import { useRemoteWindowNavigation } from "./Internal/useRemoteWindowNavigation";
+import { useReviewJump } from "./Internal/useReviewJump";
 import { type DestinationChange, useWorkspaceNavigation } from "./Internal/useWorkspaceNavigation";
 import { useChangeSetAnalysis } from "./Lib/ChangeSetData/ChangeSetData";
 import { useChunkPlans } from "./Lib/ChunkPlansData/ChunkPlansData";
@@ -110,10 +112,11 @@ export function WorkspaceReview({
 	const changeSetData = useChangeSetAnalysis(comparison, !resuming && !invalidSelection && !issueView);
 	const chunkPlans = useChunkPlans();
 	const hub = useServerHubSelection();
+	const reviewTrigger = useRef<HTMLButtonElement>(null);
 	const quickTrigger = useRef<HTMLButtonElement>(null);
 	const [dialog, setDialog] = useState<{
 		address: string | undefined;
-		kind: ComparisonDialog | "quick";
+		kind: ComparisonDialog | "quick" | "review";
 		opener?: HTMLElement;
 	}>();
 	if (dialog && dialog.address !== address) setDialog(undefined);
@@ -121,10 +124,16 @@ export function WorkspaceReview({
 	function changeDialog(kind: ComparisonDialog | undefined) {
 		setDialog(kind ? { kind, address } : undefined);
 	}
+	const restoreOpener = useRef<HTMLElement | null>(null);
 	function closeQuickOpen() {
+		restoreOpener.current = dialog?.opener?.isConnected ? dialog.opener : quickTrigger.current;
 		setDialog(undefined);
-		(dialog?.opener?.isConnected ? dialog.opener : quickTrigger.current)?.focus({ preventScroll: true });
 	}
+	// More can be the opener and stays disabled until the dialog unmounts.
+	useLayoutEffect(() => {
+		if (!dialog) restoreOpener.current?.focus({ preventScroll: true });
+		restoreOpener.current = null;
+	}, [dialog]);
 
 	const issueData = useCurrentIssue();
 	const configuration = useLocalConfigurationActions();
@@ -227,6 +236,23 @@ export function WorkspaceReview({
 	}, []);
 
 	const identity = issueView ? "issue" : comparisonIdentity(comparison);
+	const jump = useReviewJump(draftStore, {
+		address,
+		identity,
+		path: selectedPath,
+		interrupted: !!dialog || effectiveOverlayOpen,
+		// Coordinated Refresh can leave the old file briefly idle between reads.
+		settled: !refreshing && !changeSetData.refreshing && !analysis.isFetching,
+		failed: analysis.isError || !!invalidSelection,
+		pin,
+		file:
+			!!resolveSelection(review, selectedPath)?.node?.kind &&
+			!changeAnalysis?.diagnostics?.some((entry) => "path" in entry && entry.path === selectedPath),
+	});
+	function choose(next: Destination) {
+		jump.cancel();
+		navigation.choose(next);
+	}
 	const priorIdentity = useRef(identity);
 	useEffect(() => {
 		if (priorIdentity.current !== identity) {
@@ -239,6 +265,7 @@ export function WorkspaceReview({
 	}, [identity]);
 
 	function inspect(path: string, reveal = false) {
+		jump.cancel();
 		navigation.cancelReturn();
 		const request = { path, occurrence: ++requestOccurrence.current, comparison: identity };
 		setInspectionRequest(request);
@@ -255,6 +282,7 @@ export function WorkspaceReview({
 	}
 
 	function select(path: string, copy: boolean) {
+		jump.cancel();
 		navigation.cancelReturn();
 		setInspectionRequest(undefined);
 		setRevealRequest(undefined);
@@ -331,7 +359,7 @@ export function WorkspaceReview({
 			) {
 				return;
 			}
-			if (document.querySelector(modalSelector)) return;
+			if (dialog || document.querySelector(modalSelector)) return;
 			if (isEditable(event.target) || isEditable(document.activeElement)) return;
 			if (!copyablePath) return;
 			event.preventDefault();
@@ -344,7 +372,7 @@ export function WorkspaceReview({
 	function openMr(selection: GitLabMrSelection, link: string) {
 		const next = comparisonIdentity(selection);
 		setResolvedLink({ identity: next, link });
-		navigation.choose(selection);
+		choose(selection);
 	}
 
 	const refresh = async () => {
@@ -521,15 +549,17 @@ export function WorkspaceReview({
 						onClose={closeQuickOpen}
 						onSelect={(selection) => {
 							closeQuickOpen();
-							navigation.choose(selection);
+							choose(selection);
 						}}
 						onDialogChange={changeDialog}
 					/>
 				)}
 				<ComparisonPicker
 					resuming={resuming}
-					quickOpen={quickOpen}
-					activeDialog={dialog?.kind === "quick" ? undefined : dialog?.kind}
+					reviewTriggerRef={reviewTrigger}
+					onReview={() => setDialog({ address, kind: "review" })}
+					otherDialogOpen={quickOpen || dialog?.kind === "review"}
+					activeDialog={dialog?.kind === "quick" || dialog?.kind === "review" ? undefined : dialog?.kind}
 					onDialogChange={changeDialog}
 					selection={destination}
 					address={address}
@@ -542,12 +572,28 @@ export function WorkspaceReview({
 					catalog={chunkPlans.catalog.data}
 					failed={chunkPlans.catalog.isError}
 					pending={chunkPlans.catalog.isFetching}
-					onSelect={navigation.choose}
+					onSelect={choose}
 					onRetry={() => void chunkPlans.refresh()}
 				/>
 
 				<DraftWarning store={draftStore} />
 				<SelectionViewerScope>
+					{dialog?.kind === "review" && (
+						<ReviewDialog
+							workspaceName={workspace.data?.workspace.name ?? ""}
+							onClose={() => {
+								restoreOpener.current = reviewTrigger.current;
+								setDialog(undefined);
+							}}
+							onJump={(comment) => {
+								setDialog(undefined);
+								setInspectionRequest(undefined);
+								setRevealRequest(undefined);
+								jump.start(comment);
+								navigation.navigate(comment.comparison, comment.path);
+							}}
+						/>
+					)}
 					{resuming ? (
 						<main className={styles.resume}>
 							{workspace.isError ? workspaceError : <p role="status">Resuming workspace…</p>}
@@ -557,7 +603,7 @@ export function WorkspaceReview({
 							document={destination.document}
 							header={issueData}
 							workspaceError={workspaceError}
-							onSelect={(next) => (next.kind === "issue" ? navigation.navigate(next) : navigation.choose(next))}
+							onSelect={(next) => (next.kind === "issue" ? navigation.navigate(next) : choose(next))}
 						/>
 					) : (
 						<main className={styles.review}>
@@ -631,6 +677,20 @@ export function WorkspaceReview({
 							<hr {...changes.divider} className={styles.divider} aria-label="Resize changes sidebar" />
 
 							<div className={styles.details}>
+								{jump.error && (
+									<div className={styles.jumpFeedback} role="status">
+										<span>{jump.error} The review still contains the original quote.</span>
+										<Button
+											size="compact-xs"
+											variant="subtle"
+											color="dark"
+											aria-label="Dismiss jump notice"
+											onClick={jump.cancel}
+										>
+											Dismiss
+										</Button>
+									</div>
+								)}
 								{copyFeedback && (
 									<div className={styles.copyError}>
 										<span role="alert">{copyFeedback}</span>
@@ -641,6 +701,8 @@ export function WorkspaceReview({
 								)}
 								{!invalidSelection && analysis.data ? (
 									<SelectionViewer
+										jumpRequest={jump.request}
+										onJumpResolved={jump.resolve}
 										comparison={comparison}
 										diagnostics={analysis.data.diagnostics}
 										pin={pin}

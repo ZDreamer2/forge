@@ -6,7 +6,7 @@ import type {
 	WorkspaceAnalysis,
 } from "@forge/api-contract";
 import { Tooltip } from "@mantine/core";
-import { useEffect, useRef, useState } from "react";
+import { type ComponentProps, useEffect, useRef, useState } from "react";
 import {
 	type Importance,
 	importanceLabels,
@@ -36,6 +36,8 @@ import styles from "./SelectionViewer.module.css";
 export { FileDiffScope as SelectionViewerScope } from "./Components/FileDiff/FileDiff";
 
 export function SelectionViewer({
+	jumpRequest,
+	onJumpResolved,
 	review,
 	selectedPath,
 	codebases,
@@ -50,7 +52,7 @@ export function SelectionViewer({
 	comparison = workingChanges,
 	diagnostics,
 	pin,
-}: {
+}: Pick<ComponentProps<typeof FileDiff>, "jumpRequest" | "onJumpResolved"> & {
 	review: ReviewAnalysis;
 	signals?: SignalAnalysis | undefined;
 	inspectionRequest?: PathRequest | undefined;
@@ -272,6 +274,8 @@ export function SelectionViewer({
 						)}
 						{node?.kind && (
 							<FileDiff
+								jumpRequest={jumpRequest}
+								onJumpResolved={onJumpResolved}
 								comparison={comparison}
 								pin={pin}
 								key={`${comparisonIdentity(comparison)}:${node.path}`}

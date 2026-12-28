@@ -1,6 +1,7 @@
 import { expect, it, vi } from "vitest";
 import {
 	createReviewDraftStore,
+	formatReviewMessage,
 	matchesReviewAnchor,
 	type ReviewComment,
 	reviewCitedPath,
@@ -61,6 +62,46 @@ it("merges edits made before identity without accessing storage, keeping the new
 		comments: [edit, historical],
 		overallMessage: "Also check tests",
 	});
+});
+
+it("flushes an instruction alone on bind, without erasing unseen text when early edits are cleared", () => {
+	const storage = storageWith([], "Saved");
+	const store = createReviewDraftStore(storage);
+	store.setOverallMessage("Early");
+	expect(store.getSnapshot().warning?.kind).toBe("unbound");
+	store.setOverallMessage(" \n");
+	expect(store.getSnapshot().warning).toBeUndefined();
+	store.bind("/a");
+	expect(store.getSnapshot().overallMessage).toBe("Saved");
+	expect(storage.setItem).not.toHaveBeenCalled();
+	expect(storage.removeItem).not.toHaveBeenCalled();
+
+	const pending = createReviewDraftStore(storage);
+	pending.setOverallMessage(" Newer ");
+	pending.bind("/a");
+	expect(pending.getSnapshot().warning).toBeUndefined();
+	expect(JSON.parse(storage.records.get(key) ?? "null")).toMatchObject({ comments: [], overallMessage: " Newer " });
+	pending.setOverallMessage("");
+	expect(storage.records.has(key)).toBe(false);
+});
+
+it("merges or protects unread storage when the first write is an overall instruction", () => {
+	const storage = storageWith([note], "Saved");
+	storage.getItem.mockImplementationOnce(blocked);
+	const store = createReviewDraftStore(storage);
+	store.bind("/a");
+	store.setOverallMessage("Newer");
+	expect(JSON.parse(storage.records.get(key) ?? "null")).toMatchObject({ comments: [note], overallMessage: "Newer" });
+
+	const unread = storageWith([note], "Saved");
+	unread.getItem.mockImplementation(blocked);
+	const isolated = createReviewDraftStore(unread);
+	isolated.bind("/a");
+	isolated.setOverallMessage("Temporary");
+	isolated.setOverallMessage("");
+	expect(isolated.getSnapshot().warning?.kind).toBe("unavailable");
+	expect(unread.setItem).not.toHaveBeenCalled();
+	expect(unread.removeItem).not.toHaveBeenCalled();
 });
 
 it("removes a cleared note immediately, but keeps a nonblank overall instruction", () => {
@@ -203,6 +244,7 @@ it("suspends projection and storage permanently on a checkout change, even after
 	expect(store.getSnapshot().comments).toEqual([note]);
 	for (const root of ["/b", "/a"]) {
 		store.bind(root);
+		store.setOverallMessage("Wrong checkout");
 		store.remove(note.id);
 		store.upsert(historical);
 		expect(store.getSnapshot()).toMatchObject({
@@ -215,6 +257,65 @@ it("suspends projection and storage permanently on a checkout change, even after
 	expect(storage.getItem).toHaveBeenCalledExactlyOnceWith(key);
 	expect(storage.setItem).not.toHaveBeenCalled();
 	expect(storage.removeItem).not.toHaveBeenCalled();
+});
+
+it("exports numbered first-seen groups by file and revision with unambiguous Before citations", () => {
+	const draft = { workspaceName: "Sample", overallMessage: "  Check tests  " };
+	expect(formatReviewMessage({ ...draft, comments: [] })).toBeNull();
+	const comments: ReviewComment[] = [
+		{ ...historical, text: "  First\npoint  " },
+		{ ...historical, id: "updated", pin: { ...pin, versionId: 8 }, text: "Second version" },
+		{ ...historical, id: "another", path: "other.ts", side: "base", quote: "", text: "Blank" },
+		{ ...historical, id: "before", side: "base", basePath: "old.ts", quote: "old\rline", text: "Original" },
+		{ ...note, id: "plan", comparison: { kind: "chunk-plan", planPath: "a/ChunkPlan.md" } },
+	];
+	expect(formatReviewMessage({ ...draft, comments })).toBe(
+		[
+			"Review · Sample",
+			"Check tests",
+			"1. app/file.ts:3 (MR . !42 · saved diff 7)\n> return 1;\nFirst\npoint",
+			"2. old.ts (Before L3, renamed to app/file.ts · MR . !42 · saved diff 7)\n> old line\nOriginal",
+			"3. app/file.ts:3 (MR . !42 · saved diff 8)\n> return 1;\nSecond version",
+			"4. other.ts (Before L3 · MR . !42 · saved diff 7)\n>\nBlank",
+			"5. app/file.ts:3 (Synthetic ChunkPlan · a/ChunkPlan.md)\n> return 1;\nCheck the default",
+		].join("\n\n"),
+	);
+});
+
+it("keeps literal line breaks and backslash escapes distinct on single citation lines", () => {
+	const comparison = { kind: "chunk-plan", planPath: "a\tplan" } as const;
+	const path = "one\nother.ts";
+	const basePath = "one\\nother.ts";
+	const message = formatReviewMessage({
+		workspaceName: "a\nb",
+		overallMessage: "",
+		comments: [
+			{ ...note, comparison, path },
+			{ ...note, comparison, path, side: "base", basePath },
+		],
+	});
+	expect(message?.split("\n").filter((line) => line && !line.startsWith(">") && line !== note.text)).toEqual([
+		'Review · "a\\nb"',
+		'1. "one\\nother.ts":3 (Synthetic ChunkPlan · "a\\tplan")',
+		'2. "one\\\\nother.ts" (Before L3, renamed to "one\\nother.ts" · Synthetic ChunkPlan · "a\\tplan")',
+	]);
+});
+
+it("names requested commit refs and observed SHAs even without an instruction or workspace name", () => {
+	const comments: ReviewComment[] = [
+		note,
+		{ ...rootCommit, pin: { ...rootCommit.pin, head: "1234567890" } },
+		{
+			...note,
+			id: "range",
+			comparison: { kind: "git-commits", repository: "app", mode: "range", base: "main", head: "HEAD" },
+			pin: { ...rootCommit.pin, base: "abcdef1234", head: "1234567890" },
+		},
+	];
+	const message = formatReviewMessage({ workspaceName: "", overallMessage: " ", comments });
+	expect(message).toMatch(/^Review\n\n1\. app\/file.ts:3 \(Working Changes\)/);
+	expect(message).toContain("(Commits · app · HEAD · 12345678)");
+	expect(message).toContain("(Commits · app · main → HEAD · abcdef12..12345678)");
 });
 
 it("requires both the exact requested comparison and the observed revision and quote", () => {

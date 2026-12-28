@@ -1,4 +1,21 @@
 import type { FileDiffMetadata } from "@pierre/diffs";
+import { sideStart } from "./pierreAdapter";
+
+// Pierre reveals by addition line. Only unchanged gaps need translation; a deletion
+// inside a hunk has no corresponding addition, and is already visible.
+export function collapsedBaseToAdditionLine(model: FileDiffMetadata, line: number) {
+	if (model.isPartial || line < 1 || line > model.deletionLines.length) return undefined;
+	let offset = 0;
+	for (const hunk of model.hunks) {
+		const start = sideStart(hunk.deletionStart, hunk.deletionCount);
+		if (line <= start) break;
+		const end = start + hunk.deletionCount;
+		if (line <= end) return undefined;
+		offset = sideStart(hunk.additionStart, hunk.additionCount) + hunk.additionCount - end;
+	}
+	const addition = line + offset;
+	return addition > 0 && addition <= model.additionLines.length ? addition : undefined;
+}
 
 export function diffQuote(model: FileDiffMetadata, side: "base" | "current", line: number) {
 	const prefix = side === "base" ? "deletion" : "addition";

@@ -150,6 +150,8 @@ export function rendererBoundary() {
 				return view;
 			},
 			getContainer: () => host,
+			revealLineForSide() {},
+			scrollToLine() {},
 			focusLine(side: Side, line: number) {
 				view.querySelector<HTMLButtonElement>(`button[aria-label="${label(side, line)}"]`)?.focus();
 			},

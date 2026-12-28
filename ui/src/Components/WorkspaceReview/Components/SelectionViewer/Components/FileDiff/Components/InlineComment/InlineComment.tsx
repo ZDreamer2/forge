@@ -15,13 +15,14 @@ export function InlineComment({
 	const done = () => update(comment.text, false);
 	if (!comment.editing)
 		return (
-			<button type="button" className={styles.preview} onClick={open}>
+			<button type="button" data-comment-target="" className={styles.preview} onClick={open}>
 				{label} {comment.text}
 			</button>
 		);
 	return (
 		<div className={styles.editor}>
 			<textarea
+				data-comment-target=""
 				rows={2}
 				placeholder="Add a comment to this review…"
 				aria-label={`Comment on ${location}`}
