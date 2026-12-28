@@ -37,7 +37,7 @@ Read the contract relevant to the task instead of loading unrelated feature deta
 
 - [Comparison selection and review](ComparisonSelection.md) - ChunkPlan, Working Changes, MR, and Commits; dialogs, comparison URLs, Refresh, retry, and patch reconciliation.
 - [Workspace navigation](WorkspaceNavigation.md) - Workspace and agent selection, view shortcuts, resuming interrupted work, current issue and availability.
-- [Change review](ChangeReview.md) - Pane and tree organization, visual language, filtering and totals, folder overviews, signals, selection, and diff presentation.
+- [Change review](ChangeReview.md) - Pane and tree organization, visual language, filtering and totals, folder overviews, signals, selection, diff presentation and [multi-file review drafts](ChangeReview.md#multi-file-review-draft).
 
 A cross-cutting change may require multiple contracts. Keep each detailed rule in its feature contract and retain only its shared invariant here.
 
@@ -45,4 +45,4 @@ A cross-cutting change may require multiple contracts. Keep each detailed rule i
 
 The prototype demonstrates this design, not production acceptance or exhaustive behavior. Its 100-file example exercises density, long paths, and coordinated repository changes without implying a file limit or normal batch size. Fixtures do not exhaust production topology, failure states, or browser behavior; installed-browser acceptance verifies the delivered application.
 
-The sample comment and session composer illustrate interruption and return, not a complete feedback workflow. Reviewed flags, checkpoints, interactive terminal controls, Git mutations and path search remain outside this design.
+Review feedback and direct messages are separate drafts. The demo simulates terminal submission and interruption recovery, not live agent communication. Reviewed flags, checkpoints, interactive terminal controls, Git mutations and path search remain outside this design.

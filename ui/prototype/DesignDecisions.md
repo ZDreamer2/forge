@@ -16,6 +16,10 @@
 - Keep the removed-line and added-line columns right-aligned and in the same scrolling area as the sidebar summary so scrollbar width does not shift their alignment.
 - Use subtle row hover backgrounds without underlining or changing name styling. Selection uses a background and left marker.
 
+## Review feedback
+
+Use a small `+` at the line-number gutter on hover or focus. Open the comment immediately under its line; Done leaves a compact, editable Draft note. Put Review and its comment count at the far end of the workspace view row. Open the collected draft on demand rather than reserving a permanent column beside Split. Keep the workspace and totals above the scrollable comments and the recipient, Copy review and Send review below. Each file group shows its source and full path; the line link (`L18` by default, `Before L18` for the old side) sits beside a short code quotation above each editable comment.
+
 ## Emblem
 
 The custom SVG F has angled arm ends on a muted copper-bronze tile (`#876649` base). Warm ivory, faint grain, a defined upper bevel, lower inset shadow, and raised letter give tactile depth without a bright polished finish. Its industrial/workshop character is inspired in spirit by Factorio.

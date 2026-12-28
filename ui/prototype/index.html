@@ -8,6 +8,7 @@
   <link rel="stylesheet" href="styles.css">
   <link rel="stylesheet" href="workspace.css">
   <link rel="stylesheet" href="roadmap.css">
+  <link rel="stylesheet" href="review.css">
 </head>
 <body>
   <nav id="workspace-rail" aria-label="Workspace navigation">
@@ -39,7 +40,7 @@
     <button type="button" data-view="agent"><svg viewBox="0 0 20 20" aria-hidden="true"><rect x="1.5" y="3" width="17" height="14" rx="2"/><path d="m5 7 3 3-3 3m5 0h5"/></svg>Agent</button>
     <button type="button" id="other-views" popovertarget="comparison-picker" aria-label="More comparisons">More <span aria-hidden="true">▾</span></button>
     <span id="comparison-label" hidden></span>
-    <button type="button" id="review-draft" hidden>1 draft comment</button>
+    <button type="button" id="review-draft" aria-haspopup="dialog" title="Review draft · Use + beside a line to add a comment"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 3h12a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H8l-5 3v-3a2 2 0 0 1-1-2V5a2 2 0 0 1 2-2Z M6 7h8M6 11h5"/></svg>Review <strong id="review-count" hidden></strong></button>
   </nav>
   <section id="messages" aria-label="Notifications"></section>
   <div id="message-status" class="visually-hidden" role="status"></div>
@@ -134,12 +135,26 @@
       <footer><button type="button" data-close-dialog>Cancel</button><button type="submit" class="primary-action">Open comparison</button></footer>
     </form>
   </dialog>
-  <div hidden><details id="sample-comment"><summary>Comment on line 21</summary><textarea rows="2" aria-label="Comment on line 21" placeholder="Leave a review comment…"></textarea></details></div>
+  <dialog id="review-dialog" class="comparison-dialog" aria-labelledby="review-title">
+    <header class="dialog-header"><h2 id="review-title">Review draft</h2><span id="review-summary"></span><button type="button" data-close-dialog aria-label="Close review">×</button></header>
+    <div id="review-body">
+      <label for="review-message">Overall message <span>(optional)</span></label>
+      <textarea id="review-message" rows="2" placeholder="What should the agent do with this feedback?"></textarea>
+      <div id="review-points"></div>
+    </div>
+    <div id="review-status" role="status"></div>
+    <footer>
+      <label for="review-to">To</label><select id="review-to"></select>
+      <button type="button" id="review-copy">Copy review</button>
+      <button type="button" id="review-send" class="primary-action" title="Simulated terminal submission">Send review</button>
+    </footer>
+  </dialog>
   <script src="fixtures.js"></script>
   <script src="feedback.js"></script>
   <script src="comparison.js"></script>
   <script src="icons.js"></script>
   <script src="roadmap.js"></script>
+  <script src="review.js"></script>
   <script src="switcher.js"></script>
   <script src="app.js"></script>
 </body>

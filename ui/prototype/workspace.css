@@ -425,23 +425,9 @@
 	padding: 7px 18px;
 	border: none;
 }
-#sample-comment {
-	font-size: 12px;
-	color: var(--green);
-	background: #fbfcfb;
-	padding: 5px 16px;
-}
-#sample-comment[open] {
-	padding-block: 10px;
-}
-#sample-comment summary {
-	width: fit-content;
-}
-#sample-comment textarea {
-	margin-top: 6px;
-}
+.line-note textarea,
 #composer textarea,
-#sample-comment textarea {
+#review-dialog textarea {
 	display: block;
 	width: 100%;
 	font: inherit;

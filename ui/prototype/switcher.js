@@ -121,14 +121,11 @@
 		const icon = { "Needs input": "!", Done: "✓", Working: "◔", Idle: "○" }[state];
 		return `<span class="activity-mark" aria-hidden="true" title="${state}">${icon ?? ""}</span>`;
 	}
-	const comment = $("sample-comment");
-	const commentText = comment.querySelector("textarea");
-	const sampleFile = "src/Modules/Tender/Components/TenderList.tsx";
 	const mixed = $("mixed-availability");
 	const views = [...document.querySelectorAll("#destinations [data-view]")];
 	const spaces = {};
 	for (const [name, issue] of Object.entries(defaults)) {
-		spaces[name] = { issue, last: "", locations: {}, prompts: {}, comment: "", ...load(name) };
+		spaces[name] = { issue, last: "", locations: {}, prompts: {}, ...load(name) };
 		if (spaces[name].issue === "30761-GeographicSearch") spaces[name].issue = defaults.bico2;
 	}
 	let current;
@@ -457,21 +454,29 @@
 		renderAgent();
 		renderRail();
 	};
-	function updateDraft() {
-		$("review-draft").hidden = !commentText.value.trim();
-	}
-	commentText.oninput = () => {
-		spaces[current].comment = commentText.value;
-		updateDraft();
-		save();
-	};
-	$("review-draft").onclick = () => {
-		if ($("scenario").value === "empty") $("scenario").value = "normal";
-		go(current, { file: sampleFile });
-		if (!comment.isConnected) document.querySelector('[data-mode="unified"]')?.click();
-		comment.open = true;
-		commentText.focus();
-	};
+	const review = window.forgeReview;
+	review.connect({
+		save,
+		navigate: (query) => go(current, query),
+		agents: () => agents.filter((agent) => agent.workspace === current),
+		submit(agent, message) {
+			agent.sent = message;
+			agent.state = "Working";
+			renderRail();
+			if (session === agent) renderAgent();
+			window.forgeFeedback.show({
+				id: "review-submitted",
+				text: `Review accepted by ${current} / ${agent.name} (simulated).`,
+				action: {
+					label: "Open agent",
+					run: () => {
+						window.forgeFeedback.clear("review-submitted");
+						openAgent(agent);
+					},
+				},
+			});
+		},
+	});
 	function renderShell() {
 		workspacePicker.hidePopover();
 		const params = new URLSearchParams(location.search);
@@ -483,9 +488,7 @@
 			$("workspace-name").textContent = current;
 			workspaceTrigger.setAttribute("aria-label", `Switch workspace: ${current}`);
 			workspaceTrigger.title = `/workspaces/${current}/newbicotender.ru`;
-			commentText.value = state.comment;
-			comment.open = Boolean(state.comment);
-			updateDraft();
+			review.resume(current, state);
 			pendingScenario = false;
 			$("issue-scenario").value = state.scenario ?? "selected";
 			$("fail-issue-save").checked = false;
@@ -525,6 +528,7 @@
 		const term = $("quick-filter").value.trim().toLowerCase();
 		const targets = [
 			...views,
+			$("review-draft"),
 			$("open-mr-dialog"),
 			$("open-commits-dialog"),
 			...$("server-list").querySelectorAll("[data-server]"),

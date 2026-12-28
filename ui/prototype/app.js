@@ -291,13 +291,13 @@
 			file.kind === "D" ? file.lines.filter(([sign]) => sign !== "+") : file.lines.filter(([sign]) => sign !== "-");
 		return visibleLines.map(([, code]) => code).join("\n");
 	}
-	function renderCodeLines(text) {
+	function renderCodeLines(text, start, side) {
 		return text
 			.replace(/\r\n?/g, "\n")
 			.split("\n")
 			.map(
 				(line, index) =>
-					`<div class="file-view-row"><span class="num">${index + 1}</span><span class="code">${escapeHtml(line)}</span></div>`,
+					`<div class="file-view-row" data-review-side="${side}" data-review-line="${index + start}"><span class="num">${index + start}</span><span class="code">${escapeHtml(line)}</span></div>`,
 			)
 			.join("");
 	}
@@ -553,8 +553,11 @@
 			.join("")}</h2>`;
 	}
 
-	const sampleComment = $("sample-comment");
 	function renderFile() {
+		renderSelection();
+		window.forgeReview.annotate(mode);
+	}
+	function renderSelection() {
 		renderSignals();
 		const active = comparison.read();
 		const synthetic =
@@ -609,6 +612,10 @@
 			? `<div class="rename-note">Renamed from <code>${escapeHtml(file.from)}</code></div>`
 			: "";
 		const viewText = fileViewText(file);
+		// Most fixtures reuse a patch excerpt as the raw file. Keep its coordinates consistent.
+		const start = file.kind === "M" ? 18 : 1;
+		const rawLines = () =>
+			renderCodeLines(viewText, file.content === undefined ? start : 1, file.kind === "D" ? "Base" : "Current");
 		const canToggleMode = !file.message || viewText !== null;
 		$("file-header").innerHTML =
 			`<div class="selected-file-bar">${pathHeader(file.path)}${synthetic}${canToggleMode ? `<div class="segments" aria-label="File view mode"><button data-mode="unified" class="${mode === "unified" ? "active" : ""}" aria-pressed="${mode === "unified"}">Unified</button><button data-mode="split" class="${mode === "split" ? "active" : ""}" aria-pressed="${mode === "split"}">Split</button><button data-mode="view" class="${mode === "view" ? "active" : ""}" aria-pressed="${mode === "view"}">View</button></div>` : ""}</div>`;
@@ -625,11 +632,11 @@
 				const body =
 					mdViewMode === "rendered"
 						? `<article class="markdown-body">${renderMarkdownHtml(viewText, file.path)}</article>`
-						: renderCodeLines(viewText);
+						: rawLines();
 				$("diff").innerHTML = `${renameNote}${deletedNotice}<div class="view-card">${toolbar}${body}</div>`;
 				return;
 			}
-			$("diff").innerHTML = `${renameNote}${deletedNotice}<div class="view-card">${renderCodeLines(viewText)}</div>`;
+			$("diff").innerHTML = `${renameNote}${deletedNotice}<div class="view-card">${rawLines()}</div>`;
 			return;
 		}
 		if (file.message) {
@@ -637,16 +644,21 @@
 				`${renameNote}<div class="empty"><strong>${synthetic ? "Preview unavailable" : `${kind} file`}</strong>${escapeHtml(file.message)}</div>`;
 			return;
 		}
-		let oldLine = 18,
-			newLine = 18;
+		let oldLine = start,
+			newLine = start;
 		const rows = file.lines.map(([sign, code]) => ({
 			sign,
 			code,
 			old: sign === "+" ? "" : oldLine++,
 			current: sign === "-" ? "" : newLine++,
 		}));
-		const row = (entry, side) =>
-			`<div class="code-row ${entry.sign === "+" ? "ins" : entry.sign === "-" ? "del" : ""}">${side ? `<span class="num">${side === "old" ? entry.old : entry.current}</span>` : `<span class="num">${entry.old}</span><span class="num">${entry.current}</span>`}<span class="sign">${escapeHtml(entry.sign)}</span><span class="code">${escapeHtml(entry.code)}</span></div>`;
+		const row = (entry, side) => {
+			const base = side === "old" || entry.sign === "-";
+			const line = base ? entry.old : entry.current;
+			const numbers = side ? [line] : [entry.old, entry.current];
+			const kind = entry.sign === "+" ? "ins" : entry.sign === "-" ? "del" : "";
+			return `<div class="code-row ${kind}" data-review-side="${base ? "Base" : "Current"}" data-review-line="${line}">${numbers.map((n) => `<span class="num">${n}</span>`).join("")}<span class="sign">${escapeHtml(entry.sign)}</span><span class="code">${escapeHtml(entry.code)}</span></div>`;
+		};
 		const body =
 			mode === "unified"
 				? rows.map((entry) => row(entry)).join("")
@@ -659,9 +671,6 @@
 						.join("")}</div></div>`;
 		$("diff").innerHTML =
 			`${renameNote}<div class="diff-card">${expandedContext ? '<div class="hunk">Context expanded</div>' : '<button class="context-button" id="context">↕ Reveal omitted context</button>'}${body}</div>`;
-		if (active.type === "working" && selected === "src/Modules/Tender/Components/TenderList.tsx") {
-			$("diff").querySelector(".code-row.ins").after(sampleComment);
-		}
 	}
 
 	function render() {

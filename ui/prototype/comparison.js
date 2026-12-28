@@ -154,7 +154,7 @@
 				[" ", "}"],
 			];
 			if (newer.has(key)) lines.push(["+", "export default ReviewToolbar;"]);
-			return { ...selection, files: [entry(repoPaths[repo], "M", lines)] };
+			return { ...selection, version: newer.has(key) ? 2 : 1, files: [entry(repoPaths[repo], "M", lines)] };
 		}
 		if (type === "git-commits") return resolveCommits(query);
 		if (type === "chunk-plan") {
@@ -199,6 +199,7 @@
 			...selection,
 			rootCommit,
 			moving: refs.some((ref) => ref === "master" || ref.startsWith("origin/master")),
+			version: newer.has(key) ? 2 : 1,
 			files:
 				mode === "range" && base === head
 					? []

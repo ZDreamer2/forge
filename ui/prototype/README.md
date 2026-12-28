@@ -11,7 +11,8 @@ Both modes use bundled assets and fictional workspace data; the page does not in
 
 ## Explore the demo
 
-- Start at [TenderList.tsx](./?file=src/Modules/Tender/Components/TenderList.tsx) over HTTP or select it in Changes. Type a comment on line 21, click `bico3 / Planner` in Agents, then click `bico` under Workspaces. The file and comment return, without restoring scroll position. Try the draft shortcut after switching views.
+- Start at [TenderList.tsx](./?file=src/Modules/Tender/Components/TenderList.tsx) over HTTP or select it in Changes. Hover the added line 21 and use **+**. Start typing, click `bico3 / Planner` in Agents, then click `bico` under Workspaces. The file and unfinished comment return. **Done**, Escape or Ctrl/Cmd+Enter collapses the note without sending it.
+- Add another comment in `EmptyState.tsx`, then open **Review** at the right of the view row. Edit either note, click its line to revisit the code, or add an overall request. **Copy review** copies one numbered message without clearing it. Choose a local recipient, **Send review**, then **Open agent** to inspect the simulated submission. Try `bico3 / Planner` as a blocked recipient in `bico3`, or `bico5` to draft without agents.
 - [Start in bico4](./?workspace=bico4&view=issue), collapse the sidebar and click **bico4** to the left of Refresh. Choose another workspace, then return to `bico4` from the same dropdown. Try the arrow keys and Enter, or Escape to cancel. The sidebar stays collapsed.
 - Workspaces show the highest-priority local agent activity, the largest outgoing commit count (`↑ 3`), and the issue name. Expand a counter to see only repositories with outgoing commits. The Git examples are fixtures; no remotes are queried. Click the workspace name or the issue name below it to resume that workspace. Narrow the sidebar to see long names truncate; hover to read the full issue name. Agents open specific simulated terminals. Switch local sessions to check unsent messages; Send only echoes the latest message in this demo and changes the fixture activity. `bico5` starts without an issue or agents.
 - In [#30740](./?workspace=bico4&view=issue), expand standalone chunk 13. In the [traveling library demo (#90001)](./?workspace=bico2&view=issue), expand chunks 01 and 02 to read longer notes. Switch to Markdown for the complete rendered document and back to Schema; the same chunks stay open. [Archived #30476](./?workspace=bico&view=issue) shows non-numeric reading order.
@@ -68,6 +69,7 @@ Core/Domain folders containing High files remain expanded while their Low-only b
 - `switcher.js`: workspace and session fixtures, view navigation, quick open and per-workspace resume.
 - `roadmap.js` and `roadmap.css`: roadmap schema, rendered document and diagnostics using simulated server results from `fixtures.js`.
 - `comparison.js`: source picker, URL selection and comparison fixtures.
+- `review.js` and `review.css`: line comments, workspace review draft, packet formatting and simulated delivery controls.
 - `feedback.js`: floating messages, announcements and timing.
 - `icons.js`: inline adaptations of local SVG assets.
 - `fonts/`: JetBrains Mono 2.304 and its license, `OFL.txt`.
@@ -75,7 +77,7 @@ Core/Domain folders containing High files remain expanded while their Low-only b
 
 ## Prototype limits
 
-All workspaces run in one page and reuse the same change fixtures. Roadmap fixtures simulate parsed results and diagnostics, not parsing or validation. Both views use the same fixture data. The roadmap for #30740 is a snapshot, and #30476 is adapted from an archive. Other documents and terminal output are fictional. Only one example comment is editable per workspace. Saved view locations, issue choices and drafts use `forge-demo:` keys in local storage when available. No agent, server switching, live status or submission API is connected.
+All workspaces run in one page and reuse the same change fixtures. Roadmap fixtures simulate parsed results and diagnostics, not parsing or validation. Both views use the same fixture data. The roadmap for #30740 is a snapshot, and #30476 is adapted from an archive. Other documents and terminal output are fictional. Review references use fixture line numbers, quotes and simulated snapshot labels, not real revision pins. Agent identities are workspace-local fixtures; the demo can illustrate a blocked send but not live eligibility checks or uncertain delivery. Saved view locations, issue choices and drafts use `forge-demo:` keys in local storage when available. No agent, server switching, live status or submission API is connected.
 
 Types, importance, guide composition, tree construction, and analysis signals are authored fixtures; the page does not implement the production server contract. Line counts, character deltas and excerpts are authored separately. Unavailable fixtures exercise presentation, not a finalized server policy for character units, content limits or decoding.
 

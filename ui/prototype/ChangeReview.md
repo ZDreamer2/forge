@@ -110,6 +110,25 @@ Long diff lines wrap in unified and split layouts, preserving indentation and br
 
 Filtering retains a meaningful selection even when hidden from the tree, with an explicit notice. Refresh retains meaningful navigation/presentation state and explains a disappeared selected file.
 
+## Multi-file review draft
+
+A developer reading a change can collect several observations before asking one local agent to act on them. Keep one unsent review per workspace across files, repositories and comparisons. Neither the file being read nor the agent being watched determines the scope or destination of an existing draft.
+
+### Collect and resume
+
+- Offer a comment on individual source lines in Unified, on either side of Split, and in raw View (including Markdown source and deleted-file baselines). Do not offer it on rendered Markdown, missing content or nontext summaries. Keep normal code selection and copying independent of commenting.
+- Preserve the exact comparison, observed revision where available, workspace-relative file, base/current side, line number and quoted source text. Identify synthetic plan content explicitly. Two sides with the same line number are distinct. Reopening the same reference edits its note.
+- Default to the after side for shared lines in Unified. Respect an explicit side in Split, removed lines and deleted-file baselines. Only mark the before side in the draft and outgoing message. Reserve ordinary `path:line` references for the after side so an agent reading Working Changes can open the file directly without mistaking an old line number for a live one. Retain the comparison even for after lines: historical and synthetic content need not match the checkout.
+- Include nonblank text in the draft as it is typed. Finishing the inline edit returns to reading; it never sends. Make collected comments visible at their lines and allow editing or removal. Preserve unfinished text, overall message and recipient through view and workspace switches and reloads. No scroll restoration is required.
+- Keep the workspace's comment count and a route to the draft available outside the file viewer, including with the sidebar closed. Keep the diff at its normal reading width while collecting feedback.
+
+### Check and send
+
+- Show all comments grouped by comparison and file, even if filtered out of the tree. Allow editing, removal and a jump back to each cited line. A jump restores its source and a suitable reading mode. If the original target cannot be established after changes, retain the quotation and explain the mismatch rather than silently attaching it to new code.
+- Allow one optional overall instruction. Copy the complete review as one readable message without clearing it, even without agents. Include the overall instruction once, then numbered comments with unambiguous source references and quotes. Require at least one comment; independent prompts belong in Agent.
+- Start with the first local agent in native order. Show the recipient and allow explicit changes. Bind to the actual session identity, not its name or position. Never substitute a different recipient if one disappears. Missing discovery or an unavailable recipient must not prevent drafting.
+- Send only the complete review, once, without opening a terminal first. Recheck the target before submitting. Working is not a rejection. On failure retain the draft; if delivery is uncertain, suggest checking the terminal before resending. Never retry automatically. Only accepted submission clears the submitted content. Offer a direct route to that agent without implying a turn started or finished.
+
 ## Rendering and prototype boundaries
 
 The intended renderer provides unified/split diffs through Pierre (`FileDiff`), full-file code and raw Markdown viewing through Pierre (`File`), and rendered Markdown preview through a safe read-only Markdown renderer (`react-markdown` with GFM and frontmatter support), with explicit explanations for binary, metadata-only, and other nontext changes. Full-file viewing remains read-only; in-browser editing is outside this design. The prototype illustrates only part of this behavior. Initial-load, retry, context-expansion failure, full-file loading, and refresh reconciliation remain application requirements whose full interaction design is not established by demo scenario switches.
