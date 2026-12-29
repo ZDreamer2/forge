@@ -21,7 +21,7 @@
 	white-space: pre-wrap;
 	padding-block: 6px;
 }
-.preview:hover {
+.preview:not([aria-disabled="true"]):hover {
 	background: #ebf4ef;
 }
 .preview:focus,
@@ -100,7 +100,17 @@
 		font-size: 11px;
 	}
 }
-.actions button:first-of-type:hover {
+.preview[aria-disabled="true"],
+.editor textarea:read-only {
+	background: #f0f3f1;
+	color: #57665e;
+	cursor: default;
+}
+.actions button:disabled {
+	opacity: 0.6;
+	cursor: not-allowed;
+}
+.actions button:first-of-type:enabled:hover {
 	color: #a33b35;
 	background: #fff0ed;
 }

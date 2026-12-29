@@ -635,7 +635,7 @@ function Canvas({
 	const [renderer, setRenderer] = useState<Renderer>();
 	const renderFailed = useRef(false);
 	const [container, setContainer] = useState<HTMLElement>();
-	const { enabled, slots, open, update, focus } = useFileComments(source);
+	const { enabled, locked, slots, open, update, focus } = useFileComments(source);
 	const latest = useRef({ source, expandable, onRequestContext, open });
 	const name = source.observation.path;
 	useLayoutEffect(() => {
@@ -753,6 +753,7 @@ function Canvas({
 						<div data-annotation-slot="" slot={slot}>
 							<InlineComment
 								comment={comment}
+								locked={locked}
 								open={() => open(comment.side, comment.line)}
 								update={(text, editing) => update(comment, text, editing)}
 							/>

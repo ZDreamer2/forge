@@ -48,7 +48,8 @@ Components:
 | Owner | Responsibility |
 | --- | --- |
 | WorkspaceReview | Composes shell, panes, QuickOpen and dialogs; owns filters, cross-pane selection/copy/command coordination, persisted layout/display preferences and coordinated Refresh |
-| WorkspaceSidebar | Sidebar and header workspace switcher, hub-ordered destinations, issue/outgoing details, activity marks and Agents list; owns `ServerHubData` and `WorkspaceAgentsData` |
+| WorkspaceSidebar | Sidebar and header workspace switcher, hub-ordered destinations, issue/outgoing details, activity marks and Agents list; owns `ServerHubData` |
+| WorkspaceNotices | Dismissible floating stack for persistence, citation, clipboard and submission feedback across views |
 | QuickOpen | Filters views and registered workspaces via `WorkspaceSidebarApi` |
 | CurrentIssue | Active server's issue directory, absent/unavailable/stale state and chooser UI |
 | ComparisonPicker | Comparison bar above review panes, plan catalog and MR/Commits dialogs |
@@ -64,7 +65,8 @@ Owned DataLibs (`WorkspaceReview/Lib/`):
 | Owner | Responsibility |
 | --- | --- |
 | WorkspaceData | Workspace identity and repository-context reads, independent retry and freshness |
-| ReviewDraftData | Browser-owned comments and optional overall instruction, anchor matching, grouped outgoing message format and single-tab persistence per verified workspace root |
+| ReviewDraftData | Browser-owned review round, anchor matching, grouped outgoing message, submission lifecycle and single-tab persistence per verified workspace root |
+| WorkspaceAgentsData | Workspace discovery, passive local recipient observation and one-shot local submission |
 | LocalConfigurationData | Serialized reload/issue-write admission, per-concern reconciliation and freshness |
 | CurrentIssueData | Accepted current-issue reads, fresh chooser reads and acknowledged writes |
 | ChunkPlansData | Current-issue catalog reads with captured issue identity, cancellation and retirement |
@@ -138,7 +140,7 @@ switcher, polling, Refresh and Quick Open available.
   settled header, catalog and documents without reloading configuration or
   retargeting comparisons; local writes take precedence over overlapping
   observations, and failures stay independent of hub reachability.
-- `WorkspaceAgentsData` (owned by `WorkspaceSidebar`) polls local discovery (2s) and
+- `WorkspaceNavigationScope` uses `WorkspaceAgentsData` to poll local discovery (2s) and
   cross-workspace aggregate activity (5s) in visible tabs independently of Refresh,
   hub inspection and summaries so slow peers cannot delay local data. Aggregate
   `current` replaces local data only when absent or `observedAt` is strictly newer.
@@ -241,7 +243,22 @@ switcher, polling, Refresh and Quick Open available.
 - The view bar opens `WorkspaceReview`'s `ReviewDialog` across destinations. It
   groups the live draft by comparison, observed revision and canonical file, not
   by visible tree rows. Empty editors survive only in the open dialog and block
-  copying. Copy requires a comment and never clears the draft.
+  copying and sending. Both actions require a comment and use the same displayed
+  order. Copy works without discovery and never clears the draft.
+- The dialog observes the local result of the existing discovery queries without
+  polling or exposing peers. A nonempty review defaults to the first local agent
+  in native order. Its persisted core ID and terminal address survive renames,
+  reordering and disappearance; a missing recipient requires explicit replacement.
+- Submission belongs to the workspace, not the dialog. It locks edits without
+  rebuilding Pierre or preventing citation focus. The store rechecks the checkout
+  with an uncached workspace read because the server at the page's origin can
+  change independently of agent polling. Failure stops dispatch; a mismatch
+  suspends the draft. This check is not atomic with the subsequent POST.
+  Before that single POST the store saves an in-flight marker. Acceptance clears the round; refusal retains it.
+  A lost response or a marker on return means uncertain delivery, never automatic
+  replay. The warning survives until acknowledged, edited or superseded by a new
+  attempt. `WorkspaceNotices` shows progress and unseen outcomes outside the dialog
+  without resizing the reading area.
 - `WorkspaceReview` binds the draft to the canonical workspace root. Early edits
   merge on first bind. Storage failures leave the draft in memory with a warning;
   unread storage is never overwritten. A checkout change suspends the draft until
@@ -253,7 +270,7 @@ switcher, polling, Refresh and Quick Open available.
   Pierre receives coordinates only. React owns keyed light-DOM portals in the
   annotation slots, so typing does not rebuild code or reset expanded context.
   Line numbers share one keyboard tab stop; code selection remains independent.
-- Opening or copying a draft does not load cited files. The dialog combines cached
+- Opening, copying or sending a draft does not load cited files. The dialog combines cached
   analyses with the active observation exposed by `SelectionViewerApi`. Missing
   evidence (such as omitted context) is not evidence that the source changed.
 - A citation navigates directly to the file, bypassing remembered paths without

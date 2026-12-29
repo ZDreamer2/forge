@@ -1,12 +1,25 @@
 // @vitest-environment jsdom
-import type { AnalysisWireNode, GitLabMrIdentity, WorkspaceAnalysis } from "@forge/api-contract";
+import type {
+	AnalysisWireNode,
+	GitLabMrIdentity,
+	WorkspaceAgent,
+	WorkspaceAgents,
+	WorkspaceAnalysis,
+} from "@forge/api-contract";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { createTestSuiteLifecycle } from "@zdreamer/forge-ts-react-frontend/testing";
 import { http } from "msw";
 import { expect, it, vi } from "vitest";
 import App from "../App";
-import { fileContentHandler, fileHandler, fileObservation, reviewContextHandlers } from "../Lib/Testing/Testing";
+import {
+	crossWorkspaceAgentsResult,
+	fileContentHandler,
+	fileHandler,
+	fileObservation,
+	reviewContextHandlers,
+	workspaceAgentsResult,
+} from "../Lib/Testing/Testing";
 
 vi.mock(
 	"../Components/WorkspaceReview/Components/SelectionViewer/Components/FileDiff/Internal/pierreRenderer",
@@ -18,10 +31,12 @@ vi.mock("../Components/WorkspaceReview/Components/MarkdownPreview/Internal/codeH
 
 const suite = createTestSuiteLifecycle({
 	browser: { documentAttributes: ["data-mantine-color-scheme"] },
-	beforeCancel: [() => cleanup(), () => vi.restoreAllMocks()],
+	beforeCancel: [() => cleanup(), () => vi.useRealTimers(), () => vi.restoreAllMocks(), () => vi.unstubAllGlobals()],
 	runCleanup: (finish) => act(finish),
 });
 const workspaceUrl = "http://localhost/api/workspace";
+const agentsUrl = `${workspaceUrl}/agents`;
+const sendUrl = `${agentsUrl}/send`;
 const analysisUrl = "http://localhost/api/changes/analysis";
 const fileUrl = "http://localhost/api/changes/file";
 const draftKey = "forge-workspace-review-draft:v1:/fixture";
@@ -86,10 +101,17 @@ function open(search = "?path=app.ts") {
 	history.replaceState({}, "", `/${search}`);
 	render(<App queryClient={suite.createQueryClient()} env="test" />);
 }
-function saved(): { id: string; text: string }[] {
+function savedDraft(): {
+	comments: { id: string; text: string }[];
+	recipient?: typeof destination;
+	pendingSend?: typeof pendingSend;
+} {
 	const value = localStorage.getItem(draftKey);
 	if (!value) throw new Error("Expected a persisted workspace draft");
-	return JSON.parse(value).comments;
+	return JSON.parse(value);
+}
+function saved() {
+	return savedDraft().comments;
 }
 const button = (name: string | RegExp) => screen.getByRole("button", { name });
 const editor = (name = current) => screen.getByRole("textbox", { name });
@@ -101,6 +123,14 @@ const trigger = () =>
 	within(screen.getByRole("navigation", { name: "Workspace views" })).getByRole("button", { name: "Review" });
 const review = () => within(screen.getByRole("dialog", { name: "Review draft" }));
 const copyReview = () => review().getByRole("button", { name: "Copy review" });
+const recipient = () => review().getByRole("combobox", { name: "Recipient" });
+const sendReview = () => review().getByRole("button", { name: "Send review" });
+const uncertain = /check the terminal before resending/i;
+const primary: WorkspaceAgent = { address: "t1", tabId: "one", tabName: "Build", kind: "Pi", state: "idle" };
+const reviewer: WorkspaceAgent = { address: "t2", tabId: "two", tabName: "Plan", kind: "Pi", state: "working" };
+const blocked: WorkspaceAgent = { address: "t3", tabId: "three", tabName: "Check", kind: null, state: "blocked" };
+const destination = { coreId: "local-core", address: reviewer.address };
+const pendingSend = { ...destination, tabName: reviewer.tabName };
 const instruction = () => review().getByRole("textbox", { name: "Overall instruction" });
 const jumpError = /Could not jump/i;
 const stale = /Source changed/i;
@@ -409,9 +439,12 @@ it("groups filtered and synthetic citations, keeps blank rows stable and copies 
 	expect(screen.queryByRole("button", { name: "Select app.ts" })).toBeNull();
 	expect(trigger()).toHaveTextContent("4");
 	await user.click(trigger());
+	expect(recipient()).toBeDisabled();
+	expect(sendReview()).toBeDisabled();
 	const first = review().getByDisplayValue("before");
 	await user.clear(first);
 	expect(saved()).toHaveLength(3);
+	expect(review().getByText(/before copying or sending/i)).toBeVisible();
 	expect(copyReview()).toBeDisabled();
 	expect(review().getByRole("button", { name: jumpBefore })).toBeDisabled();
 	await user.type(first, "rename");
@@ -466,6 +499,292 @@ it("groups filtered and synthetic citations, keeps blank rows stable and copies 
 	expect(screen.queryByRole("dialog")).toBeNull();
 	expect(trigger()).not.toHaveFocus();
 	expect(trigger()).toHaveTextContent("•");
+});
+
+it("binds only local terminals after identity, retaining a rewritten note's recipient through live changes", async () => {
+	const network = serve();
+	const user = userEvent.setup();
+	const workspace = network.deferResponse();
+	const agents = [
+		{ ...primary, tabName: reviewer.tabName },
+		reviewer,
+		{ ...primary, address: "t4", tabName: "Inspect" },
+		blocked,
+	];
+	const peer = {
+		id: "peer",
+		name: "Other",
+		url: "http://localhost:4301/",
+		status: "available",
+		observation: workspaceAgentsResult([{ ...reviewer, tabName: "Peer only" }], "remote-core"),
+		error: null,
+	} as const;
+	let observation: WorkspaceAgents = workspaceAgentsResult(agents);
+	const local = vi.fn(() => Response.json(observation));
+	const cross = vi.fn(() => Response.json(crossWorkspaceAgentsResult([peer], observation)));
+	network.use(
+		http.get(workspaceUrl, ({ request }) => workspace.handle(request)),
+		http.get(agentsUrl, local),
+		http.get("http://localhost/api/workspaces/agents", cross),
+	);
+	// Drive TanStack Query's polling intervals only; user events, React and MSW stay on real time.
+	vi.spyOn(document, "visibilityState", "get").mockReturnValue("visible");
+	vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+	async function poll(next: WorkspaceAgents) {
+		observation = next;
+		await act(() => vi.advanceTimersByTimeAsync(2_000));
+	}
+	localStorage.setItem(
+		draftKey,
+		JSON.stringify({ version: 1, comments: [afterNote], overallMessage: "", recipient: destination }),
+	);
+	open();
+	await screen.findByText("Peer only");
+	await user.click(await screen.findByRole("button", { name: current }));
+	await user.keyboard("early{Escape}");
+	await user.click(trigger());
+	expect(recipient()).toBeDisabled();
+	expect(sendReview()).toBeDisabled();
+	expect(local).toHaveBeenCalledTimes(1);
+	expect(cross).toHaveBeenCalledTimes(1);
+	await user.clear(review().getByDisplayValue("early"));
+	await act(async () => workspace.release(identity()));
+	const selected = "Plan (t2) · Pi · Working";
+	await waitFor(() => expect(recipient()).toHaveDisplayValue(selected));
+	expect(
+		review()
+			.getAllByRole("option")
+			.map((option) => option.textContent),
+	).toEqual(["Plan (t1) · Pi · Idle", selected, "Inspect (t4) · Pi · Idle", "Check · Needs input"]);
+	expect(sendReview()).toBeEnabled();
+	const note = review().getByDisplayValue(afterNote.text);
+	await user.clear(note);
+	// The temporary blank superseded by hydration must not reappear beside the new one.
+	expect(review().getAllByRole("textbox", { name: /^Comment on/ })).toHaveLength(1);
+	expect(recipient()).toBeDisabled();
+	await user.type(note, "rewrite");
+	expect(recipient()).toHaveDisplayValue(selected);
+	await user.keyboard("{Escape}");
+	await user.click(button(current));
+	await user.clear(editor());
+	await user.keyboard("again");
+	expect(savedDraft().recipient).toEqual(destination);
+	for (const abandon of ["Remove", "Done"]) {
+		await user.clear(editor());
+		await user.click(button(abandon));
+		await user.click(button(current));
+		await user.keyboard("new");
+		await user.click(trigger());
+		expect(recipient()).toHaveDisplayValue("Plan (t1) · Pi · Idle");
+		await user.selectOptions(recipient(), review().getByRole("option", { name: selected }));
+		expect(savedDraft().recipient).toEqual(destination);
+		if (abandon === "Remove") await user.click(button("Close review"));
+	}
+
+	const renamedAgent = { ...reviewer, tabName: "Renamed" };
+	await poll(workspaceAgentsResult([renamedAgent, primary]));
+	await waitFor(() => expect(recipient()).toHaveDisplayValue("Renamed · Pi · Working"));
+	await poll(workspaceAgentsResult([primary]));
+	await waitFor(() => expect(recipient()).toHaveValue(""));
+	expect(review().getByRole("option", { selected: true })).toBeDisabled();
+	expect(recipient()).toBeEnabled();
+	expect(sendReview()).toBeDisabled();
+	await poll(workspaceAgentsResult([renamedAgent, primary], "replacement-core"));
+	await review().findByRole("option", { name: /Renamed/ });
+	expect(recipient()).toHaveValue("");
+	expect(sendReview()).toBeDisabled();
+	expect(savedDraft().recipient).toEqual(destination);
+	await poll({ status: "core_unavailable", observedAt: observation.observedAt, diagnostic: "Core offline" });
+	await waitFor(() => expect(recipient()).toBeDisabled());
+	expect(sendReview()).toBeDisabled();
+	await user.click(copyReview());
+	expect(await review().findByText(/review copied/i)).toBeVisible();
+
+	// A different checkout starts serving the same origin while the mounted page still identifies /fixture.
+	await poll(workspaceAgentsResult([renamedAgent], "replacement-core"));
+	await user.selectOptions(recipient(), await review().findByRole("option", { name: /Renamed/ }));
+	const draft = savedDraft();
+	const post = vi.fn(() => Response.error());
+	network.use(
+		http.post(sendUrl, post),
+		http.get(workspaceUrl, () => identity("/other")),
+	);
+	await user.click(sendReview());
+	expect(await review().findByText(/reload to resume/i)).toBeVisible();
+	expect(sendReview()).toBeDisabled();
+	expect(savedDraft()).toEqual(draft);
+	expect(post).not.toHaveBeenCalled();
+});
+
+it("locks one workspace send across jumps and views, then surfaces only unacknowledged outcomes", async () => {
+	const network = serve();
+	const user = userEvent.setup();
+	const copy = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue();
+	const pending = network.deferResponse();
+	const file = fileObservation({ ...source, statistics: { added: 2, removed: 1, binary: false } }, analysis);
+	network.use(
+		http.get(fileUrl, () => Response.json(file)),
+		http.get(agentsUrl, () => Response.json(workspaceAgentsResult([primary, reviewer, blocked]))),
+		http.post(sendUrl, ({ request }) => pending.handle(request), { once: true }),
+	);
+	vi.stubGlobal("innerWidth", 1000);
+	const second = { ...afterNote, id: "second", line: 2, quote: "new app.ts 1", text: "second", editing: true };
+	seed(afterNote, second);
+	open();
+	const inline = await screen.findByRole("textbox", { name: "Comment on L2" });
+	await user.click(button(before));
+	const blank = editor(renamed);
+	await user.click(trigger());
+	await user.selectOptions(recipient(), await review().findByRole("option", { name: /Plan/ }));
+	// Restoring the first note appends it in storage, but both actions must use the visible order.
+	const first = review().getByDisplayValue("after");
+	await user.clear(first);
+	expect(sendReview()).toBeDisabled();
+	await user.type(first, "first");
+	await user.type(instruction(), "Check");
+	await user.click(copyReview());
+	await review().findByText(/review copied/i);
+	const message = copy.mock.calls[0]?.[0];
+	expect(message).toMatch(/Check.*1\. app\.ts:1.*first.*2\. app\.ts:2.*second/s);
+	await user.click(sendReview());
+	await waitFor(() => expect(pending.request).toBeDefined());
+	expect(await pending.request?.clone().json()).toEqual({ ...destination, text: message });
+	expect(savedDraft().pendingSend).toEqual(pendingSend);
+	expect(review().getByRole("button", { name: /sending/i })).toBeDisabled();
+	expect(recipient()).toBeDisabled();
+	await user.type(instruction(), "!");
+	await user.type(first, "!");
+	expect(instruction()).toHaveValue("Check");
+	expect(first).toHaveValue("first");
+	expect(review().getAllByRole("button", { name: /^Remove comment/ })[0]).toBeDisabled();
+	expect(blank).not.toBeInTheDocument();
+	expect(inline).toHaveAttribute("readonly");
+	expect(screen.queryByRole("button", { name: "Dismiss review notice" })).toBeNull();
+
+	await user.click(review().getByRole("button", { name: jumpCurrent }));
+	const preview = () => button(/Draft.*L1.*first/);
+	await waitFor(() => expect(preview()).toHaveFocus());
+	expect(preview()).toHaveAttribute("aria-disabled", "true");
+	await user.click(preview());
+	await user.click(button(before));
+	expect(screen.queryByRole("textbox", { name: current })).toBeNull();
+	expect(screen.queryByRole("textbox", { name: renamed })).toBeNull();
+	await jump(user, /Jump to .*L2/);
+	await waitFor(() => expect(editor("Comment on L2")).toHaveFocus());
+	expect(editor("Comment on L2")).toHaveAttribute("readonly");
+	await user.keyboard("!{Control>}{Enter}{/Control}{Escape}");
+	expect(editor("Comment on L2")).toHaveValue("second");
+	expect(button("Remove")).toBeDisabled();
+	expect(button("Done")).toBeDisabled();
+	expect(screen.getByText(/sending/i)).toBeVisible();
+	await user.click(button("Issue"));
+	await screen.findByText(/Choose an issue/);
+	expect(screen.getByText(/sending/i)).toBeVisible();
+	await user.click(button("Dismiss review notice"));
+	expect(screen.queryByText(/sending/i)).toBeNull();
+	await user.click(trigger());
+	expect(review().getByRole("button", { name: /sending/i })).toBeDisabled();
+	await user.click(button("Close review"));
+	expect(screen.queryByText(/sending/i)).toBeNull();
+	expect(pending.request?.signal.aborted).toBe(false);
+	await act(async () => pending.release(Response.json({ status: "accepted", ...destination, tabName: "Live" })));
+	expect(await screen.findByText("Sent to Live.")).toBeVisible();
+	expect(localStorage.getItem(draftKey)).toBeNull();
+	expect(trigger()).not.toHaveTextContent(/\d|•/);
+	await user.click(button("Dismiss review notice"));
+	expect(screen.queryByText("Sent to Live.")).toBeNull();
+
+	await user.click(button("Changes"));
+	await user.click(await screen.findByRole("button", { name: current }));
+	await user.keyboard("retry");
+	await user.click(trigger());
+	network.use(http.get(workspaceUrl, () => Response.error(), { once: true }));
+	await user.click(sendReview());
+	expect(await review().findByText(/could not verify the workspace/i)).toBeVisible();
+	expect(savedDraft()).not.toHaveProperty("pendingSend");
+	await user.selectOptions(recipient(), review().getByRole("option", { name: /Check · Needs input/ }));
+	const diagnostic = "Resolve the prompt in the terminal.";
+	network.use(http.post(sendUrl, () => Response.json({ status: "rejected", reason: "blocked", diagnostic })));
+	await user.click(sendReview());
+	expect(await review().findByText(/Resolve the prompt/)).toBeVisible();
+	expect(review().getByDisplayValue("retry")).toBeEnabled();
+	expect(savedDraft()).not.toHaveProperty("pendingSend");
+	await user.keyboard("{Escape}");
+	expect(screen.queryByText(/Resolve the prompt/)).toBeNull();
+	await user.click(trigger());
+	expect(recipient()).toHaveDisplayValue("Check · Needs input");
+	expect(review().queryByText(/Resolve the prompt/)).toBeNull();
+	network.use(
+		http.post(sendUrl, () =>
+			Response.json({ status: "accepted", coreId: destination.coreId, address: blocked.address, tabName: "Check" }),
+		),
+	);
+	await user.click(sendReview());
+	expect(await review().findByText("Sent to Check.")).toBeVisible();
+	expect(localStorage.getItem(draftKey)).toBeNull();
+	await user.click(button("Close review"));
+	expect(screen.queryByText("Sent to Check.")).toBeNull();
+
+	network.use(http.post(sendUrl, () => Response.error()));
+	await user.click(button(current));
+	await user.keyboard("keep");
+	await user.click(trigger());
+	await user.click(sendReview());
+	await review().findByText(uncertain);
+	await user.click(copyReview());
+	expect(await review().findByText(/review copied/i)).toBeVisible();
+	expect(review().getByText(uncertain)).toBeVisible();
+	expect(savedDraft().pendingSend).toMatchObject({ address: primary.address });
+	await user.keyboard("{Escape}");
+	copy.mockRejectedValueOnce(new Error("denied"));
+	await user.click(button("Copy app.ts"));
+	const failure = await screen.findByText(/Could not copy path/);
+	const notice = screen.getByText(uncertain);
+	await user.click(button("Show sidebar"));
+	expect(notice.closest("[inert]")).not.toBeNull();
+	expect(failure.closest("[inert]")).not.toBeNull();
+	await user.keyboard("{Escape}");
+	expect(notice.closest("[inert]")).toBeNull();
+	await user.click(button("Dismiss"));
+	expect(failure).not.toBeInTheDocument();
+	expect(notice).toBeVisible();
+	await user.click(trigger());
+	await user.click(review().getByRole("button", { name: "Dismiss" }));
+	expect(screen.queryByText(uncertain)).toBeNull();
+	expect(savedDraft()).not.toHaveProperty("pendingSend");
+	expect(review().getByDisplayValue("keep")).toBeEnabled();
+});
+
+it("restores an interrupted send unlocked and keeps its warning across unchanged inline edits and reload", async () => {
+	const network = serve();
+	const user = userEvent.setup();
+	network.use(http.get(agentsUrl, () => Response.json(workspaceAgentsResult([primary, reviewer]))));
+	localStorage.setItem(
+		draftKey,
+		JSON.stringify({ version: 1, comments: [afterNote], overallMessage: "", recipient: destination, pendingSend }),
+	);
+	open();
+	await screen.findByText(uncertain);
+	await user.click(trigger());
+	await waitFor(() => expect(sendReview()).toBeEnabled());
+	expect(recipient()).toHaveDisplayValue("Plan · Pi · Working");
+	expect(review().getByDisplayValue("after")).toBeEnabled();
+	expect(review().getByText(uncertain)).toBe(screen.getByText(uncertain));
+	expect(screen.queryByRole("button", { name: "Dismiss review notice" })).toBeNull();
+	await user.keyboard("{Escape}");
+	await user.click(await screen.findByRole("button", { name: /Draft.*after/ }));
+	expect(editor()).not.toHaveAttribute("readonly");
+	await user.click(button("Done"));
+	expect(screen.getByText(uncertain)).toBeVisible();
+	expect(savedDraft().pendingSend).toEqual(pendingSend);
+	cleanup();
+	open();
+	await screen.findByText(uncertain);
+	await user.click(await screen.findByRole("button", { name: /Draft.*after/ }));
+	await user.keyboard("{End}!");
+	expect(screen.queryByText(uncertain)).toBeNull();
+	expect(savedDraft()).not.toHaveProperty("pendingSend");
+	expect(saved()).toMatchObject([{ text: "after!" }]);
 });
 
 it("lands on editors and previews across modes, hydrates omitted lines and falls back only to a readable side", async () => {
@@ -706,4 +1025,10 @@ it("uses active text and cached pins to flag stale citations without fetching fi
 	await screen.findByRole("heading", { name: "Revised guide" });
 	await checkStale(3);
 	expect(copy).toHaveBeenLastCalledWith(expect.stringContaining("> # Previous guide\nrestore"));
+	await user.click(review().getByRole("button", { name: jumpDeleted }));
+	expect(await screen.findByText(jumpError)).toBeVisible();
+	await user.click(trigger());
+	await user.click(review().getByRole("button", { name: /Remove comment on gone.md/ }));
+	await user.click(button("Close review"));
+	expect(screen.queryByText(jumpError)).toBeNull();
 });

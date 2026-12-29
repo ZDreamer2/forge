@@ -2,9 +2,11 @@ import type { ServerHubAvailability, WorkspaceSummary } from "@forge/api-contrac
 import { ActionIcon, Popover, Tooltip } from "@mantine/core";
 import { createContext, type ReactNode, type Ref, useContext, useRef, useState } from "react";
 import emblem from "../../Internal/Assets/forge-emblem.svg";
+import { activity } from "../../Internal/agentActivity";
 import type { HostMode } from "../../Internal/comparisonSelection";
+import { useWorkspaceAgents } from "../../Lib/WorkspaceAgentsData/WorkspaceAgentsData";
 import { useWorkspaceSummaries } from "../../Lib/WorkspaceSummariesData/WorkspaceSummariesData";
-import { activity, sidebarAgents, workspaceActivity } from "./Internal/agents";
+import { sidebarAgents, workspaceActivity } from "./Internal/agents";
 import {
 	availabilityText,
 	baseUrl,
@@ -16,7 +18,6 @@ import {
 	resumeUrl,
 } from "./Internal/destination";
 import type { useServerHubSelection } from "./Lib/ServerHubData/ServerHubData";
-import { useWorkspaceAgents } from "./Lib/WorkspaceAgentsData/WorkspaceAgentsData";
 import styles from "./WorkspaceSidebar.module.css";
 
 type NavigationProps = {

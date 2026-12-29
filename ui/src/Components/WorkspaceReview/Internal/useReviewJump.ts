@@ -4,7 +4,7 @@ import type { ReviewComment, ReviewDraftStore } from "../Lib/ReviewDraftData/Rev
 import { comparisonIdentity, sameHistoricalPin } from "./comparisonSelection";
 
 type Jump = { comment: ReviewComment; occurrence: number; address: string | undefined };
-type Notice = { error: string; address: string | undefined };
+type Notice = { error: string; address: string | undefined; commentId: string };
 
 export function useReviewJump(
 	store: ReviewDraftStore,
@@ -24,9 +24,10 @@ export function useReviewJump(
 	const jump = state && "comment" in state ? state : undefined;
 	const notice = state && "error" in state ? state : undefined;
 	const removed = useSyncExternalStore(store.subscribe, () => {
-		if (!jump) return false;
+		const cited = jump?.comment.id ?? notice?.commentId;
+		if (!cited) return false;
 		const draft = store.getSnapshot();
-		return draft.suspended || !draft.comments.some(({ id }) => id === jump.comment.id);
+		return draft.suspended || !draft.comments.some(({ id }) => id === cited);
 	});
 	function cancel() {
 		setState(undefined);
@@ -34,10 +35,10 @@ export function useReviewJump(
 	function resolve(occurrence: number, error?: string) {
 		setState((current) => {
 			if (!current || !("occurrence" in current) || current.occurrence !== occurrence) return current;
-			return error ? { error, address: target.address } : undefined;
+			return error ? { error, address: target.address, commentId: current.comment.id } : undefined;
 		});
 	}
-	if (notice && notice.address !== target.address) cancel();
+	if (notice && (removed || notice.address !== target.address)) cancel();
 	let request: Jump | undefined;
 	if (jump) {
 		const { comment } = jump;

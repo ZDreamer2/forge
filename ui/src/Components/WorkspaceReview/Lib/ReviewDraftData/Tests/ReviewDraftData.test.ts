@@ -1,3 +1,5 @@
+import type { WorkspaceAgentSendResult } from "@forge/api-contract";
+import { createTestSuiteLifecycle } from "@zdreamer/forge-ts-react-frontend/testing";
 import { expect, it, vi } from "vitest";
 import {
 	createReviewDraftStore,
@@ -8,7 +10,19 @@ import {
 	reviewLocationLabel,
 } from "../ReviewDraftData";
 
+const suite = createTestSuiteLifecycle();
 const key = "forge-workspace-review-draft:v1:/a";
+const recipient = { coreId: "core", address: "t3" };
+const other = { coreId: "another", address: "t3" };
+const pendingSend = { ...recipient, tabName: "Review" };
+const accepted = { status: "accepted", ...recipient, tabName: "Renamed" } as const;
+const rejected = { status: "rejected", reason: "blocked", diagnostic: "Needs input." } as const;
+const uncertain = {
+	status: "uncertain",
+	diagnostic: "Delivery is uncertain. Check the terminal before resending.",
+} as const;
+const interruption = `Review (t3): ${uncertain.diagnostic}`;
+const currentRoot = async () => "/a";
 const note: ReviewComment = {
 	id: "note",
 	comparison: { kind: "working-changes" },
@@ -30,10 +44,15 @@ const rootCommit = {
 	pin: { kind: commit.kind, repository: "app", base: null, head: "first" },
 };
 
-function storageWith(comments: unknown[] = [], overallMessage?: string) {
-	const records = new Map([[key, JSON.stringify({ version: 1, comments, overallMessage })]]);
+function storageWith(
+	comments: unknown[] = [],
+	overallMessage?: string,
+	fields: { recipient?: unknown; pendingSend?: unknown } = {},
+) {
+	const records = new Map([[key, JSON.stringify({ version: 1, comments, overallMessage, ...fields })]]);
 	return {
 		records,
+		saved: () => JSON.parse(records.get(key) ?? "null"),
 		getItem: vi.fn((name: string) => records.get(name) ?? null),
 		setItem: vi.fn((name: string, value: string) => records.set(name, value)),
 		removeItem: vi.fn((name: string) => records.delete(name)),
@@ -258,6 +277,274 @@ it("suspends projection and storage permanently on a checkout change, even after
 	expect(storage.setItem).not.toHaveBeenCalled();
 	expect(storage.removeItem).not.toHaveBeenCalled();
 });
+
+it("keeps a recipient for one nonempty round, including an instruction alone, but sends only comments", async () => {
+	const storage = storageWith([], " \n", { recipient, pendingSend });
+	const send = vi.fn(async () => accepted);
+	const store = createReviewDraftStore(storage, send);
+	store.bind("/a");
+	store.setRecipient(recipient);
+	expect(store.getSnapshot().recipient).toBeUndefined();
+	expect(store.getSnapshot().submission.status).toBe("idle");
+	expect(storage.setItem).not.toHaveBeenCalled();
+	store.upsert(note);
+	await store.submit("Review", "Review");
+	store.setRecipient(recipient);
+	store.setOverallMessage("Check tests");
+	store.remove(note.id);
+	await store.submit("Check tests", "Review");
+	expect(send).not.toHaveBeenCalled();
+	expect(storage.saved()).toEqual({ version: 1, comments: [], overallMessage: "Check tests", recipient });
+	const restored = createReviewDraftStore(storage);
+	restored.bind("/a");
+	expect(restored.getSnapshot().recipient).toEqual(recipient);
+	restored.setOverallMessage(" ");
+	expect(restored.getSnapshot().recipient).toBeUndefined();
+	expect(storage.records.has(key)).toBe(false);
+	restored.upsert(note);
+	restored.setRecipient(other);
+	restored.upsert({ ...note, text: "" });
+	expect(restored.getSnapshot().recipient).toBeUndefined();
+});
+
+it("ignores malformed optional delivery fields without dropping the saved comments", () => {
+	const storage = storageWith([note], "", {
+		recipient: { ...recipient, address: " " },
+		pendingSend: { ...pendingSend, tabName: null },
+	});
+	const store = createReviewDraftStore(storage);
+	store.bind("/a");
+	expect(store.getSnapshot().recipient).toBeUndefined();
+	expect(store.getSnapshot()).toMatchObject({ comments: [note], submission: { status: "idle" } });
+});
+
+it("merges early edits without sending before identity or acknowledging a stored interruption", async () => {
+	const storage = storageWith([note], "Saved", { recipient, pendingSend });
+	const send = vi.fn(async () => accepted);
+	const store = createReviewDraftStore(storage, send);
+	store.upsert(historical);
+	store.setRecipient(recipient);
+	expect(store.getSnapshot()).toMatchObject({ bound: false, recipient, submission: { status: "idle" } });
+	await store.submit("Not yet", "Review");
+	store.bind("/a");
+	expect(send).not.toHaveBeenCalled();
+	expect(store.getSnapshot()).toMatchObject({
+		bound: true,
+		sending: false,
+		comments: [note, historical],
+		recipient,
+		submission: { status: "uncertain", message: interruption },
+	});
+	expect(storage.saved()).toMatchObject({ comments: [note, historical], recipient, pendingSend });
+});
+
+function deferredSend() {
+	return suite.defer<WorkspaceAgentSendResult>({
+		label: "submit review",
+		unfinished: { type: "resolve", value: uncertain },
+	});
+}
+
+it("locks the submitted draft before dispatch, sends once and clears only after acceptance", async () => {
+	const storage = storageWith([note], "Instruction", { recipient });
+	const response = deferredSend();
+	const send = vi.fn(() => response.promise);
+	const store = createReviewDraftStore(storage, send, currentRoot);
+	store.bind("/a");
+	const text = " Review · Проект\n\n1. Note\n";
+	const submitted = store.submit(text, pendingSend.tabName);
+	const locked = store.getSnapshot();
+	expect(locked).toMatchObject({
+		sending: true,
+		submission: { status: "sending", message: "Sending review to Review…" },
+	});
+	store.bind("/a");
+	store.setRecipient(other);
+	store.remove(note.id);
+	store.upsert(historical);
+	store.setOverallMessage("changed");
+	store.dismissSubmission();
+	const duplicate = store.submit("duplicate", "Other");
+	expect(store.getSnapshot()).toBe(locked);
+	expect(storage.getItem).toHaveBeenCalledExactlyOnceWith(key);
+	await vi.waitFor(() => expect(send).toHaveBeenCalledTimes(1));
+	expect(storage.setItem).toHaveBeenCalledBefore(send);
+	expect(storage.saved()).toMatchObject({ comments: [note], overallMessage: "Instruction", recipient, pendingSend });
+	expect(send).toHaveBeenCalledExactlyOnceWith({ ...recipient, text });
+	response.resolve(accepted);
+	await Promise.all([submitted, duplicate]);
+	expect(storage.records.has(key)).toBe(false);
+	expect(store.getSnapshot()).toMatchObject({
+		sending: false,
+		comments: [],
+		overallMessage: "",
+		submission: { status: "accepted", message: "Sent to Renamed." },
+	});
+	expect(store.getSnapshot().recipient).toBeUndefined();
+	const outcome = store.getSnapshot().submission;
+	expect(outcome.occurrence).toBeGreaterThan(locked.submission.occurrence);
+	store.dismissSubmission(locked.submission.occurrence);
+	expect(store.getSnapshot().submission).toEqual(outcome);
+	store.dismissSubmission(outcome.occurrence);
+	expect(store.getSnapshot().submission.status).toBe("idle");
+});
+
+it("keeps an uncertain send through editor-only changes and retargeting until explicitly dismissed", async () => {
+	const storage = storageWith([note], "Saved", { recipient });
+	const send = vi.fn(async () => uncertain);
+	const store = createReviewDraftStore(storage, send, currentRoot);
+	store.bind("/a");
+	await store.submit("Review", pendingSend.tabName);
+	expect(send).toHaveBeenCalledTimes(1);
+	const outcome = store.getSnapshot().submission;
+	expect(outcome).toMatchObject({ status: "uncertain", message: interruption });
+	expect(store.getSnapshot().sending).toBe(false);
+	expect(storage.saved().pendingSend).toEqual(pendingSend);
+	store.upsert({ ...note, editing: true, mode: "view" });
+	store.upsert({ ...note, editing: false, mode: "view" });
+	store.setOverallMessage("Saved");
+	store.setRecipient(other);
+	store.dismissSubmission(outcome.occurrence - 1);
+	expect(store.getSnapshot().submission).toEqual(outcome);
+	expect(storage.saved()).toMatchObject({
+		recipient: other,
+		pendingSend,
+		comments: [{ editing: false, mode: "view" }],
+	});
+	storage.setItem.mockClear();
+	const restored = createReviewDraftStore(storage);
+	restored.bind("/a");
+	expect(storage.setItem).not.toHaveBeenCalled();
+	expect(restored.getSnapshot()).toMatchObject({
+		sending: false,
+		recipient: other,
+		submission: { status: "uncertain", message: interruption },
+	});
+	restored.dismissSubmission();
+	expect(restored.getSnapshot().submission.status).toBe("idle");
+	expect(storage.saved()).not.toHaveProperty("pendingSend");
+	expect(storage.saved().recipient).toEqual(other);
+});
+
+it.each(["add", "remove", "rewrite", "instruction"])("clears an interrupted send on content change: %s", (change) => {
+	const storage = storageWith([note], "Saved", { recipient, pendingSend });
+	const store = createReviewDraftStore(storage);
+	store.bind("/a");
+	expect(store.getSnapshot().submission.status).toBe("uncertain");
+	switch (change) {
+		case "add":
+			store.upsert(historical);
+			break;
+		case "remove":
+			store.remove(note.id);
+			break;
+		case "rewrite":
+			store.upsert({ ...note, text: "New text" });
+			break;
+		case "instruction":
+			store.setOverallMessage("New instruction");
+			break;
+	}
+	expect(store.getSnapshot().submission.status).toBe("idle");
+	expect(storage.saved()).not.toHaveProperty("pendingSend");
+	expect(storage.saved().recipient).toEqual(recipient);
+});
+
+it("unlocks on unexpected failure, replaces the marker on manual retry, and keeps a refused draft editable", async () => {
+	const storage = storageWith([note], "Saved", { recipient });
+	const refusalResponse = deferredSend();
+	const send = vi
+		.fn<() => Promise<WorkspaceAgentSendResult>>()
+		.mockRejectedValueOnce(new Error("Disconnected"))
+		.mockReturnValueOnce(refusalResponse.promise)
+		.mockResolvedValueOnce(accepted);
+	const store = createReviewDraftStore(storage, send, currentRoot);
+	store.bind("/a");
+	await store.submit("Review", pendingSend.tabName);
+	expect(send).toHaveBeenCalledTimes(1);
+	expect(store.getSnapshot()).toMatchObject({
+		sending: false,
+		submission: { status: "uncertain", message: interruption },
+	});
+	expect(storage.saved().pendingSend).toEqual(pendingSend);
+	const retry = store.submit("Review", "Renamed");
+	await vi.waitFor(() => expect(storage.saved().pendingSend).toEqual({ ...recipient, tabName: "Renamed" }));
+	refusalResponse.resolve(rejected);
+	await retry;
+	const refusal = store.getSnapshot().submission;
+	expect(refusal).toMatchObject({ status: "rejected", message: rejected.diagnostic });
+	expect(store.getSnapshot()).toMatchObject({ sending: false, recipient, comments: [note], overallMessage: "Saved" });
+	expect(storage.saved()).toEqual({ version: 1, comments: [note], overallMessage: "Saved", recipient });
+	store.setRecipient(other);
+	expect(store.getSnapshot().submission.status).toBe("idle");
+	store.setRecipient(recipient);
+	store.setOverallMessage("Newer");
+	expect(store.getSnapshot().overallMessage).toBe("Newer");
+	await store.submit("Updated review", "Renamed");
+	store.dismissSubmission(refusal.occurrence);
+	expect(store.getSnapshot().submission.status).toBe("accepted");
+	expect(send).toHaveBeenCalledTimes(3);
+});
+
+it("continues in memory when the marker cannot be written", async () => {
+	const storage = storageWith([note], "", { recipient });
+	storage.setItem.mockImplementationOnce(blocked);
+	const response = deferredSend();
+	const store = createReviewDraftStore(storage, () => response.promise, currentRoot);
+	store.bind("/a");
+	const submitted = store.submit("Review", pendingSend.tabName);
+	await vi.waitFor(() =>
+		expect(store.getSnapshot()).toMatchObject({ sending: true, warning: { kind: "unavailable" } }),
+	);
+	response.resolve(uncertain);
+	await submitted;
+	expect(store.getSnapshot()).toMatchObject({
+		sending: false,
+		warning: undefined,
+		submission: { status: "uncertain" },
+	});
+	expect(storage.saved().pendingSend).toEqual(pendingSend);
+});
+
+it.each([accepted, uncertain])(
+	"never resumes storage when $status arrives after a checkout mismatch",
+	async (result) => {
+		const storage = storageWith([note], "Saved", { recipient });
+		const response = deferredSend();
+		const send = vi.fn(() => response.promise);
+		const store = createReviewDraftStore(storage, send, currentRoot);
+		store.bind("/a");
+		const submitted = store.submit("Review", pendingSend.tabName);
+		await vi.waitFor(() => expect(send).toHaveBeenCalledTimes(1));
+		storage.setItem.mockClear();
+		store.bind("/b");
+		const warning = store.getSnapshot().warning;
+		expect(warning?.kind).toBe("checkout-mismatch");
+		expect(store.getSnapshot()).toMatchObject({
+			suspended: true,
+			sending: true,
+			comments: [],
+			submission: { status: "sending" },
+		});
+		response.resolve(result);
+		await submitted;
+		expect(store.getSnapshot()).toMatchObject({
+			suspended: true,
+			sending: false,
+			comments: [],
+			warning,
+			submission: { status: result.status },
+		});
+		store.dismissSubmission();
+		store.bind("/a");
+		await store.submit("Retry", "Review");
+		expect(store.getSnapshot()).toMatchObject({ suspended: true, warning, submission: { status: "idle" } });
+		expect(send).toHaveBeenCalledTimes(1);
+		expect(storage.getItem).toHaveBeenCalledExactlyOnceWith(key);
+		expect(storage.setItem).not.toHaveBeenCalled();
+		expect(storage.removeItem).not.toHaveBeenCalled();
+	},
+);
 
 it("exports numbered first-seen groups by file and revision with unambiguous Before citations", () => {
 	const draft = { workspaceName: "Sample", overallMessage: "  Check tests  " };

@@ -26,22 +26,6 @@
 	flex: 1;
 	isolation: isolate;
 }
-.jumpFeedback,
-.draftWarning {
-	display: flex;
-	align-items: center;
-	justify-content: space-between;
-	gap: 8px;
-	padding: 4px 12px;
-	background: #fff9eb;
-	border-bottom: 1px solid #ecdfbf;
-	color: #72521f;
-	font-size: 12px;
-}
-.jumpFeedback span,
-.draftWarning span {
-	overflow-wrap: anywhere;
-}
 .resume {
 	flex: 1;
 	padding: 24px;
@@ -120,21 +104,6 @@
 
 .analysisError {
 	overflow-wrap: anywhere;
-}
-
-.copyError {
-	position: absolute;
-	inset: auto 8px 8px;
-	z-index: 2;
-	display: flex;
-	align-items: center;
-	justify-content: space-between;
-	gap: 8px;
-	padding: 6px 8px;
-	background: var(--mantine-color-body);
-	border: 1px solid var(--mantine-color-red-5);
-	border-radius: 4px;
-	font-size: 0.8rem;
 }
 
 @media (max-width: 700px) {

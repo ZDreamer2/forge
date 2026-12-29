@@ -1,6 +1,6 @@
 import type { GitLabMrSelection } from "@forge/api-contract";
 import { ActionIcon, Button, Tooltip } from "@mantine/core";
-import { type CSSProperties, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { type CSSProperties, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ChangesNavigator } from "./Components/ChangesNavigator/ChangesNavigator";
 import { type ComparisonDialog, ComparisonPicker } from "./Components/ComparisonPicker/ComparisonPicker";
 import { CurrentIssue } from "./Components/CurrentIssue/CurrentIssue";
@@ -8,6 +8,7 @@ import { IssueView } from "./Components/IssueView/IssueView";
 import { QuickOpen } from "./Components/QuickOpen/QuickOpen";
 import { ReviewDialog } from "./Components/ReviewDialog/ReviewDialog";
 import { SelectionViewer, SelectionViewerScope } from "./Components/SelectionViewer/SelectionViewer";
+import { WorkspaceNotices } from "./Components/WorkspaceNotices/WorkspaceNotices";
 import {
 	SidebarIcon,
 	WorkspaceNavigationScope,
@@ -41,11 +42,7 @@ import { useChunkPlans } from "./Lib/ChunkPlansData/ChunkPlansData";
 import { useCurrentIssue } from "./Lib/CurrentIssueData/CurrentIssueData";
 import { useIssueDocumentsFetching } from "./Lib/IssueDocumentsData/IssueDocumentsData";
 import { useLocalConfigurationActions } from "./Lib/LocalConfigurationData/LocalConfigurationData";
-import {
-	createReviewDraftStore,
-	ReviewDraftContext,
-	type ReviewDraftStore,
-} from "./Lib/ReviewDraftData/ReviewDraftData";
+import { createReviewDraftStore, ReviewDraftContext } from "./Lib/ReviewDraftData/ReviewDraftData";
 import { useWorkspaceIdentity } from "./Lib/WorkspaceData/WorkspaceData";
 import styles from "./WorkspaceReview.module.css";
 
@@ -68,30 +65,6 @@ type Props = {
 	address?: string | undefined;
 	onNavigate: (path: string | undefined, replace?: boolean) => void;
 };
-
-function DraftWarning({ store }: { store: ReviewDraftStore }) {
-	const warning = useSyncExternalStore(store.subscribe, () => store.getSnapshot().warning);
-	const [dismissed, setDismissed] = useState<typeof warning>();
-	if (!warning || (dismissed?.kind === warning.kind && dismissed.occurrence === warning.occurrence)) return null;
-	return (
-		<div className={styles.draftWarning} role="status">
-			<span>
-				{warning.kind === "checkout-mismatch"
-					? "The workspace checkout changed. Please reload to resume commenting."
-					: "Review draft changes are only in memory. If you leave or reload this workspace, you’ll lose them."}
-			</span>
-			<Button
-				size="compact-xs"
-				variant="subtle"
-				color="dark"
-				aria-label="Dismiss draft warning"
-				onClick={() => setDismissed(warning)}
-			>
-				Dismiss
-			</Button>
-		</div>
-	);
-}
 
 export function WorkspaceReview({
 	selectedPath,
@@ -139,6 +112,16 @@ export function WorkspaceReview({
 	const configuration = useLocalConfigurationActions();
 	const { workspace } = workspaceData;
 	const [draftStore] = useState(() => createReviewDraftStore());
+	// Closing (including navigation) acknowledges only an outcome the dialog actually rendered.
+	// Reading the latest store status here could swallow a response racing with close.
+	const seenOutcome = useRef<number | undefined>(undefined);
+	const reviewOpen = dialog?.kind === "review";
+	useLayoutEffect(() => {
+		if (!reviewOpen && seenOutcome.current !== undefined) {
+			draftStore.dismissSubmission(seenOutcome.current);
+			seenOutcome.current = undefined;
+		}
+	}, [draftStore, reviewOpen]);
 	const root = workspace.data?.workspace.root;
 	useLayoutEffect(() => {
 		if (root) draftStore.bind(root);
@@ -576,10 +559,18 @@ export function WorkspaceReview({
 					onRetry={() => void chunkPlans.refresh()}
 				/>
 
-				<DraftWarning store={draftStore} />
+				<WorkspaceNotices
+					store={draftStore}
+					reviewOpen={reviewOpen}
+					jumpError={jump.error}
+					onDismissJump={jump.cancel}
+					copyError={copyFeedback}
+					onDismissCopy={() => setCopyFeedback("")}
+				/>
 				<SelectionViewerScope>
-					{dialog?.kind === "review" && (
+					{reviewOpen && (
 						<ReviewDialog
+							seenOutcome={seenOutcome}
 							workspaceName={workspace.data?.workspace.name ?? ""}
 							onClose={() => {
 								restoreOpener.current = reviewTrigger.current;
@@ -677,28 +668,6 @@ export function WorkspaceReview({
 							<hr {...changes.divider} className={styles.divider} aria-label="Resize changes sidebar" />
 
 							<div className={styles.details}>
-								{jump.error && (
-									<div className={styles.jumpFeedback} role="status">
-										<span>{jump.error} The review still contains the original quote.</span>
-										<Button
-											size="compact-xs"
-											variant="subtle"
-											color="dark"
-											aria-label="Dismiss jump notice"
-											onClick={jump.cancel}
-										>
-											Dismiss
-										</Button>
-									</div>
-								)}
-								{copyFeedback && (
-									<div className={styles.copyError}>
-										<span role="alert">{copyFeedback}</span>
-										<Button size="compact-xs" variant="subtle" onClick={() => setCopyFeedback("")}>
-											Dismiss
-										</Button>
-									</div>
-								)}
 								{!invalidSelection && analysis.data ? (
 									<SelectionViewer
 										jumpRequest={jump.request}

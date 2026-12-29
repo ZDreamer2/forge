@@ -1,15 +1,8 @@
 import type { WorkspaceAgent, WorkspaceAgentState, WorkspaceAgents } from "@forge/api-contract";
+import { activity } from "../../../Internal/agentActivity";
+import type { useWorkspaceAgents } from "../../../Lib/WorkspaceAgentsData/WorkspaceAgentsData";
 import type { useServerHubSelection } from "../Lib/ServerHubData/ServerHubData";
-import type { useWorkspaceAgents } from "../Lib/WorkspaceAgentsData/WorkspaceAgentsData";
 import { baseUrl } from "./destination";
-
-export const activity = {
-	blocked: { priority: 0, mark: "!", label: "Needs input" },
-	error: { priority: 1, mark: "×", label: "Error" },
-	done: { priority: 2, mark: "✓", label: "Done" },
-	working: { priority: 3, mark: "◔", label: "Working" },
-	idle: { priority: 4, mark: "○", label: "Idle" },
-} satisfies Record<WorkspaceAgentState, { priority: number; mark: string; label: string }>;
 
 type Observation = WorkspaceAgents | string | undefined;
 type AgentRow = WorkspaceAgent & { key: string; workspace: string };

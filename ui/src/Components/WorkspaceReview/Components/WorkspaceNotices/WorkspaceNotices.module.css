@@ -1,0 +1,38 @@
+.stack {
+	position: fixed;
+	inset: auto 12px 12px auto;
+	z-index: 30;
+	display: grid;
+	justify-items: end;
+	gap: 8px;
+	max-width: min(440px, 100vw - 24px);
+	max-height: calc(100dvh - 24px);
+	overflow: auto;
+	pointer-events: none;
+}
+.card {
+	pointer-events: auto;
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	padding: 8px 10px 8px 14px;
+	border: 1px solid #ecdfbf;
+	border-radius: 6px;
+	background: #fff9eb;
+	color: #72521f;
+	font-size: 13px;
+	overflow-wrap: anywhere;
+}
+.card button {
+	flex: none;
+}
+.card[data-tone="info"] {
+	background: #f0f8f3;
+	color: #206443;
+	border-color: #b7d6c6;
+}
+.card[data-tone="error"] {
+	background: #fff0ed;
+	color: #a33b35;
+	border-color: #efbeba;
+}

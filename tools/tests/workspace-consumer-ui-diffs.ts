@@ -12,6 +12,7 @@ import {
 } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Locator, Page, Route } from "playwright";
+import type { WorkspaceAgents } from "../../server/src/components/api-contract/index.ts";
 
 type Deps = {
 	page: Page;
@@ -21,6 +22,75 @@ type Deps = {
 	sourceState(workspace: string): unknown;
 	run(command: string, args: string[], cwd: string): string;
 };
+
+export async function workingGeometry(page: Page) {
+	return Promise.all([
+		page.getByRole("complementary", { name: "Changes navigator", exact: true }).boundingBox(),
+		page.getByRole("separator", { name: "Resize changes sidebar", exact: true }).boundingBox(),
+		page.getByRole("region", { name: "Selection details", exact: true }).boundingBox(),
+	]);
+}
+
+// Both polls can supply the newest local observation, including after a document navigation.
+export async function holdReviewDelivery(page: Page) {
+	const current = (): WorkspaceAgents => ({
+		status: "available",
+		observedAt: new Date().toISOString(),
+		coreId: "review-core",
+		agents: [
+			{ address: "t1", tabId: "1", tabName: "Code review", kind: "Pi", state: "working" },
+			{ address: "t2", tabId: "1", tabName: "Code review", kind: "Pi", state: "working" },
+		],
+	});
+	const held: Route[] = [];
+	const local = "**/api/workspace/agents";
+	const cross = "**/api/workspaces/agents";
+	const send = "**/api/workspace/agents/send";
+	await page.route(local, (route) => route.fulfill({ json: current() }));
+	await page.route(cross, (route) => route.fulfill({ json: { current: current(), servers: null } }));
+	await page.route(send, (route) => {
+		held.push(route);
+	});
+	return {
+		async submit() {
+			const dialog = page.getByRole("dialog", { name: "Review draft", exact: true });
+			const picker = dialog.getByRole("combobox", { name: "Recipient" });
+			await picker.selectOption({ label: "Code review (t2) · Pi · Working" });
+			const [request] = await Promise.all([
+				page.waitForRequest(send),
+				dialog.getByRole("button", { name: "Send review", exact: true }).click(),
+			]);
+			assert.equal(request.method(), "POST");
+			const payload = request.postDataJSON();
+			assert.partialDeepStrictEqual(payload, { coreId: "review-core", address: "t2" });
+			await dialog
+				.getByRole("button", { name: /sending/i })
+				.and(page.locator(":disabled"))
+				.waitFor();
+			assert.ok(await picker.isDisabled());
+			await dialog.getByRole("button", { name: "Close review" }).click();
+			await dialog.waitFor({ state: "hidden" });
+			await page.getByText(/sending/i).waitFor();
+			assert.equal(held.length, 1);
+			return payload.text as string;
+		},
+		async accept() {
+			assert.equal(held.length, 1);
+			const route = held[0];
+			assert.ok(route);
+			await route.fulfill({
+				json: { status: "accepted", coreId: "review-core", address: "t2", tabName: "Reviewed changes" },
+			});
+			held.shift();
+		},
+		async dispose() {
+			for (const route of held) await route.abort().catch(() => {});
+			await page.unroute(send);
+			await page.unroute(cross);
+			await page.unroute(local);
+		},
+	};
+}
 
 export async function verifyInstalledDiffs({ page, address, workspace, screenshots, sourceState, run }: Deps) {
 	const originals = new Map<string, { bytes: Buffer; mode: number }>();
@@ -589,6 +659,87 @@ export async function verifyInstalledDiffs({ page, address, workspace, screensho
 		await text("line30 = 301");
 		assert.equal(await preview("L30", "Keep this").count(), 0, "Stale comment is not attached to replacement text");
 	}
+	async function sendExpandedReview(path: string) {
+		const desktop = page.viewportSize();
+		assert.ok(desktop);
+		const delivery = await holdReviewDelivery(page);
+		try {
+			await navigate(new URLSearchParams({ path }));
+			await text("line30 = 300");
+			await jumpToGap("L70", "L70", "line70 = 70;", "Expanded context");
+			await preview("L70", "Expanded context").click();
+			const field = editor("L70");
+			await field.and(page.locator(":focus")).waitFor();
+			const before = await workingGeometry(page);
+			await review.click();
+			const picker = dialog.getByRole("combobox", { name: "Recipient" });
+			const copy = dialog.getByRole("button", { name: "Copy review", exact: true });
+			const send = dialog.getByRole("button", { name: "Send review", exact: true });
+			for (const width of [desktop.width, 360]) {
+				await page.setViewportSize({ ...desktop, width });
+				await send.click({ trial: true });
+				assert.deepEqual(await picker.locator("option").allTextContents(), [
+					"Code review (t1) · Pi · Working",
+					"Code review (t2) · Pi · Working",
+				]);
+				const [box, recipient, clipboard, submit] = await Promise.all([
+					dialog.boundingBox(),
+					picker.boundingBox(),
+					copy.boundingBox(),
+					send.boundingBox(),
+				]);
+				assert.ok(box && recipient && clipboard && submit);
+				assert.ok(box.x >= 0 && box.x + box.width <= width);
+				for (const control of [recipient, clipboard, submit]) {
+					assert.ok(control.x >= box.x && control.x + control.width <= box.x + box.width);
+					assert.ok(control.y >= box.y && control.y + control.height <= box.y + box.height + 1);
+				}
+				assert.ok(clipboard.x + clipboard.width <= submit.x && Math.abs(clipboard.y - submit.y) < 1);
+				assert.ok(
+					width === 360
+						? recipient.y + recipient.height <= clipboard.y
+						: recipient.x + recipient.width <= clipboard.x && Math.abs(recipient.y - clipboard.y) < clipboard.height,
+					`Recipient and review actions fit the footer at ${width}px`,
+				);
+				await screenshot(`review-recipient-${width}.png`);
+			}
+			await page.setViewportSize(desktop);
+			assert.match(await delivery.submit(), /Expanded context/);
+			assert.deepEqual(await workingGeometry(page), before, "Pending notice leaves the panes fixed");
+			assert.equal(await field.inputValue(), "Expanded context");
+			assert.ok(await field.evaluate((node) => node.readOnly));
+			assert.ok(await canvas.getByRole("button", { name: "Done", exact: true }).isDisabled());
+			assert.ok(await canvas.getByRole("button", { name: "Remove", exact: true }).isDisabled());
+			assert.equal(await preview("L30", "Edited in View").getAttribute("aria-disabled"), "true");
+			await text("line70 = 70;");
+			await delivery.accept();
+			const sent = page.getByText("Sent to Reviewed changes.", { exact: true });
+			await sent.waitFor();
+			assert.deepEqual(await workingGeometry(page), before, "Accepted notice leaves the panes fixed");
+			await text("line70 = 70;");
+			assert.equal(await canvas.locator("[data-comment-target]").count(), 0);
+			assert.equal(await review.innerText(), "Review");
+			assert.equal(await page.evaluate((key) => localStorage.getItem(key), draftKey), null);
+			const dismiss = page.getByRole("button", { name: "Dismiss review notice", exact: true });
+			for (const width of [desktop.width, 360]) {
+				await page.setViewportSize({ ...desktop, width });
+				await screenshot(`review-sent-${width}.png`);
+				for (const target of [sent, dismiss]) {
+					const box = await target.boundingBox();
+					assert.ok(box && box.x >= 0 && box.x + box.width <= width);
+					assert.ok(box.y > desktop.height / 2 && box.y + box.height <= desktop.height);
+				}
+				await noOverflow(canvas, true);
+			}
+			const narrow = await workingGeometry(page);
+			await dismiss.click();
+			await sent.waitFor({ state: "hidden" });
+			assert.deepEqual(await workingGeometry(page), narrow, "Dismissing the notice leaves narrow panes fixed");
+		} finally {
+			await delivery.dispose();
+			await page.setViewportSize(desktop);
+		}
+	}
 	async function screenshot(name: string) {
 		await page.mouse.move(1, 1);
 		await page.locator("body").evaluate((element) => {
@@ -943,12 +1094,10 @@ export async function verifyInstalledDiffs({ page, address, workspace, screensho
 		);
 		await text("export const added = true;");
 		assert.equal(await page.getByRole("button", { name: "Split", exact: true }).getAttribute("aria-pressed"), "true");
-		await selected("app/diff-delete.txt");
-		await text("deleted text");
-		// Drop the in-memory draft too, so unrelated wrapping measurements have no annotations.
-		await page.evaluate((key) => localStorage.removeItem(key), draftKey);
-		await page.reload();
-		await text("deleted text");
+		// Acknowledgement clears the annotations before unrelated wrapping measurements.
+		await sendExpandedReview(contextPath);
+		await mode("Split");
+		await canvas.locator("[data-deletions]").waitFor();
 		for (const path of [
 			"app/diff-empty-add.txt",
 			"app/diff-empty-delete.txt",
@@ -1187,7 +1336,7 @@ export async function verifyInstalledDiffs({ page, address, workspace, screensho
 		assert.deepEqual(errors, []);
 		assert.deepEqual(external, []);
 		console.log(
-			`Installed Chromium Pierre: unified/split highlighting, inline draft editing, grouped clipboard review, omitted-context jumps, stale-source notice, selection, gutter focus, raw View and reload, complete-context expansion/retry, Refresh, metadata/empty/mode/rename/type transitions, unsupported responses, CRLF/EOF, measured sidebar selections, substantial diff, wrapped words/tokens in unified/split ordinary/narrow/resized panes, first-line/six-digit gutters, injected long plain-patch fallback/Reload and narrow long paths passed. Screenshots: ${screenshots}`,
+			`Installed Chromium Pierre: unified/split highlighting, inline draft editing, grouped clipboard review, omitted-context jumps, stale-source notice, responsive recipient picker, deferred send with locked expanded context and floating acknowledgement, selection, gutter focus, raw View and reload, complete-context expansion/retry, Refresh, metadata/empty/mode/rename/type transitions, unsupported responses, CRLF/EOF, measured sidebar selections, substantial diff, wrapped words/tokens in unified/split ordinary/narrow/resized panes, first-line/six-digit gutters, injected long plain-patch fallback/Reload and narrow long paths passed. Screenshots: ${screenshots}`,
 		);
 	} finally {
 		if (delayed) await delayed.abort().catch(() => {});

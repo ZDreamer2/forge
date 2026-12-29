@@ -21,7 +21,7 @@ import type {
 	WorkspaceSummaries,
 	WorkspaceSummary,
 } from "../../server/src/components/api-contract/index.ts";
-import { verifyInstalledDiffs } from "./workspace-consumer-ui-diffs.ts";
+import { holdReviewDelivery, verifyInstalledDiffs, workingGeometry } from "./workspace-consumer-ui-diffs.ts";
 
 type Deps = {
 	address: string;
@@ -153,14 +153,6 @@ async function dragDivider(page: Page, divider: Locator, width: number) {
 	await page.mouse.down();
 	await page.mouse.move(x + width - current, y);
 	await page.mouse.up();
-}
-
-async function workingGeometry(page: Page) {
-	return Promise.all([
-		page.getByRole("complementary", { name: "Changes navigator", exact: true }).boundingBox(),
-		page.getByRole("separator", { name: "Resize changes sidebar", exact: true }).boundingBox(),
-		page.getByRole("region", { name: "Selection details", exact: true }).boundingBox(),
-	]);
 }
 
 function workspaceViews(page: Page) {
@@ -836,6 +828,8 @@ async function verifyInstalledCrossOriginResume(
 ) {
 	const page = await browser.newPage();
 	page.setDefaultTimeout(10_000);
+	const delivery = await holdReviewDelivery(page);
+	const draftKey = `forge-workspace-review-draft:v1:${workspace}`;
 	const key = (root: string) => `forge-workspace-location:v1:${root}`;
 	const saved = (root: string) =>
 		page.locator("body").evaluate((body, name) => body.ownerDocument.defaultView.localStorage.getItem(name), key(root));
@@ -872,10 +866,21 @@ async function verifyInstalledCrossOriginResume(
 			await waitSelected(page, file);
 			await page.locator("header[data-workspace-header]").getByTitle(workspace, { exact: true }).waitFor();
 			assert.ok(await saved(workspace));
+			const canvas = page.locator("diffs-container");
+			const field = canvas.getByRole("textbox", { name: "Comment on L2", exact: true });
+			const reviewButton = workspaceViews(page).getByRole("button", { name: "Review", exact: true });
+			const warning = page.getByText(/check the terminal before resending/i);
+			await canvas.getByRole("button", { name: "Comment on L2", exact: true }).click();
+			await field.fill("Unfinished inline note");
+			await reviewButton.click();
+			assert.match(await delivery.submit(), /Unfinished inline note/);
+			assert.equal(await field.isEditable(), false);
 			await switchTo(peer);
 			await page.waitForURL(`${peer}/`);
 			await waitSelected(page);
 			assert.equal(await saved(workspace), null);
+			assert.equal(await reviewButton.innerText(), "Review", "The peer has no draft from the sending workspace");
+			assert.equal(await warning.count(), 0);
 			await select(page, "peer.txt").click();
 			await waitSelected(page, "peer.txt");
 			firstRecord = await saved(root);
@@ -884,6 +889,22 @@ async function verifyInstalledCrossOriginResume(
 			await page.waitForURL(review);
 			await waitSelected(page, file);
 			assert.equal(await saved(root), null);
+			try {
+				await warning.waitFor();
+				assert.equal(await field.inputValue(), "Unfinished inline note");
+				assert.ok(await field.isEditable(), "Returning after a pending send restores an unlocked inline editor");
+				await reviewButton.click();
+				const dialog = page.getByRole("dialog", { name: "Review draft", exact: true });
+				await dialog.getByText(/check the terminal before resending/i).waitFor();
+				await dialog.getByRole("button", { name: "Send review", exact: true }).and(page.locator(":enabled")).waitFor();
+				assert.match(await dialog.locator("option:checked").innerText(), /\(t2\)/);
+				await page.keyboard.press("Escape");
+				await dialog.waitFor({ state: "hidden" });
+				await page.getByRole("button", { name: "Dismiss review notice", exact: true }).click();
+				await warning.waitFor({ state: "hidden" });
+			} finally {
+				await page.evaluate((key) => localStorage.removeItem(key), draftKey);
+			}
 			await page.goBack();
 			await page.waitForURL(`${peer}/?path=peer.txt`);
 			await waitSelected(page, "peer.txt");
@@ -901,7 +922,12 @@ async function verifyInstalledCrossOriginResume(
 			assert.equal(await saved(firstRoot), firstRecord);
 		});
 	} finally {
-		await page.close();
+		try {
+			await delivery.dispose();
+			await page.unroute("**/api/server-hub/selection");
+		} finally {
+			await page.close();
+		}
 	}
 }
 
@@ -2689,6 +2715,7 @@ export async function verifyInstalledUi(
 				(path) =>
 					path === "/api/workspace" ||
 					path === "/api/workspace/agents" ||
+					path === "/api/workspace/agents/send" ||
 					path === "/api/workspaces/agents" ||
 					path === "/api/workspaces/summaries" ||
 					path === "/api/changes/analysis" ||

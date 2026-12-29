@@ -6,7 +6,12 @@ import {
 	reviewCitedPath,
 	reviewLocationLabel,
 } from "./Internal/reviewAnchor";
-import { createReviewDraftStore } from "./Internal/reviewDraftStorage";
+import {
+	createReviewDraftStore,
+	idleSubmission,
+	type ReviewRecipient,
+	type ReviewSubmission,
+} from "./Internal/reviewDraftStorage";
 
 export { formatReviewMessage, groupReviewComments, reviewName, reviewSourceLabel } from "./Internal/reviewFormat";
 export {
@@ -14,6 +19,8 @@ export {
 	matchesReviewAnchor,
 	type ReviewAnchor,
 	type ReviewComment,
+	type ReviewRecipient,
+	type ReviewSubmission,
 	reviewCitedPath,
 	reviewLocationLabel,
 };
@@ -32,6 +39,10 @@ export function useReviewDraft() {
 		store,
 		comments: draft?.comments ?? noComments,
 		overallMessage: draft?.overallMessage ?? "",
+		bound: draft?.bound ?? false,
+		recipient: draft?.recipient,
+		submission: draft?.submission ?? idleSubmission,
+		sending: draft?.sending ?? false,
 		suspended: draft?.suspended ?? false,
 	};
 }
