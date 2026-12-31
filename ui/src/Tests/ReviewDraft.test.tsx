@@ -832,6 +832,72 @@ it("keeps MR editing independent of a local send and reveals its outcome only af
 	expect(button(/Draft.*independent/)).toBeVisible();
 });
 
+it("binds approval to the loaded MR version and isolates its pending edits and outcome from Local", async () => {
+	const network = serve();
+	const user = userEvent.setup();
+	const initial = network.deferResponse();
+	const pending = network.deferResponse();
+	let pin = mrPin;
+	const file = fileObservation(source, analysis);
+	network.use(
+		http.get(analysisUrl, ({ request }) => initial.handle(request), { once: true }),
+		http.get(analysisUrl, ({ request }) =>
+			Response.json(historical(request) ? { ...analysis, comparison: pin } : analysis),
+		),
+		http.get(fileUrl, ({ request }) => Response.json(historical(request) ? { ...file, comparison: pin } : file)),
+		http.post("http://localhost/api/changes/gitlab-mr/review", ({ request }) => pending.handle(request)),
+	);
+	const approve = () => review().getByRole("radio", { name: "Approve" });
+	const submit = () => review().getByRole("button", { name: "Submit review" });
+	open(mr);
+	await screen.findByRole("heading", { name: "Sample" });
+	await user.click(trigger());
+	await user.type(overallComment(), "Feedback");
+	expect(review().getByText(/loading.*version/i)).toBeVisible();
+	expect(approve()).toBeDisabled();
+	expect(submit()).toBeDisabled();
+	await act(async () => initial.release(Response.error()));
+	expect(await review().findByText(/version.*unavailable/i)).toBeVisible();
+	expect(approve()).toBeDisabled();
+	expect(submit()).toBeDisabled();
+	expect(copyReview()).toBeEnabled();
+
+	await user.click(button("Retry changes"));
+	await screen.findByText(/Historical observation of saved diff 7/);
+	await user.click(approve());
+	network.use(http.get(analysisUrl, () => Response.error(), { once: true }));
+	await waitFor(() => expect(refresh()).toBeEnabled());
+	await user.click(refresh());
+	await screen.findByText(/Change summary is stale/);
+	expect(approve()).toBeChecked();
+	expect(submit()).toBeEnabled();
+	pin = { ...pin, versionId: 8, head: "head-8" };
+	await waitFor(() => expect(refresh()).toBeEnabled());
+	await user.click(refresh());
+	await screen.findByText(/Historical observation of saved diff 8/);
+	expect(review().getByRole("radio", { name: "Comment only" })).toBeChecked();
+
+	await user.click(submit());
+	await waitFor(() => expect(pending.request).toBeDefined());
+	await user.click(button("Close review"));
+	await user.click(await screen.findByRole("button", { name: current }));
+	expect(screen.queryByRole("textbox", { name: current })).toBeNull();
+	await user.click(button("Changes"));
+	await user.click(await screen.findByRole("button", { name: "Select app.ts", pressed: false }));
+	await user.click(await screen.findByRole("button", { name: current }));
+	await user.paste("Local note");
+	expect(editor()).toHaveValue("Local note");
+
+	const diagnostic = "GitLab refused the review.";
+	await act(async () => pending.release(Response.json({ status: "rejected", reason: "refused", diagnostic })));
+	const notice = /^MR \. !42: .*GitLab refused the review/;
+	expect(await screen.findByText(notice)).toBeVisible();
+	await user.click(trigger());
+	expect(review().getByDisplayValue("Local note")).toBeEnabled();
+	await user.click(button("Close review"));
+	expect(screen.getByText(notice)).toBeVisible();
+});
+
 it("restores an interrupted send unlocked and keeps its warning across unchanged inline edits and reload", async () => {
 	const network = serve();
 	const user = userEvent.setup();

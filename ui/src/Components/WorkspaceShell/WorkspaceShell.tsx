@@ -36,7 +36,11 @@ import { useChunkPlans } from "./Lib/ChunkPlansData/ChunkPlansData";
 import { useCurrentIssue } from "./Lib/CurrentIssueData/CurrentIssueData";
 import { useIssueDocumentsFetching } from "./Lib/IssueDocumentsData/IssueDocumentsData";
 import { useLocalConfigurationActions } from "./Lib/LocalConfigurationData/LocalConfigurationData";
-import { createWorkspaceReviewDrafts, ReviewDraftContext } from "./Lib/ReviewDraftData/ReviewDraftData";
+import {
+	type ActiveReviewDraft,
+	createWorkspaceReviewDrafts,
+	ReviewDraftContext,
+} from "./Lib/ReviewDraftData/ReviewDraftData";
 import { useServerHubSelection } from "./Lib/ServerHubData/ServerHubData";
 import { useWorkspaceIdentity } from "./Lib/WorkspaceData/WorkspaceData";
 import styles from "./WorkspaceShell.module.css";
@@ -106,19 +110,29 @@ export function WorkspaceShell({
 	const activeDraft = comparison.kind === "gitlab-mr" ? drafts.mr(comparison) : drafts.local;
 	// Closing (including navigation) acknowledges only an outcome the dialog actually rendered.
 	// Reading the latest store status here could swallow a response racing with close.
-	const seenOutcome = useRef<number | undefined>(undefined);
+	const seenOutcome = useRef<{ store: ActiveReviewDraft; occurrence: number } | null>(null);
 	const reviewOpen = dialog?.kind === "review";
 	useLayoutEffect(() => {
-		if (!reviewOpen && seenOutcome.current !== undefined) {
-			drafts.local.dismissSubmission(seenOutcome.current);
-			seenOutcome.current = undefined;
+		if (!reviewOpen && seenOutcome.current) {
+			const { store, occurrence } = seenOutcome.current;
+			seenOutcome.current = null;
+			store.dismissSubmission(occurrence);
 		}
-	}, [drafts, reviewOpen]);
+	}, [reviewOpen]);
 	const root = workspace.data?.workspace.root;
 	useLayoutEffect(() => {
 		if (root && !activeDraft.getSnapshot().suspended) drafts.bind(root);
 	}, [drafts, root, activeDraft]);
 	const { analysis, pin } = changeSetData;
+	const mrVersion =
+		comparison.kind === "gitlab-mr" &&
+		pin?.kind === "gitlab-mr" &&
+		pin.repository === comparison.repository &&
+		pin.iid === comparison.iid
+			? pin.versionId
+			: analysis.isPending || analysis.isFetching
+				? "loading"
+				: "unavailable";
 	const [resolvedLink, setResolvedLink] = useState<{ identity: string; link: string }>();
 	const navigation = useWorkspaceNavigation({
 		address,
@@ -456,6 +470,7 @@ export function WorkspaceShell({
 						<ReviewDialog
 							draft={activeDraft}
 							seenOutcome={seenOutcome}
+							mrVersion={mrVersion}
 							workspaceName={workspace.data?.workspace.name ?? ""}
 							onClose={() => {
 								restoreOpener.current = reviewTrigger.current;

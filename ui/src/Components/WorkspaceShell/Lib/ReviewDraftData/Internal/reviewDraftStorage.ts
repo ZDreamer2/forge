@@ -105,11 +105,15 @@ export function createReviewDraftStore(
 		return `forge-workspace-review-draft:v1:${root}`;
 	}
 
+	function suspend() {
+		if (!snapshot.suspended) publish("checkout-mismatch");
+	}
+
 	function bind(root: string) {
 		if (!root || snapshot.suspended) return;
 		const name = storageKey(root);
 		if (key === name) return;
-		if (key) return publish("checkout-mismatch");
+		if (key) return suspend();
 		if (snapshot.sending) return;
 		key = name;
 		const pending = hasContent(draft);
@@ -227,6 +231,7 @@ export function createReviewDraftStore(
 	return {
 		kind: "local" as const,
 		bind,
+		suspend,
 		setRecipient,
 		submit,
 		dismissSubmission,

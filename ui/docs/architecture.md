@@ -66,7 +66,7 @@ Owned DataLibs (`WorkspaceShell/Lib/`):
 | Owner | Responsibility |
 | --- | --- |
 | WorkspaceData | Workspace identity and repository-context reads, independent retry and freshness |
-| ReviewDraftData | Workspace-lifetime local and per-MR drafts, anchor matching, grouped export, local submission and single-tab persistence |
+| ReviewDraftData | Workspace-lifetime local and per-MR drafts, anchor matching, grouped export, local and GitLab submission and single-tab persistence |
 | WorkspaceAgentsData | Workspace discovery, passive local recipient observation and one-shot local submission |
 | LocalConfigurationData | Serialized reload/issue-write admission, per-concern reconciliation and freshness |
 | CurrentIssueData | Accepted current-issue reads, fresh chooser reads and acknowledged writes |
@@ -247,23 +247,29 @@ switcher, polling, Refresh and Quick Open available.
   by visible tree rows. Empty editors survive only in the open dialog and block
   copying and sending. Copy works without discovery and never clears the draft.
   Local copy and send require an inline comment and use the same displayed order.
-  MR comparisons open only their own review, with overall-only copy and no agent
-  discovery or send controls. Legacy MR notes in local storage remain copyable
+  MR comparisons open only their own review, without agent discovery. Overall
+  feedback alone can be copied or submitted; Make MR draft and Approve also work
+  without feedback. Actions default to Comment only on open. Approval is tied to
+  the displayed saved version and resets if Refresh replaces it. The request keeps
+  each comment's original version and coordinates for [GitLab positioning and fallback](../../server/docs/protocol/changes.md#submit-a-gitlab-merge-request-review).
+  Legacy MR notes in local storage remain copyable
   and removable, but cannot be edited or jumped to and block local sending.
 - The local dialog observes the local result of the existing discovery queries without
   polling or exposing peers. A nonempty review defaults to the first local agent
   in native order. Its persisted core ID and terminal address survive renames,
   reordering and disappearance; a missing recipient requires explicit replacement.
-- Local submission belongs to the workspace, not the dialog. It locks only local edits without
-  rebuilding Pierre or preventing citation focus. The store rechecks the checkout
-  with an uncached workspace read because the server at the page's origin can
-  change independently of agent polling. Failure stops dispatch; a mismatch
-  suspends the draft. This check is not atomic with the subsequent POST.
-  Before that single POST the store saves an in-flight marker. Acceptance clears the round; refusal retains it.
-  A lost response or a marker on return means uncertain delivery, never automatic
-  replay. The warning survives until acknowledged, edited or superseded by a new
-  attempt. `WorkspaceNotices` shows progress and unseen outcomes outside the dialog
-  without resizing the reading area. MR dialogs never acknowledge local outcomes.
+- Submission belongs to the originating store, not the dialog. It locks only that
+  scope's edits without rebuilding Pierre or preventing citation focus. An uncached
+  checkout read guards each dispatch because the server at this origin can change.
+  Failure stops dispatch; the check is not atomic with the subsequent POST.
+  Before that single POST the store saves an in-flight marker, even for an MR
+  action without feedback. A lost response or a marker on return means uncertain
+  delivery, never automatic replay. Refusal retains the draft. Local acceptance or
+  confirmed GitLab publication clears it even if a subsequent MR action fails or
+  is uncertain, so retrying the action does not repost comments.
+- `WorkspaceNotices` observes progress and results across scopes without resizing
+  the reading area. Closing a dialog acknowledges only the store and occurrence it
+  actually displayed. Uncertain delivery or action results survive dialog close.
 - `WorkspaceShell` owns one local draft for Working Changes, ChunkPlan and Commits,
   plus a lazy draft per MR repository and IID, shared across reviewed versions.
   A layout effect binds each to the canonical workspace root. Early edits merge

@@ -1315,12 +1315,52 @@ async function verifyInstalledSwitcher(browser: Browser, address: string, worksp
 	}
 }
 
+async function verifyMrReviewLayout(page: Page, dialog: Locator) {
+	const footer = dialog.locator("footer");
+	const copy = footer.getByRole("button", { name: "Copy review", exact: true });
+	const submit = footer.getByRole("button", { name: "Submit review", exact: true });
+	const options = ["Comment only", "Make MR draft", "Approve"].map((name) =>
+		footer.locator("label").filter({ has: page.getByRole("radio", { name, exact: true }) }),
+	);
+	for (const width of [1280, 360]) {
+		await page.setViewportSize({ width, height: 800 });
+		await submit.click({ trial: true });
+		const box = await dialog.boundingBox();
+		const row = await footer.boundingBox();
+		assert.ok(box && row && box.x >= 0 && box.x + box.width <= width && box.y >= 0 && box.y + box.height <= 800);
+		assert.ok(row.x >= box.x && row.x + row.width <= box.x + box.width);
+		assert.ok(row.y >= box.y && row.y + row.height <= box.y + box.height + 1);
+		const controls = await Promise.all(
+			[...options, copy, submit].map(async (control) => {
+				const bounds = await control.boundingBox();
+				assert.ok(bounds && bounds.x >= row.x && bounds.x + bounds.width <= row.x + row.width);
+				assert.ok(bounds.y >= row.y && bounds.y + bounds.height <= row.y + row.height + 1);
+				return bounds;
+			}),
+		);
+		for (const [index, left] of controls.entries()) {
+			for (const right of controls.slice(index + 1)) {
+				const wraps = left.y + left.height <= right.y;
+				assert.ok(wraps || left.x + left.width <= right.x, `MR review controls overlap at ${width}px`);
+				if (width === 1280) assert.ok(!wraps && right.y + right.height > left.y, "Desktop footer stays on one row");
+			}
+		}
+	}
+	await page.setViewportSize({ width: 1280, height: 800 });
+}
+
 async function verifyInstalledMergeRequest(browser: Browser, address: string, facts: WorkspaceAnalysis) {
 	const page = await browser.newPage({ viewport: { width: 400, height: 800 } });
 	page.setDefaultTimeout(10_000);
 	const path = "app/tracked.txt";
 	const pin = { kind: "gitlab-mr", repository: ".", iid: 42, versionId: 7, base: "base", head: "head" } as const;
+	const updated = { ...pin, versionId: 6, head: "new-head" };
 	let comparison: WorkspaceAnalysis["comparison"] = pin;
+	const send = `${address}/api/changes/gitlab-mr/review`;
+	let releaseReview = () => {};
+	const heldReview = new Promise<void>((resolve) => {
+		releaseReview = resolve;
+	});
 	let failAnalysis = false;
 	let releaseFile = () => {};
 	const heldFile = new Promise<void>((resolve) => {
@@ -1335,7 +1375,30 @@ async function verifyInstalledMergeRequest(browser: Browser, address: string, fa
 		);
 		await page.route("**/api/changes/file?comparison=gitlab-mr&*", async (route) => {
 			if (failAnalysis) await heldFile;
-			await route.fulfill({ json: { kind: "not_changed", codebases: {}, comparison } });
+			if (comparison !== updated) return route.fulfill({ json: { kind: "not_changed", codebases: {}, comparison } });
+			const side = { path, kind: "file", mode: "100644", present: true };
+			await route.fulfill({
+				json: {
+					kind: "text",
+					codebases: {},
+					comparison,
+					path,
+					repo: ".",
+					baseline: { kind: "commit", oid: updated.base },
+					context: 3,
+					changeKind: "modified",
+					base: side,
+					current: side,
+					statistics: { added: 1, removed: 0, binary: false },
+					patch: `diff --git a/${path} b/${path}\n--- a/${path}\n+++ b/${path}\n@@ -1,2 +1,3 @@\n first\n+inserted\n shared context\n`,
+				},
+			});
+		});
+		await page.route(send, async (route) => {
+			await heldReview;
+			await route.fulfill({
+				json: { status: "submitted", publishedInlineCount: 1, fallbackCount: 0, actionStatus: "none" },
+			});
 		});
 		await page.goto(address);
 		await settled(page);
@@ -1383,17 +1446,53 @@ async function verifyInstalledMergeRequest(browser: Browser, address: string, fa
 		await retry.and(page.locator(":enabled")).waitFor();
 
 		failAnalysis = false;
-		comparison = { ...pin, versionId: 6, head: "new-head" };
+		comparison = updated;
 		const beforeRetry = await workingGeometry(page);
 		await retry.click();
 		await notice.waitFor();
 		assert.deepEqual(await workingGeometry(page), beforeRetry);
 		await settled(page);
 		await waitSelected(page, path);
+		await page.setViewportSize({ width: 1280, height: 800 });
+		const canvas = page.locator("diffs-container");
+		const context = { name: "Comment on L3", exact: true };
+		const text = "Check this context line";
+		await canvas.getByRole("button", context).click();
+		await canvas.getByRole("textbox", context).fill(text);
+		const beforeSubmit = await workingGeometry(page);
+		const review = workspaceViews(page).getByRole("button", { name: /^Review\b/ });
+		await review.click();
+		const draft = page.getByRole("dialog", { name: "Review draft", exact: true });
+		await verifyMrReviewLayout(page, draft);
+		const [request] = await Promise.all([
+			page.waitForRequest(send),
+			draft.getByRole("button", { name: "Submit review", exact: true }).click(),
+		]);
+		assert.equal(request.method(), "POST");
+		assert.deepEqual(request.postDataJSON(), {
+			repository: ".",
+			iid: 42,
+			versionId: 6,
+			action: "comment",
+			comments: [
+				{ path, side: "current", line: 3, oldLine: 2, newLine: 3, quote: "shared context", text, versionId: 6 },
+			],
+		});
+		await draft.getByRole("button", { name: "Close review" }).click();
+		await draft.waitFor({ state: "hidden" });
+		const outcome = page.getByRole("status").filter({ hasText: /^MR \. !42: / });
+		await outcome.waitFor();
+		const pending = await outcome.innerText();
+		assert.deepEqual(await workingGeometry(page), beforeSubmit, "Pending MR notice leaves the panes fixed");
+		releaseReview();
+		await outcome.filter({ hasNotText: pending }).waitFor();
+		assert.equal(await review.innerText(), "Review");
+		assert.deepEqual(await workingGeometry(page), beforeSubmit, "Submitted MR notice leaves the panes fixed");
 		console.log(
-			"Installed Chromium MR picker: persistent trigger, keyboard focus, Escape/Cancel, initial silence and Retry version transition passed",
+			"Installed Chromium MR picker, Retry version transition, context-line submission, responsive footer and floating notices passed",
 		);
 	} finally {
+		releaseReview();
 		releaseFile();
 		await page.close();
 	}

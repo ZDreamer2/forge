@@ -1,4 +1,4 @@
-import type { WorkspaceAgentSendResult } from "@forge/api-contract";
+import type { GitLabMrReviewInput, GitLabMrReviewResult, WorkspaceAgentSendResult } from "@forge/api-contract";
 import { createTestSuiteLifecycle } from "@zdreamer/forge-ts-react-frontend/testing";
 import { expect, it, vi } from "vitest";
 import {
@@ -282,6 +282,310 @@ it("rejects malformed or inconsistent MR coordinates and positions on local comm
 	const store = createReviewDraftStore(storage);
 	store.bind("/a");
 	expect(store.getSnapshot().comments).toEqual([before]);
+});
+
+const approved = { status: "submitted", actionStatus: "applied", publishedInlineCount: 0, fallbackCount: 0 } as const;
+const stale = { status: "rejected", reason: "stale_version", diagnostic: "Refresh the MR." } as const;
+
+function deferredMrSend() {
+	return suite.defer<GitLabMrReviewResult>({
+		label: "submit MR review",
+		unfinished: { type: "resolve", value: stale },
+	});
+}
+
+it("locks only the target MR before verification and posts displayed groups with their own saved versions", async () => {
+	const storage = storageWith();
+	const response = deferredMrSend();
+	const sendMr = vi
+		.fn<(input: GitLabMrReviewInput) => Promise<GitLabMrReviewResult>>()
+		.mockReturnValueOnce(response.promise)
+		.mockResolvedValueOnce({
+			...approved,
+			actionStatus: "failed",
+			publishedInlineCount: 2,
+			fallbackCount: 1,
+			diagnostic: "MR closed.",
+		});
+	const verify = vi.fn(currentRoot);
+	const drafts = createWorkspaceReviewDrafts(storage, undefined, verify, sendMr);
+	const store = drafts.mr(mr);
+	await store.submit(7, "approve");
+	drafts.bind("/a");
+	await store.submit(7, "comment");
+	await store.submit(0, "draft");
+	expect(verify).not.toHaveBeenCalled();
+	const before = { ...historical, id: "before", side: "base", basePath: "app/old.ts", mode: "view" } as const;
+	const older = { ...historical, id: "older", pin: { ...pin, versionId: 6 }, text: "Earlier" };
+	const current = { ...historical, position, editing: true };
+	store.upsert(before);
+	store.upsert(older);
+	store.upsert(current);
+	store.setOverallMessage(" \n");
+	storage.setItem.mockClear();
+	const sending = store.submit(8, "approve", [current.id, older.id, before.id]);
+	const locked = store.getSnapshot();
+	expect(locked).toMatchObject({ sending: true, submission: { status: "sending" } });
+	store.remove(before.id);
+	store.upsert({ ...current, text: "Changed" });
+	store.setOverallMessage("Changed");
+	store.dismissSubmission();
+	store.bind("/a");
+	const duplicate = store.submit(8, "draft");
+	expect(store.getSnapshot()).toBe(locked);
+	expect(verify).toHaveBeenCalledTimes(1);
+	await vi.waitFor(() => expect(sendMr).toHaveBeenCalledTimes(1));
+	expect(storage.setItem).toHaveBeenCalledBefore(sendMr);
+	const wire = { path: note.path, line: note.line, quote: note.quote, text: note.text, versionId: 7 };
+	expect(sendMr.mock.calls[0]?.[0]).toStrictEqual({
+		repository: ".",
+		iid: 42,
+		versionId: 8,
+		action: "approve",
+		comments: [
+			{ ...wire, side: "current", ...position },
+			{ ...wire, side: "base", oldPath: before.basePath },
+			{ ...wire, side: "current", versionId: 6, text: "Earlier" },
+		],
+	});
+	drafts.local.upsert(note);
+	response.resolve(stale);
+	await Promise.all([sending, duplicate]);
+	expect(store.getSnapshot()).toMatchObject({
+		sending: false,
+		submission: { status: "rejected", message: expect.stringContaining(stale.diagnostic) },
+	});
+	expect(JSON.parse(storage.records.get(mrKey) ?? "null")).toEqual({
+		version: 1,
+		comments: [before, older, current],
+		overallMessage: " \n",
+	});
+	store.setOverallMessage("Please check");
+	await store.submit(8, "approve");
+	expect(sendMr.mock.calls[1]?.[0].overallComment).toBe("Please check");
+	expect(store.getSnapshot()).toMatchObject({
+		comments: [],
+		overallMessage: "",
+		submission: { status: "submitted", actionStatus: "failed", fallbackCount: 1 },
+	});
+	expect(store.getSnapshot().submission.message).toMatch(
+		/Review submitted.*1 comment.*general note.*Approval failed.*MR closed/,
+	);
+	expect(storage.records.has(mrKey)).toBe(false);
+	expect(drafts.local.getSnapshot().comments).toEqual([note]);
+});
+
+it("keeps overall-only feedback on uncertainty but clears it even when the subsequent action is uncertain", async () => {
+	const storage = storageWith();
+	const sendMr = vi
+		.fn<(input: GitLabMrReviewInput) => Promise<GitLabMrReviewResult>>()
+		.mockResolvedValueOnce({ status: "uncertain", diagnostic: "Inspect pending drafts in GitLab." })
+		.mockResolvedValueOnce({ ...approved, actionStatus: "uncertain" });
+	const store = createWorkspaceReviewDrafts(storage, undefined, currentRoot, sendMr).mr(mr);
+	store.bind("/a");
+	store.setOverallMessage("Only this");
+	await store.submit(7, "comment");
+	expect(sendMr).toHaveBeenCalledExactlyOnceWith({
+		repository: ".",
+		iid: 42,
+		versionId: 7,
+		action: "comment",
+		comments: [],
+		overallComment: "Only this",
+	});
+	const first = store.getSnapshot().submission;
+	expect(first).toMatchObject({ status: "uncertain", message: expect.stringContaining("Inspect pending drafts") });
+	expect(JSON.parse(storage.records.get(mrKey) ?? "null")).toMatchObject({
+		overallMessage: "Only this",
+		pendingSend: { action: "comment" },
+	});
+	await store.submit(7, "draft");
+	expect(store.getSnapshot()).toMatchObject({
+		overallMessage: "",
+		submission: {
+			status: "submitted",
+			actionStatus: "uncertain",
+			message: expect.stringMatching(/Make MR draft.*uncertain.*GitLab/),
+		},
+	});
+	expect(storage.records.has(mrKey)).toBe(false);
+	const second = store.getSnapshot().submission;
+	store.dismissSubmission(first.occurrence);
+	store.setOverallMessage("Next round");
+	expect(store.getSnapshot().submission).toBe(second);
+	store.dismissSubmission(second.occurrence);
+	expect(store.getSnapshot().submission.status).toBe("idle");
+});
+
+it.each([{ comments: [historical] }, { overallMessage: "Saved" }, { pendingSend: { action: "approve" } }])(
+	"stops an action-only submit when the unread key reveals %j",
+	async (saved) => {
+		const storage = storageWith();
+		storage.records.set(mrKey, JSON.stringify({ version: 1, comments: [], ...saved }));
+		storage.getItem.mockImplementationOnce(blocked);
+		const verify = vi.fn(currentRoot);
+		const sendMr = vi.fn(async () => approved);
+		const store = createWorkspaceReviewDrafts(storage, undefined, verify, sendMr).mr(mr);
+		store.bind("/a");
+		expect(store.getSnapshot().warning?.kind).toBe("unavailable");
+		await store.submit(7, "draft");
+		expect(store.getSnapshot()).toMatchObject({
+			warning: undefined,
+			sending: false,
+			...("pendingSend" in saved ? { submission: { status: "uncertain" } } : saved),
+		});
+		expect(verify).not.toHaveBeenCalled();
+		expect(sendMr).not.toHaveBeenCalled();
+		expect(storage.setItem).not.toHaveBeenCalled();
+		expect(storage.removeItem).not.toHaveBeenCalled();
+	},
+);
+
+it("retries an empty key and recovers an interrupted action even without notes or after pre-bind edits", async () => {
+	const storage = storageWith();
+	storage.getItem.mockImplementationOnce(blocked);
+	const sendMr = vi.fn(async () => {
+		throw new Error("Lost response");
+	});
+	const store = createWorkspaceReviewDrafts(storage, undefined, currentRoot, sendMr).mr(mr);
+	store.bind("/a");
+	await store.submit(7, "approve");
+	expect(storage.getItem).toHaveBeenCalledTimes(2);
+	expect(storage.setItem).toHaveBeenCalledBefore(sendMr);
+	expect(sendMr).toHaveBeenCalledExactlyOnceWith({
+		repository: ".",
+		iid: 42,
+		versionId: 7,
+		action: "approve",
+		comments: [],
+	});
+	const marker = { version: 1, comments: [], overallMessage: "", pendingSend: { action: "approve" } };
+	expect(JSON.parse(storage.records.get(mrKey) ?? "null")).toEqual(marker);
+	expect(store.getSnapshot()).toMatchObject({
+		warning: undefined,
+		sending: false,
+		submission: { status: "uncertain" },
+	});
+	const verify = vi.fn(currentRoot).mockRejectedValueOnce(new Error("Offline"));
+	const restored = createWorkspaceReviewDrafts(storage, undefined, verify, sendMr).mr(mr);
+	restored.bind("/a");
+	expect(restored.getSnapshot().submission).toMatchObject({
+		status: "uncertain",
+		message: expect.stringMatching(/Approve.*GitLab/),
+	});
+	await restored.submit(7, "draft");
+	expect(sendMr).toHaveBeenCalledTimes(1);
+	expect(restored.getSnapshot().submission).toMatchObject({
+		status: "uncertain",
+		message: expect.stringMatching(/checkout.*Approve/),
+	});
+	expect(JSON.parse(storage.records.get(mrKey) ?? "null")).toEqual(marker);
+	restored.dismissSubmission();
+	expect(storage.removeItem).toHaveBeenCalledExactlyOnceWith(mrKey);
+	storage.records.set(mrKey, JSON.stringify(marker));
+	const early = createWorkspaceReviewDrafts(storage).mr(mr);
+	early.upsert(historical);
+	early.bind("/a");
+	expect(early.getSnapshot()).toMatchObject({ comments: [historical], submission: { status: "uncertain" } });
+	expect(JSON.parse(storage.records.get(mrKey) ?? "null")).toEqual({ ...marker, comments: [historical] });
+	early.dismissSubmission();
+	expect(JSON.parse(storage.records.get(mrKey) ?? "null")).toEqual({
+		version: 1,
+		comments: [historical],
+		overallMessage: "",
+	});
+});
+
+it("never writes or removes an unread MR key after two failed reads, even on successful submission", async () => {
+	const storage = storageWith();
+	storage.getItem.mockImplementation(blocked);
+	const response = deferredMrSend();
+	const sendMr = vi.fn(() => response.promise);
+	const store = createWorkspaceReviewDrafts(storage, undefined, currentRoot, sendMr).mr(mr);
+	store.bind("/a");
+	const sending = store.submit(7, "approve");
+	await vi.waitFor(() => expect(sendMr).toHaveBeenCalledTimes(1));
+	expect(store.getSnapshot().warning).toMatchObject({ kind: "unavailable", unsaved: true });
+	response.resolve(approved);
+	await sending;
+	expect(store.getSnapshot()).toMatchObject({ warning: { kind: "unavailable" }, submission: { status: "submitted" } });
+	expect(storage.getItem).toHaveBeenCalledTimes(2);
+	expect(storage.setItem).not.toHaveBeenCalled();
+	expect(storage.removeItem).not.toHaveBeenCalled();
+});
+
+it("removes action-only markers on refusal and success and publishes independent scope snapshots", async () => {
+	const storage = storageWith([note], "", { recipient });
+	const sendMr = vi
+		.fn<() => Promise<GitLabMrReviewResult>>()
+		.mockResolvedValueOnce(stale)
+		.mockResolvedValueOnce(approved);
+	const drafts = createWorkspaceReviewDrafts(storage, async () => accepted, currentRoot, sendMr);
+	const store = drafts.mr(mr);
+	drafts.bind("/a");
+	const listener = vi.fn();
+	drafts.subscribe(listener);
+	const emptyWarnings = drafts.getWarnings();
+	await drafts.local.submit("Local", "Review");
+	const local = drafts.getSubmissions();
+	expect(local).toEqual([{ store: drafts.local, submission: drafts.local.getSnapshot().submission }]);
+	expect(listener).toHaveBeenCalled();
+	expect(drafts.getWarnings()).toBe(emptyWarnings);
+	const sibling = drafts.mr({ ...mr, iid: 43 });
+	sibling.setOverallMessage("Unbound");
+	const warnings = drafts.getWarnings();
+	expect(warnings).not.toBe(emptyWarnings);
+	expect(drafts.getSubmissions()).toBe(local);
+	listener.mockClear();
+	await store.submit(7, "approve");
+	expect(listener).toHaveBeenCalled();
+	expect(drafts.getWarnings()).toBe(warnings);
+	expect(drafts.getSubmissions()).toEqual([...local, { store, submission: store.getSnapshot().submission }]);
+	expect(store.getSnapshot().submission.status).toBe("rejected");
+	expect(storage.records.has(mrKey)).toBe(false);
+	await store.submit(7, "approve");
+	expect(store.getSnapshot().submission).toMatchObject({ status: "submitted", actionStatus: "applied" });
+	expect(storage.removeItem.mock.calls.filter(([name]) => name === mrKey)).toHaveLength(2);
+	expect(storage.records.has(mrKey)).toBe(false);
+	store.dismissSubmission();
+	expect(drafts.getSubmissions()).toEqual(local);
+});
+
+it("suspends every scope on an MR preflight mismatch and still publishes a sibling’s late outcome without storage", async () => {
+	const storage = storageWith([note]);
+	const response = deferredMrSend();
+	const sendMr = vi.fn(() => response.promise);
+	const verify = vi.fn(currentRoot).mockResolvedValueOnce("/a").mockResolvedValueOnce("/b");
+	const drafts = createWorkspaceReviewDrafts(storage, undefined, verify, sendMr);
+	const store = drafts.mr(mr);
+	const sibling = drafts.mr({ ...mr, iid: 43 });
+	drafts.bind("/a");
+	const sending = store.submit(7, "approve");
+	await vi.waitFor(() => expect(sendMr).toHaveBeenCalledTimes(1));
+	storage.setItem.mockClear();
+	storage.getItem.mockClear();
+	await sibling.submit(7, "draft");
+	const later = drafts.mr({ ...mr, iid: 44 });
+	drafts.bind("/a");
+	for (const scope of [store, sibling, later, drafts.local]) {
+		scope.setOverallMessage("Wrong checkout");
+		expect(scope.getSnapshot()).toMatchObject({ suspended: true, comments: [], overallMessage: "" });
+	}
+	const warnings = drafts.getWarnings();
+	expect(warnings).toEqual([{ store: drafts.local, warning: expect.objectContaining({ kind: "checkout-mismatch" }) }]);
+	expect(store.getSnapshot().sending).toBe(true);
+	expect(sibling.getSnapshot().submission.status).toBe("rejected");
+	response.resolve(approved);
+	await sending;
+	expect(store.getSnapshot()).toMatchObject({ suspended: true, sending: false, submission: { status: "submitted" } });
+	expect(drafts.getSubmissions()).toContainEqual({ store, submission: store.getSnapshot().submission });
+	store.dismissSubmission();
+	await store.submit(7, "approve");
+	expect(drafts.getWarnings()).toBe(warnings);
+	expect(sendMr).toHaveBeenCalledTimes(1);
+	expect(storage.getItem).not.toHaveBeenCalled();
+	expect(storage.setItem).not.toHaveBeenCalled();
+	expect(storage.removeItem).not.toHaveBeenCalled();
 });
 
 it("requires explicit removal of legacy MR comments before local submission", async () => {

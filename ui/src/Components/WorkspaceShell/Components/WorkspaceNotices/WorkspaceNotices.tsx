@@ -3,6 +3,10 @@ import { useState, useSyncExternalStore } from "react";
 import type { ActiveReviewDraft, WorkspaceReviewDrafts } from "../../Lib/ReviewDraftData/ReviewDraftData";
 import styles from "./WorkspaceNotices.module.css";
 
+function scopeName(store: ActiveReviewDraft) {
+	return store.kind === "local" ? "Local" : `MR ${store.repository} !${store.iid}`;
+}
+
 function Notice({
 	children,
 	label = "Dismiss",
@@ -41,19 +45,17 @@ export function WorkspaceNotices({
 	copyError: string;
 	onDismissCopy: () => void;
 }) {
-	const store = drafts.local;
-	const { submission } = useSyncExternalStore(store.subscribe, store.getSnapshot);
+	const submissions = useSyncExternalStore(drafts.subscribe, drafts.getSubmissions);
 	const warnings = useSyncExternalStore(drafts.subscribe, drafts.getWarnings);
 	const [hidden, setHidden] = useState(new Map<ActiveReviewDraft, number>());
-	const [hiddenSend, setHiddenSend] = useState<number>();
-	const { status, occurrence, message } = submission;
+	const [hiddenSend, setHiddenSend] = useState(new Map<ActiveReviewDraft, number>());
 	return (
 		<div className={styles.stack}>
 			{warnings.map(({ store: scope, warning }) => {
 				const { unsaved } = warning;
 				const mismatch = warning.kind === "checkout-mismatch";
 				if ((!mismatch && scope !== activeDraft && !unsaved) || hidden.get(scope) === warning.occurrence) return null;
-				const name = scope.kind === "local" ? "Local" : `MR ${scope.repository} !${scope.iid}`;
+				const name = scopeName(scope);
 				return (
 					<Notice
 						key={name}
@@ -78,15 +80,31 @@ export function WorkspaceNotices({
 					{copyError}
 				</Notice>
 			)}
-			{!reviewOpen && status !== "idle" && !(status === "sending" && hiddenSend === occurrence) && (
-				<Notice
-					label="Dismiss review notice"
-					tone={status === "sending" || status === "accepted" ? "info" : "warning"}
-					onDismiss={() => (status === "sending" ? setHiddenSend(occurrence) : store.dismissSubmission(occurrence))}
-				>
-					{message}
-				</Notice>
-			)}
+			{submissions.map(({ store, submission }) => {
+				const { status, occurrence, message } = submission;
+				if (reviewOpen) return null;
+				if (status === "sending" && hiddenSend.get(store) === occurrence) return null;
+				const info =
+					status === "sending" ||
+					status === "accepted" ||
+					(status === "submitted" &&
+						!submission.fallbackCount &&
+						submission.actionStatus !== "failed" &&
+						submission.actionStatus !== "uncertain");
+				return (
+					<Notice
+						key={`submission:${scopeName(store)}`}
+						label="Dismiss review notice"
+						tone={info ? "info" : "warning"}
+						onDismiss={() => {
+							if (status === "sending") setHiddenSend((previous) => new Map(previous).set(store, occurrence));
+							else store.dismissSubmission(occurrence);
+						}}
+					>
+						{store.kind === "local" ? message : `${scopeName(store)}: ${message}`}
+					</Notice>
+				);
+			})}
 		</div>
 	);
 }

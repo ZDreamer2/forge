@@ -1,6 +1,6 @@
 import { Button, Modal } from "@mantine/core";
 import { useQueryClient } from "@tanstack/react-query";
-import { type ReactNode, type RefObject, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
+import { type ReactNode, type RefObject, useId, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { activity } from "../../Internal/agentActivity";
 import { comparisonLabel, sameHistoricalPin } from "../../Internal/comparisonSelection";
 import { getCachedAnalysis } from "../../Lib/ChangeSetData/ChangeSetData";
@@ -39,37 +39,113 @@ function useSourceChanged() {
 
 type DialogProps = {
 	workspaceName: string;
+	seenOutcome: RefObject<{ store: ActiveReviewDraft; occurrence: number } | null>;
 	onClose: () => void;
 	onJump: (comment: ReviewComment) => void;
 };
 
-type LocalOutcome = { seenOutcome: RefObject<number | undefined> };
+type MrVersion = number | "loading" | "unavailable";
+const actions = [
+	["comment", "Comment only"],
+	["draft", "Make MR draft"],
+	["approve", "Approve"],
+] as const;
 
 export function ReviewDialog({
 	draft,
-	seenOutcome,
+	mrVersion,
 	...props
-}: DialogProps & LocalOutcome & { draft: ActiveReviewDraft }) {
-	if (draft.kind === "local") return <LocalReviewDialog {...props} draft={draft} seenOutcome={seenOutcome} />;
-	return <MrReviewDialog key={JSON.stringify([draft.repository, draft.iid])} {...props} draft={draft} />;
+}: DialogProps & { draft: ActiveReviewDraft; mrVersion: MrVersion }) {
+	if (draft.kind === "local") return <LocalReviewDialog {...props} draft={draft} />;
+	return (
+		<MrReviewDialog
+			key={JSON.stringify([draft.repository, draft.iid])}
+			{...props}
+			draft={draft}
+			mrVersion={mrVersion}
+		/>
+	);
 }
 
 function MrReviewDialog({
 	draft,
+	mrVersion,
 	...props
-}: DialogProps & { draft: Extract<ActiveReviewDraft, { kind: "gitlab-mr" }> }) {
+}: DialogProps & { draft: Extract<ActiveReviewDraft, { kind: "gitlab-mr" }>; mrVersion: MrVersion }) {
 	const snapshot = useSyncExternalStore(draft.subscribe, draft.getSnapshot);
 	const summary = comparisonLabel({ kind: draft.kind, repository: reviewName(draft.repository), iid: draft.iid });
-	return <ReviewFrame {...props} draft={draft} snapshot={snapshot} summary={summary} />;
+	const { bound, suspended, sending, submission } = snapshot;
+	const name = useId();
+	// Approval is consent for one reviewed version, never for a later head.
+	const [choice, setChoice] = useState<"comment" | "draft" | number>("comment");
+	const action = typeof choice === "number" ? "approve" : choice;
+	if (typeof choice === "number" && choice !== mrVersion) setChoice("comment");
+	const settled =
+		submission.status === "submitted" && submission.actionStatus !== "failed" ? submission.occurrence : null;
+	const [observed, setObserved] = useState(settled);
+	if (observed !== settled) {
+		setObserved(settled);
+		if (settled !== null) setChoice("comment");
+	}
+	const readiness = !bound
+		? "Waiting for workspace…"
+		: mrVersion === "loading"
+			? "Loading MR version…"
+			: mrVersion === "unavailable"
+				? "MR version unavailable. Refresh to retry."
+				: null;
+	const locked = suspended || sending;
+	const picker = (
+		<fieldset aria-label="Review action" className={styles.actions}>
+			{actions.map(([value, label]) => (
+				<label key={value}>
+					<input
+						type="radio"
+						name={name}
+						checked={action === value}
+						disabled={locked || (value === "approve" && typeof mrVersion !== "number")}
+						onChange={() => {
+							if (value !== "approve") setChoice(value);
+							else if (typeof mrVersion === "number") setChoice(mrVersion);
+						}}
+					/>
+					{label}
+				</label>
+			))}
+		</fieldset>
+	);
+	return (
+		<ReviewFrame
+			{...props}
+			draft={draft}
+			snapshot={snapshot}
+			summary={summary}
+			status={!suspended && readiness && <div>{readiness}</div>}
+			picker={picker}
+			send={({ outgoing, hasBlank, groups }) => (
+				<Button
+					size="xs"
+					className={styles.send}
+					disabled={locked || !!readiness || hasBlank || (action === "comment" && !outgoing)}
+					onClick={() => {
+						if (typeof mrVersion !== "number") return;
+						const ids = [...groups.values()].flatMap((group) => group.map((comment) => comment.id));
+						void draft.submit(mrVersion, action, ids);
+					}}
+				>
+					{sending ? "Submitting…" : "Submit review"}
+				</Button>
+			)}
+		/>
+	);
 }
 
 function LocalReviewDialog({
 	draft,
-	seenOutcome,
 	...props
-}: DialogProps & LocalOutcome & { draft: Extract<ActiveReviewDraft, { kind: "local" }> }) {
+}: DialogProps & { draft: Extract<ActiveReviewDraft, { kind: "local" }> }) {
 	const snapshot = useSyncExternalStore(draft.subscribe, draft.getSnapshot);
-	const { comments, overallMessage, suspended, bound, recipient, sending, submission } = snapshot;
+	const { comments, overallMessage, suspended, bound, recipient, sending } = snapshot;
 	const hasLegacy = comments.some((comment) => comment.comparison.kind === "gitlab-mr");
 	const { observation, pending, failed, stale } = useLocalWorkspaceAgents();
 	const local = observation?.status === "available" ? observation : undefined;
@@ -82,10 +158,6 @@ function LocalReviewDialog({
 	useLayoutEffect(() => {
 		if (canChoose && !recipient && first && coreId) draft.setRecipient({ coreId, address: first });
 	}, [draft, canChoose, recipient, first, coreId]);
-	useLayoutEffect(() => {
-		seenOutcome.current =
-			submission.status === "accepted" || submission.status === "rejected" ? submission.occurrence : undefined;
-	}, [seenOutcome, submission]);
 	function placeholder() {
 		if (!bound) return "Waiting for workspace";
 		if (pending) return "Loading agents…";
@@ -102,21 +174,6 @@ function LocalReviewDialog({
 				<div>Recipient unavailable. Choose a local agent or wait for it to return.</div>
 			)}
 			{selected && stale && <div>Agent activity may be stale. Forge will check the recipient before sending.</div>}
-			{submission.status !== "idle" && (
-				<div className={styles.outcome}>
-					<span>{submission.message}</span>
-					{submission.status === "uncertain" && (
-						<Button
-							size="compact-xs"
-							variant="subtle"
-							color="dark"
-							onClick={() => draft.dismissSubmission(submission.occurrence)}
-						>
-							Dismiss
-						</Button>
-					)}
-				</div>
-			)}
 		</>
 	);
 	const picker = (
@@ -154,7 +211,7 @@ function LocalReviewDialog({
 			snapshot={snapshot}
 			status={status}
 			picker={picker}
-			send={(outgoing) => (
+			send={({ outgoing }) => (
 				<Button
 					size="xs"
 					className={styles.send}
@@ -178,18 +235,31 @@ function ReviewFrame({
 	onClose,
 	onJump,
 	summary = workspaceName,
-	status: localStatus,
+	seenOutcome,
+	status,
 	picker,
 	send,
 }: DialogProps & {
 	draft: ActiveReviewDraft;
 	snapshot: ReturnType<ActiveReviewDraft["getSnapshot"]>;
 	summary?: string;
-	status?: ReactNode;
-	picker?: ReactNode;
-	send?: (outgoing: (() => string | null) | undefined) => ReactNode;
+	status: ReactNode;
+	picker: ReactNode;
+	send: (review: {
+		outgoing: (() => string | null) | undefined;
+		hasBlank: boolean;
+		groups: ReturnType<typeof groupReviewComments>;
+	}) => ReactNode;
 }) {
-	const { comments, overallMessage, suspended, sending } = snapshot;
+	const { comments, overallMessage, suspended, sending, submission } = snapshot;
+	const uncertain =
+		submission.status === "uncertain" || (submission.status === "submitted" && submission.actionStatus === "uncertain");
+	useLayoutEffect(() => {
+		seenOutcome.current =
+			submission.status !== "idle" && submission.status !== "sending" && !uncertain
+				? { store: draft, occurrence: submission.occurrence }
+				: null;
+	}, [draft, seenOutcome, submission, uncertain]);
 	const mr = draft.kind === "gitlab-mr";
 	const sourceChanged = useSourceChanged();
 	const attempt = useRef(0);
@@ -334,16 +404,31 @@ function ReviewFrame({
 				</Modal.Body>
 				<div className={styles.status} role="status">
 					{suspended && <div>The workspace checkout changed. Please reload to resume commenting.</div>}
-					{hasBlank && <div>Fill in or remove empty comments before {mr ? "copying" : "copying or sending"}.</div>}
+					{hasBlank && <div>Fill in or remove empty comments before copying or {mr ? "submitting" : "sending"}.</div>}
 					{currentFeedback && <div>{currentFeedback}</div>}
-					{localStatus}
+					{status}
+					{submission.status !== "idle" && (
+						<div className={styles.outcome}>
+							<span>{submission.message}</span>
+							{uncertain && (
+								<Button
+									size="compact-xs"
+									variant="subtle"
+									color="dark"
+									onClick={() => draft.dismissSubmission(submission.occurrence)}
+								>
+									Dismiss
+								</Button>
+							)}
+						</div>
+					)}
 				</div>
 				<footer className={styles.footer}>
 					{picker}
 					<Button size="xs" variant="default" disabled={incomplete} onClick={copy}>
 						Copy review
 					</Button>
-					{send?.(incomplete ? undefined : outgoing)}
+					{send({ outgoing: incomplete ? undefined : outgoing, hasBlank, groups })}
 				</footer>
 			</Modal.Content>
 		</Modal.Root>

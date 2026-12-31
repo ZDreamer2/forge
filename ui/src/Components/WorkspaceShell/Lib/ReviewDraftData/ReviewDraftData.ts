@@ -15,6 +15,7 @@ import {
 	type ReviewDraftStore,
 } from "./Internal/workspaceReviewDrafts";
 
+export type { MrReviewAction, MrReviewSubmission } from "./Internal/mrDraftStore";
 export { createReviewDraftStore, type ReviewRecipient, type ReviewSubmission } from "./Internal/reviewDraftStorage";
 export { formatReviewMessage, groupReviewComments, reviewName, reviewSourceLabel } from "./Internal/reviewFormat";
 export {

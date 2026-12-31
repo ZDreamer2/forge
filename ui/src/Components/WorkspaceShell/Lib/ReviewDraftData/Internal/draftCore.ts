@@ -172,13 +172,13 @@ export function createDraftStorage(storage?: DraftStorage) {
 			hydrated = true;
 			return decode(raw, accepts);
 		},
-		write(key: string | undefined, draft: Draft): Warning["kind"] | undefined {
-			unsaved = hasContent(draft) || hydrated;
+		write(key: string | undefined, draft: Draft, persist = hasContent(draft)): Warning["kind"] | undefined {
+			unsaved = persist || hydrated;
 			if (!key) return unsaved ? "unbound" : undefined;
 			if (!hydrated) return "unavailable";
 			try {
 				const target = storage ?? globalThis.localStorage;
-				if (!hasContent(draft)) target.removeItem(key);
+				if (!persist) target.removeItem(key);
 				else target.setItem(key, JSON.stringify({ version: 1, ...draft }));
 				unsaved = false;
 			} catch {

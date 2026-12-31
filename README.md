@@ -121,9 +121,11 @@ relative paths, disable discovery rather than selecting another core.
 
 To enable GitLab MR review, set `ZD_AI_FORGE_GITLAB_ORIGIN` to the trusted HTTPS
 origin and `GITLAB_TOKEN` to a token that can read saved diff versions, merge
-requests and repository commits. Any process
-value for either setting takes precedence over `.env`. Apply changes by restarting
-the server. The token authenticates GitLab metadata requests. Missing Git objects
+requests and repository commits. `read_api` is sufficient for viewing.
+[Submitting reviews](server/docs/protocol/changes.md#submit-a-gitlab-merge-request-review)
+requires `api` scope; publishing comments also requires a non-bot GitLab identity.
+Process values take precedence over `.env`. Restart the server to apply changes.
+Missing Git objects
 use the declared repository's fetch origin and the service account's normal
 noninteractive Git credentials. In the viewer, choose **More → Merge request**
 and paste the GitLab merge request link. The analysis and file endpoints
