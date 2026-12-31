@@ -2,6 +2,15 @@
 
 ## Release notes
 
+- `0.10.0`: collect line comments across files in Unified, Split or View and
+  copy the review or send it to a local Herdr agent. GitLab merge requests
+  keep separate drafts and show the simulated merge result when available.
+  Submit feedback directly to GitLab, mark an MR as draft or approve the
+  reviewed version. Existing workspace, guide and hub settings need no
+  migration. GitLab viewing still works with `read_api`; submission requires
+  `api` scope and publishing comments requires a non-bot account. See
+  [runtime settings](../README.md#run-the-source-server).
+
 - `0.9.0`: switch workspaces from the header even when the sidebar is hidden.
   Forge remembers Unified, Split or View across files and restores that choice
   and the Markdown preview or source preference when you reload or return to
@@ -82,10 +91,10 @@
 
 ## Release boundary
 
-This public MIT package provides workspace review, not an agent collaboration
-product. Compared files and Git state remain read-only; the provisional
-configuration contract includes the chooser's write to private workspace selection
-state. Review both source history and the packed artifact for private material
+This public MIT package keeps compared files and Git state read-only. Explicit
+review submissions can send messages to local Herdr agents or publish feedback
+and change MR state in GitLab. The issue chooser writes to private workspace
+selection state. Review both source history and the packed artifact for private material
 before upload.
 Package contents are limited to built `dist/`, package metadata, README and
 LICENSE; no install hooks run.
