@@ -126,17 +126,26 @@ using bounded local Git probes. One match returns 200 with `{kind: "gitlab-mr", 
 The result names a selection. GitLab metadata and Git objects are acquired when
 that selection is opened.
 
-Each discovery reads GitLab's latest saved diff version and pins its recorded
-base and head commit IDs. GitLab metadata uses the server's configured HTTPS
+Each discovery reads GitLab's latest saved diff version. For an open MR, Forge
+prefers the diff from the current target tip to GitLab's existing simulated merge
+commit. Its two parents must match the target tip and the saved source head,
+in that order, and the MR's source SHA must still match. If the MR reports
+conflicts, the ref is missing or stale, or preview metadata is unavailable,
+Forge uses the saved version's base and head instead. Forge never asks GitLab
+to regenerate the merge ref.
+
+GitLab metadata uses the server's configured HTTPS
 origin and metadata credential. Acquisition can reuse local Git objects and
 uses the declared repository's fetch transport and its noninteractive credentials
 for missing objects. Acquired objects live in private temporary storage. The
 workspace and its Git index, refs and object store are read-only.
 
 Analysis and every successful file variant, including `not_changed`, carry
-`comparison: {kind: "gitlab-mr", repository, iid, versionId, base, head}`.
+`comparison: {kind: "gitlab-mr", repository, iid, versionId, base, head, mergeResult?: true}`.
 `versionId` identifies GitLab's saved diff version. `base` and `head` are the
-exact full commit IDs. Represented patches use `baseline: {kind: "commit", oid}`
+exact full commit IDs compared. `mergeResult: true` distinguishes a simulated
+merge from a saved diff. On Refresh the pair can change without a new version.
+Represented patches use `baseline: {kind: "commit", oid}`
 with `oid` equal to `comparison.base`.
 
 Analysis refreshes that selection and can reuse a retained discovery when its

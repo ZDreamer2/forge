@@ -82,9 +82,11 @@ and configuration. Read settlement precedes metadata removal.
 
 The link resolver matches the project against available declarations' effective
 fetch origins. Acquisition revalidates the live repository binding, reads the
-latest saved version and opens its exact base and head in a private Git store.
-Discovery owns that store until it returns a successful candidate to app
-collection. An unchanged version with a matching live binding and reusable lease
+latest saved version and selects a verified merge result or the saved pair per
+[MR comparison semantics](../../../../docs/protocol/changes.md#gitlab-merge-requests).
+Preview metadata shares the version lookup deadline. Discovery opens the selected
+commits in a private Git store and owns it until it returns a successful candidate to app
+collection. An unchanged version and pair with a matching live binding and reusable lease
 can return the previous discovery. A proven binding change invalidates the
 previous discovery. A failed replacement with a valid binding leaves it available.
 If a needed object disappears, reopening the same pin skips the incomplete

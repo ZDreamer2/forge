@@ -220,7 +220,7 @@ export function ComparisonPicker({
 					<span className={styles.notice} aria-live="polite">
 						{pinChanged &&
 							(selection.kind === "gitlab-mr" ? (
-								<span title="New saved diff">New saved diff</span>
+								<span title="New MR diff">New MR diff</span>
 							) : (
 								<span title="Refresh found a different commit comparison.">New commit pair</span>
 							))}

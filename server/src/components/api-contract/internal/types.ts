@@ -206,7 +206,12 @@ export type WorkspaceAnalysis = {
 
 export type ChunkPlanIdentity = { kind: "chunk-plan"; planPath: string; synthetic: true };
 export type GitLabMrSelection = { kind: "gitlab-mr"; repository: string; iid: number };
-export type GitLabMrIdentity = GitLabMrSelection & { versionId: number; base: string; head: string };
+export type GitLabMrIdentity = GitLabMrSelection & {
+	versionId: number;
+	base: string;
+	head: string;
+	mergeResult?: true;
+};
 export type GitCommitsSelection = { kind: "git-commits"; repository: string } & (
 	| { mode: "single"; commit: string }
 	| { mode: "range"; base: string; head: string }

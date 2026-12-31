@@ -20,7 +20,12 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 import { reportUnexpectedError } from "../../../../../../Lib/Report/Report";
-import { type ComparisonSelection, sameHistoricalPin, workingChanges } from "../../../../Internal/comparisonSelection";
+import {
+	type ComparisonSelection,
+	mrDiffLabel,
+	sameHistoricalPin,
+	workingChanges,
+} from "../../../../Internal/comparisonSelection";
 import { readPreference, savePreference } from "../../../../Internal/layoutPreferences";
 import { useSelectedFile, useSelectedFileContent } from "../../../../Lib/ChangeSetData/ChangeSetData";
 import { MarkdownPreview } from "../../../MarkdownPreview/MarkdownPreview";
@@ -161,8 +166,8 @@ function DiffView({
 			)}
 			{mismatched && (
 				<p role="alert">
-					This file response does not match the {comparison.kind === "git-commits" ? "commit pair" : "saved diff"} in
-					the change summary. Use Refresh in the workspace header.
+					This file response does not match the {comparison.kind === "git-commits" ? "commit pair" : "MR diff"} in the
+					change summary. Use Refresh in the workspace header.
 				</p>
 			)}
 			{observation && (
@@ -231,8 +236,8 @@ function FullFileView({
 			)}
 			{mismatched && (
 				<p role="alert">
-					This file response does not match the {comparison.kind === "git-commits" ? "commit pair" : "saved diff"} in
-					the change summary. Use Refresh in the workspace header.
+					This file response does not match the {comparison.kind === "git-commits" ? "commit pair" : "MR diff"} in the
+					change summary. Use Refresh in the workspace header.
 				</p>
 			)}
 			{observation && (
@@ -333,7 +338,7 @@ function baselineLabel(baseline: FileBaseline): string {
 
 function observationLabel(observation: Exclude<FileObservation, { kind: "not_changed" | "unavailable" }>): string {
 	const pin = observation.comparison;
-	if (pin?.kind === "gitlab-mr") return `Historical observation of saved diff ${pin.versionId}.`;
+	if (pin?.kind === "gitlab-mr") return `Historical observation of ${mrDiffLabel(pin)}.`;
 	if (pin?.kind === "git-commits") return `Historical observation of commit ${pin.head}.`;
 	return observation.baseline.kind === "synthetic"
 		? "Synthetic file observation."

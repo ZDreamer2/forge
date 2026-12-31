@@ -11,6 +11,7 @@ export interface GitLabMrIdentity {
 	readonly repository: string;
 	readonly iid: number;
 	readonly versionId: number;
+	readonly mergeResult?: true;
 	readonly base: string;
 	readonly head: string;
 }

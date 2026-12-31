@@ -551,7 +551,7 @@ it("exports numbered first-seen groups by file and revision with unambiguous Bef
 	expect(formatReviewMessage({ ...draft, comments: [] })).toBeNull();
 	const comments: ReviewComment[] = [
 		{ ...historical, text: "  First\npoint  " },
-		{ ...historical, id: "updated", pin: { ...pin, versionId: 8 }, text: "Second version" },
+		{ ...historical, id: "updated", pin: { ...pin, mergeResult: true, head: "merged" }, text: "Merge preview" },
 		{ ...historical, id: "another", path: "other.ts", side: "base", quote: "", text: "Blank" },
 		{ ...historical, id: "before", side: "base", basePath: "old.ts", quote: "old\rline", text: "Original" },
 		{ ...note, id: "plan", comparison: { kind: "chunk-plan", planPath: "a/ChunkPlan.md" } },
@@ -562,7 +562,7 @@ it("exports numbered first-seen groups by file and revision with unambiguous Bef
 			"Check tests",
 			"1. app/file.ts:3 (MR . !42 · saved diff 7)\n> return 1;\nFirst\npoint",
 			"2. old.ts (Before L3, renamed to app/file.ts · MR . !42 · saved diff 7)\n> old line\nOriginal",
-			"3. app/file.ts:3 (MR . !42 · saved diff 8)\n> return 1;\nSecond version",
+			"3. app/file.ts:3 (MR . !42 · merge result parent..merged)\n> return 1;\nMerge preview",
 			"4. other.ts (Before L3 · MR . !42 · saved diff 7)\n>\nBlank",
 			"5. app/file.ts:3 (Synthetic ChunkPlan · a/ChunkPlan.md)\n> return 1;\nCheck the default",
 		].join("\n\n"),

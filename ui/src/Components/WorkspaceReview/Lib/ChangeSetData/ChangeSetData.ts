@@ -67,7 +67,7 @@ function changedHistoricalPin(prior: WorkspaceAnalysis["comparison"], pin: Histo
 		pin.kind === "gitlab-mr" &&
 		prior.repository === pin.repository &&
 		prior.iid === pin.iid &&
-		prior.versionId !== pin.versionId
+		!sameHistoricalPin(prior, pin)
 	);
 }
 

@@ -91,6 +91,7 @@ export function createGitLabMrComparisonFactory({ acquisition, workspaceRoot, re
 				versionId: pinned.versionId,
 				base: pinned.base,
 				head: pinned.head,
+				...(pinned.mergeResult && { mergeResult: true as const }),
 			});
 			const discovery: DiscoveredComparison = {
 				...createHistoricalComparison(changes, comparison, treeContext, (signal, use) =>

@@ -1988,10 +1988,29 @@ test("assembled GitLab MR analysis and files share one private fetch and observe
 	};
 	const base = commit(input.directory);
 	git(resources, "clone", "--no-local", input.directory, remote);
+	// The saved diff includes this addition, but the merge would not introduce it.
+	await writeFile(join(remote, "workspace/already-on-target.md"), "shared\n");
+	const target = commit(remote);
+	git(remote, "update-ref", "refs/heads/release", target);
 	const historical = "the pinned historical change 🧪\n";
 	await writeFile(join(remote, "workspace/one.md"), historical);
 	await writeFile(join(remote, "workspace", otherPath), "new second file\n");
-	const head = commit(remote);
+	const source = commit(remote);
+	git(remote, "checkout", "-q", "--detach", target);
+	git(
+		remote,
+		"-c",
+		"user.name=Fixture",
+		"-c",
+		"user.email=fixture@example.test",
+		"merge",
+		"--no-ff",
+		"-qm",
+		"preview",
+		source,
+	);
+	const head = git(remote, "rev-parse", "HEAD");
+	git(remote, "update-ref", "refs/merge-requests/42/merge", head);
 	git(input.directory, "remote", "add", "origin", remoteUrl);
 	await writeFile(join(input.root, "one.md"), "local\n");
 	assert.throws(() => git(input.directory, "cat-file", "-e", head));
@@ -2030,12 +2049,20 @@ process.exit(result.status ?? 1);
 	const nativeFetch = globalThis.fetch;
 	const metadata = t.mock.method(globalThis, "fetch", (url: string | URL | Request, options?: RequestInit) => {
 		if (!String(url).startsWith(origin)) return nativeFetch(url, options);
-		assert.equal(
-			String(url),
-			`${origin}/api/v4/projects/${encodeURIComponent(project)}/merge_requests/42/versions?per_page=1`,
-		);
 		assert.equal(new Headers(options?.headers).get("PRIVATE-TOKEN"), token);
-		return Promise.resolve(Response.json([{ id: 76, base_commit_sha: base, head_commit_sha: head }]));
+		const api = `${origin}/api/v4/projects/${encodeURIComponent(project)}`;
+		switch (String(url)) {
+			case `${api}/merge_requests/42/versions?per_page=1`:
+				return Promise.resolve(Response.json([{ id: 76, base_commit_sha: base, head_commit_sha: source }]));
+			case `${api}/merge_requests/42`:
+				return Promise.resolve(Response.json({ state: "opened", sha: source, target_branch: "release" }));
+			case `${api}/repository/commits/refs%2Fheads%2Frelease?stats=false`:
+				return Promise.resolve(Response.json({ id: target }));
+			case `${api}/repository/commits/refs%2Fmerge-requests%2F42%2Fmerge?stats=false`:
+				return Promise.resolve(Response.json({ id: head, parent_ids: [target, source] }));
+			default:
+				assert.fail(`Unexpected metadata URL: ${url}`);
+		}
 	});
 	const server = await start({
 		...input.options,
@@ -2050,7 +2077,7 @@ process.exit(result.status ?? 1);
 	});
 	t.after(server.close);
 	const selection = { kind: "gitlab-mr", repository: ".", iid: 42 };
-	const expected = { ...selection, versionId: 76, base, head };
+	const expected = { ...selection, versionId: 76, base: target, head, mergeResult: true };
 	const link = new URLSearchParams({ url: `${origin}/${project}/-/merge_requests/42` });
 	const resolved = await nativeFetch(`${server.address}/api/changes/gitlab-mr/resolve?${link}`);
 	assert.equal(resolved.status, 200);
@@ -2062,6 +2089,7 @@ process.exit(result.status ?? 1);
 	assert.equal(analysis.status, 200);
 	const body = (await analysis.json()) as WorkspaceAnalysis;
 	assert.deepEqual(body.comparison, expected);
+	assert.equal(body.nodes["already-on-target.md"], undefined);
 	assert.equal(body.nodes["one.md"]?.signals[0]?.message, `bytes:${Buffer.byteLength(historical)}`);
 	assert.equal(body.nodes[otherPath]?.path, otherPath);
 	const stores = await readdir(scratch);
@@ -2080,13 +2108,13 @@ process.exit(result.status ?? 1);
 		assert.ok(patch.patch.includes(`+${content}`));
 		assert.deepEqual(await readdir(scratch), stores);
 	}
-	assert.equal(metadata.mock.callCount(), 1);
+	assert.equal(metadata.mock.callCount(), 4);
 	const refresh = await nativeFetch(`${server.address}/api/changes/analysis?${query}`);
 	assert.equal(refresh.status, 200);
 	assert.deepEqual(((await refresh.json()) as WorkspaceAnalysis).comparison, expected);
 	assert.deepEqual(await readdir(scratch), stores);
 	assert.equal((await readFile(log, "utf8")).trim(), join(scratch, stores[0] ?? ""));
-	assert.equal(metadata.mock.callCount(), 2);
+	assert.equal(metadata.mock.callCount(), 8);
 
 	assert.equal((await nativeFetch(`${server.address}/api/changes`)).status, 200);
 	const preview = new URLSearchParams({ comparison: "chunk-plan", planPath });

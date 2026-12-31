@@ -76,7 +76,12 @@ function validPin(comparison: ComparisonSelection, pin: unknown) {
 	if (!record(pin) || pin.kind !== comparison.kind || pin.repository !== comparison.repository || !nonblank(pin.head))
 		return false;
 	if (comparison.kind === "gitlab-mr")
-		return pin.iid === comparison.iid && positiveInteger(pin.versionId) && nonblank(pin.base);
+		return (
+			pin.iid === comparison.iid &&
+			positiveInteger(pin.versionId) &&
+			nonblank(pin.base) &&
+			(pin.mergeResult === undefined || pin.mergeResult === true)
+		);
 	// A single root commit has no parent tree.
 	return nonblank(pin.base) || (comparison.mode === "single" && pin.base === null);
 }

@@ -120,7 +120,8 @@ Without a runtime directory the fallback is `$XDG_STATE_HOME/herdr-core/<session
 relative paths, disable discovery rather than selecting another core.
 
 To enable GitLab MR review, set `ZD_AI_FORGE_GITLAB_ORIGIN` to the trusted HTTPS
-origin and `GITLAB_TOKEN` to a token that can read saved diff versions. Any process
+origin and `GITLAB_TOKEN` to a token that can read saved diff versions, merge
+requests and repository commits. Any process
 value for either setting takes precedence over `.env`. Apply changes by restarting
 the server. The token authenticates GitLab metadata requests. Missing Git objects
 use the declared repository's fetch origin and the service account's normal
@@ -140,7 +141,9 @@ present, Origin; use `127.0.0.1`, not `localhost`.
 
 Working Changes compares HEAD with working content, including non-ignored untracked files.
 Declared repositories participate. Repositories missing at startup stay excluded until restart.
-MR review compares the base and head of a saved GitLab diff. Choose **More → Commits**
+MR review shows what merging would change on the target branch when GitLab
+provides a current merge result. Otherwise Forge shows the latest saved diff.
+Choose **More → Commits**
 to review a single commit or a two-dot range in an available declared repository.
 The requested revisions must resolve from local Git objects.
 Quick Open (Ctrl+K or Cmd+K) searches views and configured workspaces. Type `mr` or `commits` to open either dialog.

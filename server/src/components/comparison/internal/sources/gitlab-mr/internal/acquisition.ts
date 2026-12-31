@@ -11,6 +11,7 @@ export interface PinnedGitLabMr {
 	readonly base: string;
 	readonly head: string;
 	readonly start?: string;
+	readonly mergeResult?: true;
 }
 
 interface Deps {
@@ -132,12 +133,8 @@ export function createGitLabMrAcquisition({
 			const project = await approvedProject(repositoryPath, signal);
 			const priorBinding = previous && projects.get(previous);
 			if (priorBinding && !bindingsMatch(priorBinding, project)) invalidatePrevious?.();
-			const url = new URL(
-				`/api/v4/projects/${encodeURIComponent(project.projectPath)}/merge_requests/${iid}/versions`,
-				server,
-			);
-			url.searchParams.set("per_page", "1");
-			const version = await readLatest(fetch, url, token, signal, metadataTimeoutMs, metadataMaxBytes);
+			const projectUrl = new URL(`/api/v4/projects/${encodeURIComponent(project.projectPath)}/`, server);
+			const version = await readLatest(fetch, projectUrl, iid, token, signal, metadataTimeoutMs, metadataMaxBytes);
 			const pinned = Object.freeze({ repositoryPath, projectPath: project.projectPath, iid, ...version });
 			projects.set(pinned, project);
 			return pinned;
@@ -171,9 +168,31 @@ function latestVersion(data: unknown) {
 	return { versionId: id, base, head, ...(start ? { start } : {}) };
 }
 
+// Read the existing merge ref, never the /merge_ref endpoint that can regenerate it.
+// A saved version's start SHA does not track later target-branch pushes.
+async function mergeResult(get: (path: string) => Promise<unknown>, iid: number, source: string) {
+	const mr = await get(`merge_requests/${iid}`);
+	if (!mr || typeof mr !== "object") return;
+	const { state, sha, target_branch: branch, has_conflicts: conflicts } = mr as Record<string, unknown>;
+	if (state !== "opened" || sha !== source || conflicts === true || typeof branch !== "string" || !branch) return;
+
+	const commit = (ref: string) => get(`repository/commits/${encodeURIComponent(ref)}?stats=false`);
+	const [target, merge] = await Promise.all([
+		commit(`refs/heads/${branch}`),
+		commit(`refs/merge-requests/${iid}/merge`),
+	]);
+	if (!target || typeof target !== "object" || !("id" in target) || !oid(target.id)) return;
+	if (!merge || typeof merge !== "object") return;
+	const { id, parent_ids: parents } = merge as Record<string, unknown>;
+	if (!oid(id) || !Array.isArray(parents) || parents.length !== 2 || parents[0] !== target.id || parents[1] !== source)
+		return;
+	return { base: target.id, head: id, mergeResult: true as const };
+}
+
 async function readLatest(
 	fetch: typeof globalThis.fetch,
-	url: URL,
+	projectUrl: URL,
+	iid: number,
 	token: string,
 	callerSignal: AbortSignal,
 	timeoutMs: number,
@@ -191,17 +210,25 @@ async function readLatest(
 		if (signal.aborted) rejectOnAbort();
 		else signal.addEventListener("abort", rejectOnAbort, { once: true });
 	});
-	const metadata = async () => {
+	const get = async (path: string) => {
 		signal.throwIfAborted();
-		const response = await fetch(url, { signal, redirect: "error", headers: { "PRIVATE-TOKEN": token } });
+		const response = await fetch(new URL(path, projectUrl), {
+			signal,
+			redirect: "error",
+			headers: { "PRIVATE-TOKEN": token },
+		});
 		if (signal.aborted || !response.ok || response.redirected || !response.body) {
 			void response.body?.cancel().catch(() => {});
 			throw new GitLabMrError(metadataError);
 		}
-		return latestVersion(await readJson(response, signal, maxBytes));
+		return readJson(response, signal, maxBytes);
 	};
 	try {
-		return await Promise.race([metadata(), cancelled]);
+		const saved = latestVersion(await Promise.race([get(`merge_requests/${iid}/versions?per_page=1`), cancelled]));
+		// The optional preview shares the metadata deadline and must not prevent saved-diff review.
+		const preview = await Promise.race([mergeResult(get, iid, saved.head), cancelled]).catch(() => undefined);
+		callerSignal.throwIfAborted();
+		return { ...saved, ...preview };
 	} catch (error) {
 		callerSignal.throwIfAborted();
 		if (controller.signal.aborted) throw controller.signal.reason;
@@ -210,6 +237,7 @@ async function readLatest(
 	} finally {
 		clearTimeout(timer);
 		signal.removeEventListener("abort", rejectOnAbort);
+		controller.abort();
 	}
 }
 

@@ -1,4 +1,9 @@
-import type { GitCommitsSelection, GitLabMrSelection, HistoricalComparisonIdentity } from "@forge/api-contract";
+import type {
+	GitCommitsSelection,
+	GitLabMrIdentity,
+	GitLabMrSelection,
+	HistoricalComparisonIdentity,
+} from "@forge/api-contract";
 
 export type ComparisonSelection =
 	| { kind: "working-changes" }
@@ -34,6 +39,12 @@ export function sameHistoricalPin(
 	if (left.kind === "gitlab-mr")
 		return right.kind === "gitlab-mr" && left.iid === right.iid && left.versionId === right.versionId;
 	return right.kind === "git-commits";
+}
+
+export function mrDiffLabel(pin: GitLabMrIdentity) {
+	return pin.mergeResult
+		? `merge result ${pin.base.slice(0, 8)}..${pin.head.slice(0, 8)}`
+		: `saved diff ${pin.versionId}`;
 }
 
 export function comparisonLabel(selection: ComparisonSelection) {

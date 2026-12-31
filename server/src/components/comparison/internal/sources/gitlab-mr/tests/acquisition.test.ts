@@ -63,6 +63,7 @@ async function fixture(t: TestContext) {
 	let response = () => Response.json([version]);
 	const metadata: typeof fetch = async (url, init) => {
 		requests.push({ url: String(url), init });
+		if (String(url).endsWith(`/merge_requests/${iid}`)) return Response.json({ state: "closed", sha: head });
 		return response();
 	};
 	function source(opts: Partial<Parameters<typeof createGitLabMrAcquisition>[0]> = {}) {
@@ -125,12 +126,12 @@ test("accepts declared HTTPS and SSH project origins and sends credentials only 
 		assert.equal(pinned.head, f.version.head_commit_sha);
 		assert.equal(pinned.start, f.version.start_commit_sha);
 	}
-	assert.equal(f.requests.length, 3);
-	for (const request of f.requests) {
+	assert.equal(f.requests.length, 6);
+	for (const [index, request] of f.requests.entries()) {
 		const url = new URL(request.url);
 		assert.equal(url.origin, origin);
-		assert.equal(url.pathname, "/api/v4/projects/team%2Fnested%2Fapp/merge_requests/19/versions");
-		assert.equal(url.searchParams.get("per_page"), "1");
+		const mr = "/api/v4/projects/team%2Fnested%2Fapp/merge_requests/19";
+		assert.equal(url.pathname + url.search, index % 2 === 0 ? `${mr}/versions?per_page=1` : mr);
 		assert.ok(!request.url.includes(token));
 		assert.equal(request.init?.redirect, "error");
 		assert.equal(request.init?.body, undefined);
@@ -210,7 +211,7 @@ test("refuses a failed Git root probe without invalidating the prior project", a
 		assert.equal(error.invalidatesPrevious, false);
 		return true;
 	});
-	assert.equal(f.requests.length, 1);
+	assert.equal(f.requests.length, 2);
 	await writeFile(configPath, config);
 	await source.revalidate(pin, new AbortController().signal);
 });
@@ -228,7 +229,7 @@ test("binds a workspace inside its declared Git root and rejects a newly initial
 		assert.equal(error.invalidatesPrevious, true);
 		return true;
 	});
-	assert.equal(f.requests.length, 1);
+	assert.equal(f.requests.length, 2);
 });
 
 test("uses the service's noninteractive SSH identity for the approved Git destination", async (t) => {
@@ -252,7 +253,7 @@ test("uses the service's noninteractive SSH identity for the approved Git destin
 	const source = f.source({ git });
 	const pin = await source.resolveLatest(repositoryPath, iid);
 	assert.equal(await readHead(source.openRevisions(pin, new AbortController().signal)), "version A\n");
-	assert.equal(f.requests.length, 1);
+	assert.equal(f.requests.length, 2);
 });
 
 test("rejects undeclared, unavailable or replaced repositories and ambiguous or off-origin fetch URLs", async (t) => {
@@ -325,7 +326,7 @@ test("validates checkout rewriting and checks the effective destination again in
 	);
 	await f.run(f.checkout, "remote", "set-url", "origin", `${origin}/team/different-app.git`);
 	await assert.rejects(source.openRevisions(pinned, new AbortController().signal), GitLabMrError);
-	assert.equal(f.requests.length, 2);
+	assert.equal(f.requests.length, 4);
 });
 
 test("uses only the first saved version and refuses redirects and invalid identities", async (t) => {
@@ -350,6 +351,49 @@ test("uses only the first saved version and refuses redirects and invalid identi
 	const { start_commit_sha: _, ...withoutStart } = f.version;
 	f.setResponse(() => Response.json([withoutStart]));
 	assert.equal((await source.resolveLatest(repositoryPath, iid)).start, undefined);
+});
+
+test("refresh validates both merge parents against live branches even when the saved version is unchanged", async (t) => {
+	const f = await fixture(t);
+	const source = f.version.head_commit_sha;
+	const target = "a".repeat(40);
+	const merged = "b".repeat(40);
+	const mr = { state: "opened", sha: source, target_branch: "release/v1", has_conflicts: false };
+	let preview = () => Response.json({ id: merged, parent_ids: [target, source] });
+	const acquisition = f.source({
+		fetch: async (url) => {
+			const path = new URL(String(url)).pathname;
+			if (path.endsWith("/versions")) return Response.json([f.version]);
+			if (path.endsWith(`/merge_requests/${iid}`)) return Response.json(mr);
+			if (path.endsWith("/repository/commits/refs%2Fheads%2Frelease%2Fv1")) return Response.json({ id: target });
+			if (path.endsWith(`/repository/commits/refs%2Fmerge-requests%2F${iid}%2Fmerge`)) return preview();
+			throw new Error("Unexpected GitLab request");
+		},
+	});
+	const resolve = () => acquisition.resolveLatest(repositoryPath, iid);
+	const pin = await resolve();
+	assert.equal(pin.mergeResult, true);
+	assert.equal(pin.base, target);
+	assert.equal(pin.head, merged);
+	assert.equal(acquisition.canReuse(pin, await resolve()), true);
+	for (preview of [
+		() => Response.json({ id: merged, parent_ids: [f.base, source] }),
+		() => Response.json({ id: merged, parent_ids: [target, f.base] }),
+		() => Response.json({ id: "invalid", parent_ids: [target, source] }),
+		() => new Response(null, { status: 404 }),
+	]) {
+		const fallback = await resolve();
+		assert.equal(fallback.mergeResult, undefined);
+		assert.equal(fallback.base, f.base);
+		assert.equal(fallback.head, source);
+		assert.equal(acquisition.canReuse(pin, fallback), false);
+	}
+	preview = () => Response.json({ id: merged, parent_ids: [target, source] });
+	mr.has_conflicts = true;
+	assert.equal((await resolve()).head, source);
+	mr.has_conflicts = false;
+	mr.sha = f.base;
+	assert.equal((await resolve()).head, source);
 });
 
 test("bounds and cancels streamed bodies even with absent, invalid or understated Content-Length", async (t) => {
@@ -414,6 +458,20 @@ test("aborts stalled metadata transport and body reads within the metadata deadl
 	t.mock.timers.tick(100);
 	await body;
 	assert.equal(cancelBody, true);
+
+	const preview = Promise.withResolvers<void>();
+	const source = f.source({
+		metadataTimeoutMs: 100,
+		fetch: async (url) => {
+			if (String(url).includes("/versions?")) return Response.json([f.version]);
+			preview.resolve();
+			return new Promise<Response>(() => {});
+		},
+	});
+	const saved = source.resolveLatest(repositoryPath, iid);
+	await preview.promise;
+	t.mock.timers.tick(100);
+	assert.equal((await saved).head, f.version.head_commit_sha);
 });
 
 test("fetches exact saved objects on replay after the MR ref moves, then resolves the newer version on refresh", async (t) => {
@@ -462,12 +520,12 @@ test("fetches exact saved objects on replay after the MR ref moves, then resolve
 	await f.run(f.remote, "update-ref", mrRef, headB);
 	f.setResponse(() => Response.json([{ ...f.version, id: 22, head_commit_sha: headB }, f.version]));
 	assert.equal(await readHead(source.openRevisions(pinned, new AbortController().signal)), "version A\n");
-	assert.equal(f.requests.length, 1);
+	assert.equal(f.requests.length, 2);
 	const refreshed = await source.resolveLatest(repositoryPath, iid);
 	assert.equal(refreshed.versionId, 22);
 	assert.equal(refreshed.head, headB);
 	assert.equal(await readHead(source.openRevisions(refreshed, new AbortController().signal)), "version B\n");
-	assert.equal(f.requests.length, 2);
+	assert.equal(f.requests.length, 4);
 
 	refuseTransfer = true;
 	await assert.rejects(readHead(source.openRevisions(pinned, new AbortController().signal)), (error: unknown) => {
@@ -477,7 +535,7 @@ test("fetches exact saved objects on replay after the MR ref moves, then resolve
 		assert.ok(!detail.includes("fixture-private error"));
 		return true;
 	});
-	assert.equal(f.requests.length, 2);
+	assert.equal(f.requests.length, 4);
 	assert.equal(transfers.length, 3);
 	for (const [index, head] of [f.version.head_commit_sha, headB, f.version.head_commit_sha].entries()) {
 		const transfer = transfers[index];

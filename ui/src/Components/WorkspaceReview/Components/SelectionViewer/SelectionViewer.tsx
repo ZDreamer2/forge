@@ -136,7 +136,7 @@ export function SelectionViewer({
 							{diagnostic
 								? `${diagnostic.action}: ${diagnostic.message}`
 								: comparison.kind === "gitlab-mr"
-									? "This path is absent from the saved merge request diff."
+									? "This path is absent from the merge request diff."
 									: comparison.kind === "git-commits"
 										? "This path is absent from the accepted commit comparison."
 										: "This entry is unavailable in the requested comparison. It may have disappeared since the previous observation."}
@@ -156,7 +156,7 @@ export function SelectionViewer({
 							{review.all.files
 								? "Select a file or folder in the sidebar to read its changes."
 								: comparison.kind === "gitlab-mr"
-									? "There are no changed entries in this saved merge request diff."
+									? "There are no changed entries in this merge request diff."
 									: comparison.kind === "git-commits"
 										? "There are no changed entries in this commit comparison."
 										: "There are no changed entries in this workspace."}

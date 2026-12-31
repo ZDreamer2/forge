@@ -31,7 +31,7 @@ export function apiError(code: ApiErrorCode, handler?: string): ApiFailure {
 export function historicalIdentity(identity: HistoricalComparisonIdentity): HistoricalComparisonIdentity {
 	if (identity.kind === "gitlab-mr") {
 		const { kind, repository, iid, versionId, base, head } = identity;
-		return { kind, repository, iid, versionId, base, head };
+		return { kind, repository, iid, versionId, base, head, ...(identity.mergeResult && { mergeResult: true }) };
 	}
 	const { kind, repository, base, head } = identity;
 	return { kind, repository, base, head };

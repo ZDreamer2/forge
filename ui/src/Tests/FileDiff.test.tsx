@@ -598,8 +598,8 @@ const savedPin: GitLabMrIdentity = {
 	base: "fixture-baseline",
 	head: "old-head",
 };
-// Version IDs are opaque and can move in either numeric direction on Refresh.
-const nextPin = { ...savedPin, versionId: 6, head: "new-head" };
+// A refreshed merge result can change independently of the saved version.
+const nextPin: GitLabMrIdentity = { ...savedPin, head: "new-head", mergeResult: true };
 
 function mrFile(path: string, pin: GitLabMrIdentity, context: 3 | "all" = 3) {
 	return { ...observation(path, context), comparison: pin };
@@ -650,20 +650,20 @@ it("reconciles the current MR path after Refresh, preserving matching data on fa
 	await user.click(screen.getByRole("button", { name: "Select b.ts" }));
 	await loaded("b.ts");
 	expect(reads).toEqual(["a.ts", "b.ts"]);
-	expect(screen.queryByText("New saved diff")).not.toBeInTheDocument();
+	expect(screen.queryByText("New MR diff")).not.toBeInTheDocument();
 
 	fileMode = "pending";
 	current = { ...fixture(), comparison: nextPin };
 	await act(async () => analysis.release(Response.json(current)));
 	await waitFor(() => expect(newFile.request).toBeDefined());
 	expect(reads).toEqual(["a.ts", "b.ts", "b.ts"]);
-	expect(await screen.findByText("New saved diff")).toBeVisible();
-	expect(file().getByRole("alert")).toHaveTextContent("does not match the saved diff");
+	expect(await screen.findByText("New MR diff")).toBeVisible();
+	expect(file().getByRole("alert")).toHaveTextContent("does not match the MR diff");
 	expect(screen.queryByLabelText("Rendered diff text")).not.toBeInTheDocument();
 	expect(file().queryByText("File observation")).not.toBeInTheDocument();
 	await act(async () => newFile.release(Response.json(mrFile("b.ts", nextPin))));
 	await loaded("b.ts");
-	expect(file().getByText(/Historical observation of saved diff 6/)).toBeInTheDocument();
+	expect(file().getByText(/Historical observation of merge result fixture-\.\.new-head/)).toBeInTheDocument();
 
 	analysisMode = "fail";
 	fileMode = "fail";
@@ -679,19 +679,19 @@ it("reconciles the current MR path after Refresh, preserving matching data on fa
 	expect(analyses).toBe(3);
 	expect(await file().findByText(/File diff is stale/)).toBeVisible();
 	await loaded("b.ts");
-	expect(screen.queryByText("New saved diff")).not.toBeInTheDocument();
+	expect(screen.queryByText("New MR diff")).not.toBeInTheDocument();
 
 	analysisMode = "ready";
 	fileMode = "initial";
-	current = { ...current, comparison: { ...nextPin, versionId: 5 } };
+	current = { ...current, comparison: { ...savedPin, versionId: 5 } };
 	await user.click(retry);
 	expect(await file().findByText(/Historical observation of saved diff 5/)).toBeInTheDocument();
-	expect(screen.getByText("New saved diff")).toBeVisible();
+	expect(screen.getByText("New MR diff")).toBeVisible();
 
 	await waitFor(() => expect(refresh()).toBeEnabled());
 	await user.click(refresh());
 	await waitFor(() => expect(refresh()).toBeEnabled());
-	expect(screen.queryByText("New saved diff")).not.toBeInTheDocument();
+	expect(screen.queryByText("New MR diff")).not.toBeInTheDocument();
 	await loaded("b.ts");
 
 	const remaining = fixture();
@@ -702,18 +702,18 @@ it("reconciles the current MR path after Refresh, preserving matching data on fa
 	current = { ...remaining, comparison: { ...nextPin, versionId: 8 } };
 	const before = [...reads];
 	await user.click(refresh());
-	expect(await screen.findByText("This path is absent from the saved merge request diff.")).toBeVisible();
+	expect(await screen.findByText("This path is absent from the merge request diff.")).toBeVisible();
 	expect(screen.getByRole("button", { name: "Select a.ts" })).toBeVisible();
 	await waitFor(() => expect(refresh()).toBeEnabled());
 	expect(new URL(window.location.href).searchParams.get("path")).toBe("b.ts");
 	expect(reads).toEqual(before);
-	expect(screen.getByText("New saved diff")).toBeInTheDocument();
+	expect(screen.getByText("New MR diff")).toBeInTheDocument();
 	await user.click(screen.getByRole("button", { name: "Changes" }));
 	await waitFor(() =>
 		expect(within(views).getByRole("button", { name: "Changes" })).toHaveAttribute("aria-current", "page"),
 	);
 	expect(views).not.toHaveTextContent("!42");
-	expect(screen.queryByText("New saved diff")).not.toBeInTheDocument();
+	expect(screen.queryByText("New MR diff")).not.toBeInTheDocument();
 });
 
 it("checks short variants and complete context against the MR commits even with the same version ID", async () => {
@@ -733,7 +733,7 @@ it("checks short variants and complete context against the MR commits even with 
 
 	const user = startMr();
 	const refresh = () => screen.getByRole("button", { name: "Refresh workspace" });
-	expect(await screen.findByText(/does not match the saved diff/)).toBeVisible();
+	expect(await screen.findByText(/does not match the MR diff/)).toBeVisible();
 	expect(file().queryByText(/no longer changed/)).not.toBeInTheDocument();
 	expect(requests).toEqual(["3"]);
 

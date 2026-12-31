@@ -1364,7 +1364,7 @@ async function verifyInstalledMergeRequest(browser: Browser, address: string, fa
 		await trigger.and(page.locator(":focus")).waitFor();
 		assert.ok(await originalTrigger.evaluate((element) => element.isConnected));
 		await workspaceViews(page).getByText("!42", { exact: true }).waitFor();
-		const notice = page.getByText("New saved diff", { exact: true });
+		const notice = page.getByText("New MR diff", { exact: true });
 		await settled(page);
 		assert.equal(await notice.count(), 0);
 

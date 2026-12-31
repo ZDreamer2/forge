@@ -1,4 +1,4 @@
-import { comparisonIdentity, comparisonLabel } from "../../../Internal/comparisonSelection";
+import { comparisonIdentity, comparisonLabel, mrDiffLabel } from "../../../Internal/comparisonSelection";
 import { type ReviewAnchor, type ReviewComment, reviewCitedPath, reviewLocationLabel } from "./reviewAnchor";
 
 // Git paths may contain literal line breaks. Quote exceptional names only for display,
@@ -13,7 +13,7 @@ export function reviewSourceLabel({ comparison, pin }: ReviewAnchor) {
 		"repository" in comparison ? { ...comparison, repository: reviewName(comparison.repository) } : comparison,
 	);
 	if (comparison.kind === "chunk-plan") return `Synthetic ${label} · ${reviewName(comparison.planPath)}`;
-	if (pin?.kind === "gitlab-mr") return `${label} · saved diff ${pin.versionId}`;
+	if (pin?.kind === "gitlab-mr") return `${label} · ${mrDiffLabel(pin)}`;
 	if (pin?.kind === "git-commits" && comparison.kind === "git-commits") {
 		const base = comparison.mode === "range" && pin.base ? `${pin.base.slice(0, 8)}..` : "";
 		return `${label} · ${base}${pin.head.slice(0, 8)}`;
