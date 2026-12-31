@@ -9,7 +9,7 @@ import App from "../App";
 import { fileHandler, fileObservation, reviewContextHandlers, workspaceSummariesHandler } from "../Lib/Testing/Testing";
 
 vi.mock(
-	"../Components/WorkspaceReview/Components/SelectionViewer/Components/FileDiff/Internal/pierreRenderer",
+	"../Components/WorkspaceShell/Components/ChangesReview/Components/SelectionViewer/Components/FileDiff/Internal/pierreRenderer",
 	async () => (await import("../Lib/Testing/Testing")).rendererBoundary(),
 );
 
@@ -568,8 +568,12 @@ it.each(["repos/empty", "untouched"])(
 	},
 );
 
-it("keeps the session folder-counter preference through comparison switches and history when browser storage is blocked", async () => {
-	serve();
+it("keeps folder counters and divider width across views and history when browser storage is blocked", async () => {
+	serve().use(
+		http.get("http://localhost/api/issues/current/documents", () =>
+			Response.json({ status: "none", issue: null, documents: null, stale: false }),
+		),
+	);
 	const get = vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => {
 		throw new Error("blocked");
 	});
@@ -590,6 +594,17 @@ it("keeps the session folder-counter preference through comparison switches and 
 		await act(async () => window.history.back());
 		await waitFor(() => expect(new URL(window.location.href).searchParams.get("planPath")).toBe(planPath));
 		expect(screen.getByRole("button", { name: "Show folder counters" })).toHaveAttribute("aria-pressed", "true");
+		const divider = () => screen.getByRole("separator", { name: "Resize changes sidebar" });
+		const initial = divider().getAttribute("aria-valuenow");
+		divider().focus();
+		await user.keyboard("{ArrowLeft}");
+		const adjusted = divider().getAttribute("aria-valuenow");
+		expect(adjusted).not.toBe(initial);
+		await user.click(screen.getByRole("button", { name: "Issue" }));
+		await screen.findByText(/Choose an issue in the workspace header/);
+		await user.click(screen.getByRole("button", { name: "Changes" }));
+		expect(await screen.findByRole("button", { name: "Show folder counters" })).toHaveAttribute("aria-pressed", "true");
+		expect(divider()).toHaveAttribute("aria-valuenow", adjusted);
 	} finally {
 		get.mockRestore();
 		set.mockRestore();

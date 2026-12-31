@@ -1,12 +1,12 @@
 import { createFileRoute, useLocation } from "@tanstack/react-router";
-import { WorkspaceReview } from "../Components/WorkspaceReview/WorkspaceReview";
+import { WorkspaceShell } from "../Components/WorkspaceShell/WorkspaceShell";
 import {
 	destinationSearchFields,
 	parseAddress,
 	parseHostMode,
 	withHostSearch,
 	workingChanges,
-} from "../Components/WorkspaceReview/WorkspaceReviewApi";
+} from "../Components/WorkspaceShell/WorkspaceShellApi";
 
 type SelectionSearch = {
 	window?: string;
@@ -38,7 +38,7 @@ function WorkspacePage() {
 	const parsed = parseAddress(search);
 	const selection = parsed === "resume" ? undefined : parsed;
 	return (
-		<WorkspaceReview
+		<WorkspaceShell
 			remoteWindow={host.remoteWindow}
 			sidebarHidden={host.sidebarHidden}
 			selectedPath={selection?.path}

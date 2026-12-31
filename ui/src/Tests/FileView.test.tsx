@@ -9,10 +9,10 @@ import App from "../App";
 import { fileContentHandler, fileHandler, reviewContextHandlers } from "../Lib/Testing/Testing";
 
 vi.mock(
-	"../Components/WorkspaceReview/Components/SelectionViewer/Components/FileDiff/Internal/pierreRenderer",
+	"../Components/WorkspaceShell/Components/ChangesReview/Components/SelectionViewer/Components/FileDiff/Internal/pierreRenderer",
 	async () => (await import("../Lib/Testing/Testing")).rendererBoundary(),
 );
-vi.mock("../Components/WorkspaceReview/Components/MarkdownPreview/Internal/codeHighlight", async () =>
+vi.mock("../Components/WorkspaceShell/Components/MarkdownPreview/Internal/codeHighlight", async () =>
 	(await import("../Lib/Testing/Testing")).codeHighlightBoundary(),
 );
 
@@ -306,14 +306,20 @@ it("refreshes active View mode content on workspace Refresh and reports clipboar
 		expect(screen.getByLabelText("Rendered file text")).toHaveTextContent("export const version = 2;"),
 	);
 
-	vi.spyOn(navigator.clipboard, "writeText").mockRejectedValue(new Error("denied"));
+	const copy = vi.spyOn(navigator.clipboard, "writeText").mockRejectedValue(new Error("denied"));
 	fireEvent.keyDown(window, { key: "~", code: "Backquote", shiftKey: true });
 	expect(await screen.findByRole("alert")).toHaveTextContent("Could not copy path.");
 	await user.click(screen.getByRole("button", { name: "Docs", pressed: true }));
+	const pending = suite.defer<void>({ label: "path copy", unfinished: { type: "resolve", value: undefined } });
+	copy.mockReturnValueOnce(pending.promise);
+	fireEvent.keyDown(window, { code: "Backquote", shiftKey: true });
+	expect(copy).toHaveBeenCalledTimes(2);
 	await user.click(screen.getByRole("button", { name: "Issue" }));
 	await screen.findByText(/Choose an issue in the workspace header/);
+	await act(async () => pending.reject(new Error("denied")));
+	expect(screen.queryByText(/Could not copy path/)).toBeNull();
 	fireEvent.keyDown(window, { code: "Backquote", shiftKey: true });
-	expect(navigator.clipboard.writeText).toHaveBeenCalledOnce();
+	expect(copy).toHaveBeenCalledTimes(2);
 	history.back();
 	await screen.findByLabelText("Rendered file text");
 	expect(screen.getByRole("button", { name: "Docs", pressed: false })).toBeVisible();

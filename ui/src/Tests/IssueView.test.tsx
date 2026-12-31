@@ -14,7 +14,7 @@ import { expect, it, vi } from "vitest";
 import App from "../App";
 import { configurationReloadHandler, reviewContextHandlers, workspaceSummariesHandler } from "../Lib/Testing/Testing";
 
-vi.mock("../Components/WorkspaceReview/Components/MarkdownPreview/Internal/codeHighlight", async () =>
+vi.mock("../Components/WorkspaceShell/Components/MarkdownPreview/Internal/codeHighlight", async () =>
 	(await import("../Lib/Testing/Testing")).codeHighlightBoundary(),
 );
 

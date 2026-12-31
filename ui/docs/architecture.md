@@ -15,7 +15,7 @@ requirements.
 ### Routing, persistence and workspace resume
 
 - `App.tsx` owns providers and router integration; `Routes/` validates addresses and
-  passes selection and navigation through `WorkspaceReview`'s public interface. The
+  passes selection and navigation through `WorkspaceShell`'s public interface. The
   URL addresses either an Issue document or a typed comparison (Working Changes at
   `/`, exact-path ChunkPlan, declared repository and MR IID, or declared repository,
   mode and exact requested commits) with an optional literal Git path, plus optional
@@ -23,7 +23,7 @@ requirements.
   and `?sidebar=hidden` to hide the workspace sidebar). Invalid, duplicate or mixed
   parameters stay invalid without falling back to Working Changes; history and direct
   links always override remembered selections.
-- `WorkspaceReview` persists last location, Issue document and up to 50 recent
+- `WorkspaceShell` persists last location, Issue document and up to 50 recent
   comparison selections per canonical `workspace.root` in origin localStorage
   (retaining failed writes for the current mount). If Refresh observes another
   checkout root, persistence suspends until page reload.
@@ -40,27 +40,28 @@ requirements.
 
 ### Component and data ownership
 
-`ui/src/Components/WorkspaceReview/` owns the review experience. Data access stays
+`ui/src/Components/WorkspaceShell/` owns the workspace experience. Data access stays
 local to this feature; external consumers enter through its public interfaces.
 
 Components:
 
 | Owner | Responsibility |
 | --- | --- |
-| WorkspaceReview | Composes shell, panes, QuickOpen and dialogs; owns filters, cross-pane selection/copy/command coordination, persisted layout/display preferences and coordinated Refresh |
-| WorkspaceSidebar | Sidebar and header workspace switcher, hub-ordered destinations, issue/outgoing details, activity marks and Agents list; owns `ServerHubData` |
+| WorkspaceShell | Composes global chrome, QuickOpen, dialogs, notices and sibling destinations `ChangesReview` and `IssueView`; owns navigation, review lifetime, rail preferences and coordinated Refresh |
+| WorkspaceSidebar | Sidebar and header workspace switcher, hub-ordered destinations, issue/outgoing details, activity marks and Agents list |
 | WorkspaceNotices | Dismissible floating stack for persistence, citation, clipboard and submission feedback across views |
 | QuickOpen | Filters views and registered workspaces via `WorkspaceSidebarApi` |
 | CurrentIssue | Active server's issue directory, absent/unavailable/stale state and chooser UI |
 | ComparisonPicker | Comparison bar above review panes, plan catalog and MR/Commits dialogs |
 | IssueView | Server-driven roadmap Schema, document switching, diagnostic jumps, header-agreement gating, link routing and recovery |
 | MarkdownPreview | Shared read-only Markdown (`react-markdown`, `remark-gfm`, `remark-frontmatter`) and Shiki highlighting, optional source-line annotations and non-interactive `InlineMarkdown`; caller routes workspace links |
+| ChangesReview | Owns Changes layout, filters, signal inspection/reveal, path copy and the navigator, viewer and `SignalSummary`. The shell mounts `ChangesReviewScope` above both destinations and `ReviewDialog` so viewer state, filters, counters and divider preferences survive view switches without storage |
 | ChangesNavigator | Controlled filters, workspace-relative tree projection, expansion/reveal lifecycle and comparison status/diagnostics |
 | SelectionViewer | Canonical subject metadata, matrix, no-selection orientation and owned `FolderContext`, `PathHeader`, `SignalDetails` and `FileDiff` |
-| ChangesSummary | Shared file and line counters for navigator and viewer |
+| ChangesSummary | File and line counters shared by `ChangesNavigator` and its tree |
 | SignalSummary | Shared warning/notice indicators and complete tooltip lists |
 
-Owned DataLibs (`WorkspaceReview/Lib/`):
+Owned DataLibs (`WorkspaceShell/Lib/`):
 
 | Owner | Responsibility |
 | --- | --- |
@@ -72,9 +73,10 @@ Owned DataLibs (`WorkspaceReview/Lib/`):
 | ChunkPlansData | Current-issue catalog reads with captured issue identity, cancellation and retirement |
 | IssueDocumentsData | Lazy roadmap/spec reads and cache reconciliation on reload and issue selection |
 | ChangeSetData | MR/commit link resolution, analysis, short/complete patch reads, full-file reads and comparison refresh |
+| ServerHubData | Selected hub inspection shared by the shell, sidebar and Quick Open; `LocalConfigurationData` refreshes it directly on reload |
 | WorkspaceSummariesData | Active/peer summary polling and external active-issue forwarding to `CurrentIssueData` |
 
-`WorkspaceReview` docks collapsible `WorkspaceSidebar` left of `main` and mounts
+`WorkspaceShell` docks collapsible `WorkspaceSidebar` left of `main` and mounts
 `ComparisonPicker` between header and `main`; sidebar and tree preferred widths
 persist independently and clamp without overwriting. `WorkspaceNavigationScope`
 shares one destination list and one set of summary and agent polling observers
@@ -88,7 +90,7 @@ switcher, polling, Refresh and Quick Open available.
 ### Query policy and Refresh coordination
 
 - All DataLibs share one `QueryClient` with a manual/offline read policy (no refresh
-  on navigation, focus or reconnect). `WorkspaceReview` coordinates `WorkspaceData`
+  on navigation, focus or reconnect). `WorkspaceShell` coordinates `WorkspaceData`
   and `ChangeSetData` refreshes directly rather than maintaining a second cache or
   controller.
 - Explicit workspace Refresh runs three independent paths: local configuration reload
@@ -173,7 +175,7 @@ switcher, polling, Refresh and Quick Open available.
   govern indicator presence; direct annotations govern per-severity strength. A
   shared traversal index stores each attributed message once and derives per-subject
   lists on demand; identity-only placeholders never create signal membership.
-- `WorkspaceReview` coordinates signal inspection, source navigation and explicit
+- `ChangesReview` coordinates signal inspection, source navigation and explicit
   reveal through pane public props as transient request occurrences rather than
   selection records or history entries. Each pane consumes an occurrence once when
   its target resolves; newer commands and unrelated navigation invalidate pending
@@ -185,8 +187,8 @@ switcher, polling, Refresh and Quick Open available.
 - `FolderContext` renders server-resolved guidance per the
   [analysis API contract](../../server/docs/protocol/analysis.md) without inferring
   side ownership for identity-only guide roots. `PathHeader` owns prefix activation
-  and native text selection; `WorkspaceReview` owns clipboard writes and failure
-  reporting. See [change review](../prototype/ChangeReview.md) for presentation and
+  and native text selection; `ChangesReview` owns clipboard writes and reports failures
+  to the shell for the active comparison. See [change review](../prototype/ChangeReview.md) for presentation and
   interaction requirements.
 
 ## Selected-file observations
@@ -240,7 +242,7 @@ switcher, polling, Refresh and Quick Open available.
 
 ### Review draft and citation navigation
 
-- The view bar opens `WorkspaceReview`'s `ReviewDialog` across destinations. It
+- The view bar opens `WorkspaceShell`'s `ReviewDialog` across destinations. It
   groups the live draft by comparison, observed revision and canonical file, not
   by visible tree rows. Empty editors survive only in the open dialog and block
   copying and sending. Both actions require a comment and use the same displayed
@@ -259,7 +261,7 @@ switcher, polling, Refresh and Quick Open available.
   replay. The warning survives until acknowledged, edited or superseded by a new
   attempt. `WorkspaceNotices` shows progress and unseen outcomes outside the dialog
   without resizing the reading area.
-- `WorkspaceReview` binds the draft to the canonical workspace root. Early edits
+- `WorkspaceShell` binds the draft to the canonical workspace root. Early edits
   merge on first bind. Storage failures leave the draft in memory with a warning;
   unread storage is never overwritten. A checkout change suspends the draft until
   reload rather than moving feedback between checkouts.
@@ -271,10 +273,10 @@ switcher, polling, Refresh and Quick Open available.
   annotation slots, so typing does not rebuild code or reset expanded context.
   Line numbers share one keyboard tab stop; code selection remains independent.
 - Opening, copying or sending a draft does not load cited files. The dialog combines cached
-  analyses with the active observation exposed by `SelectionViewerApi`. Missing
+  analyses with the active observation exposed through `ChangesReviewApi`. Missing
   evidence (such as omitted context) is not evidence that the source changed.
 - A citation navigates directly to the file, bypassing remembered paths without
-  changing filters. `WorkspaceReview` waits for Refresh and analysis, checks the
+  changing filters. `WorkspaceShell` waits for Refresh and analysis, checks the
   pin and path, then hands a one-shot request to `FileDiff`. It restores the
   reading mode, hydrates omitted context and asks Pierre to reveal the line.
   Raw View can substitute only for the side it serves. If the original note
@@ -291,7 +293,7 @@ switcher, polling, Refresh and Quick Open available.
   [MR API contract](../../server/docs/protocol/changes.md#gitlab-merge-requests);
   Commits drawing eligible repositories from `WorkspaceData` and keeping per-mode
   drafts across async identity arrival). The router writes only after
-  acknowledgement, and `WorkspaceReview` retains the last resolved MR link in memory.
+  acknowledgement, and `WorkspaceShell` retains the last resolved MR link in memory.
   Public href changes dismiss either dialog and abort pending resolution; More stays
   mounted across comparison changes for focus return.
 - Comparison identity scopes analysis and short/complete patch keys, cancellation,

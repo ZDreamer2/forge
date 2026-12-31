@@ -20,13 +20,13 @@ export default defineConfig({
 			name: "workspace-asset-notices",
 			generateBundle() {
 				for (const [source, name] of [
-					["WorkspaceReview/Internal/Assets/OFL.txt", "OFL.txt"],
+					["WorkspaceShell/Internal/Assets/OFL.txt", "OFL.txt"],
 					[
-						"WorkspaceReview/Components/ChangesNavigator/Components/ChangesTree/Internal/Assets/icons/LICENSE",
+						"WorkspaceShell/Components/ChangesReview/Components/ChangesNavigator/Components/ChangesTree/Internal/Assets/icons/LICENSE",
 						"icons-LICENSE",
 					],
 					[
-						"WorkspaceReview/Components/ChangesNavigator/Components/ChangesTree/Internal/Assets/icons/SOURCE.txt",
+						"WorkspaceShell/Components/ChangesReview/Components/ChangesNavigator/Components/ChangesTree/Internal/Assets/icons/SOURCE.txt",
 						"icons-SOURCE.txt",
 					],
 				]) {

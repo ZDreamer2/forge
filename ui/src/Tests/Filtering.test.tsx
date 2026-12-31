@@ -9,7 +9,7 @@ import App from "../App";
 import { fileHandler, reviewContextHandlers } from "../Lib/Testing/Testing";
 
 vi.mock(
-	"../Components/WorkspaceReview/Components/SelectionViewer/Components/FileDiff/Internal/pierreRenderer",
+	"../Components/WorkspaceShell/Components/ChangesReview/Components/SelectionViewer/Components/FileDiff/Internal/pierreRenderer",
 	async () => (await import("../Lib/Testing/Testing")).rendererBoundary(),
 );
 

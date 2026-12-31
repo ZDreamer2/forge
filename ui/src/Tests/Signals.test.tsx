@@ -9,7 +9,7 @@ import App from "../App";
 import { fileHandler, reviewContextHandlers } from "../Lib/Testing/Testing";
 
 vi.mock(
-	"../Components/WorkspaceReview/Components/SelectionViewer/Components/FileDiff/Internal/pierreRenderer",
+	"../Components/WorkspaceShell/Components/ChangesReview/Components/SelectionViewer/Components/FileDiff/Internal/pierreRenderer",
 	async () => (await import("../Lib/Testing/Testing")).rendererBoundary(),
 );
 
@@ -385,4 +385,11 @@ it("does not replay another comparison's inspection after an invalid address unm
 	expect(await viewer().findByRole("button", { name: "Show signal details" })).toBeInTheDocument();
 	expect(screen.queryByRole("region", { name: "Signal details" })).not.toBeInTheDocument();
 	expect(selectedPath()).toBe("src/renamed.ts");
+
+	// Return without a fresh selection, which would itself clear the inspection.
+	await act(async () => window.history.go(2));
+	await waitFor(() => expect(new URL(window.location.href).searchParams.get("planPath")).toBeNull());
+	expect(selectedPath()).toBe("src/renamed.ts");
+	expect(await viewer().findByRole("button", { name: "Show signal details" })).toBeVisible();
+	expect(screen.queryByRole("region", { name: "Signal details" })).not.toBeInTheDocument();
 });

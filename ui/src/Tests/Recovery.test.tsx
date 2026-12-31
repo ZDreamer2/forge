@@ -5,8 +5,8 @@ import { afterEach, expect, it, vi } from "vitest";
 import App from "../App";
 import { FinalBoundary } from "../Components/FinalBoundary/FinalBoundary";
 
-vi.mock("../Components/WorkspaceReview/WorkspaceReview", () => ({
-	WorkspaceReview: () => {
+vi.mock("../Components/WorkspaceShell/WorkspaceShell", () => ({
+	WorkspaceShell: () => {
 		throw new Error("unexpected route render failure");
 	},
 }));
