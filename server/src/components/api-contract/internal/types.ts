@@ -212,6 +212,46 @@ export type GitLabMrIdentity = GitLabMrSelection & {
 	head: string;
 	mergeResult?: true;
 };
+export type GitLabMrReviewComment = {
+	readonly path: string;
+	readonly oldPath?: string;
+	readonly side: "base" | "current";
+	readonly line: number;
+	readonly oldLine?: number;
+	readonly newLine?: number;
+	readonly quote: string;
+	readonly text: string;
+	readonly versionId: number;
+};
+export type GitLabMrReviewInput = {
+	readonly repository: string;
+	readonly iid: number;
+	readonly versionId: number;
+	readonly action: "comment" | "draft" | "approve";
+	readonly overallComment?: string;
+	readonly comments: readonly GitLabMrReviewComment[];
+};
+export type GitLabMrReviewRejectionReason =
+	| "not_configured"
+	| "repository_unavailable"
+	| "submission_in_progress"
+	| "existing_draft_notes"
+	| "stale_version"
+	| "mr_not_open"
+	| "unauthorized"
+	| "refused"
+	| "gitlab_unavailable";
+export type GitLabMrReviewActionStatus = "none" | "applied" | "already_draft" | "failed" | "uncertain";
+export type GitLabMrReviewResult =
+	| { readonly status: "rejected"; readonly reason: GitLabMrReviewRejectionReason; readonly diagnostic: string }
+	| { readonly status: "uncertain"; readonly diagnostic: string }
+	| {
+			readonly status: "submitted";
+			readonly publishedInlineCount: number;
+			readonly fallbackCount: number;
+			readonly actionStatus: GitLabMrReviewActionStatus;
+			readonly diagnostic?: string;
+	  };
 export type GitCommitsSelection = { kind: "git-commits"; repository: string } & (
 	| { mode: "single"; commit: string }
 	| { mode: "range"; base: string; head: string }

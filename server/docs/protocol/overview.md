@@ -327,6 +327,13 @@ returning bounded full-file UTF-8 text (`text`) or `unsupported`. Follow the
 one declared repository and MR IID. Follow the [GitLab MR contract](changes.md#gitlab-merge-requests)
 for link syntax, recoverable failures, exact pinned review and storage effects.
 
+#### Submit a GitLab merge request review
+
+`POST /changes/gitlab-mr/review` publishes comments to GitLab and can mark the MR
+as draft or approve the reviewed head. Follow the [MR review contract](changes.md#submit-a-gitlab-merge-request-review)
+for request fields, position fallbacks and how to handle uncertain delivery or a
+failed action after publication.
+
 #### Resolve a GitLab commit link
 
 `GET /changes/git-commits/resolve?url=<link>` and HEAD map a pasted GitLab commit

@@ -1,7 +1,7 @@
 # Workspace changes and file diffs
 
-Detailed contract for workspace change comparison, ownership, observation and file
-diffs. Use with the [Workspace Server API](overview.md), which owns shared HTTP
+Detailed contract for workspace change comparison, ownership, observation, file
+diffs and GitLab review submission. Use with the [Workspace Server API](overview.md), which owns shared HTTP
 access/failures and operation summaries. The endpoint path is relative to `/api`.
 
 ## Participation and comparison
@@ -160,6 +160,122 @@ storage after admitted reads settle. Invalid link spelling or origin returns
 required Git objects, exhausted acquisition capacity and MR request timeouts return sanitized 503
 `comparison_unavailable` for the requested selection. A subsequent request can
 retry.
+
+## Submit a GitLab merge request review
+
+`POST /changes/gitlab-mr/review` writes to GitLab 19.6+ without modifying the
+checkout. It takes no query parameters. Send `Content-Type: application/json`
+with at most 1 MiB (1,048,576 bytes) of UTF-8 JSON, without NUL. Responses use
+`Cache-Control: no-store`. Other methods return 405 with `Allow: POST`.
+
+### Review request
+
+Only the following fields are accepted, including inside each comment. `?` marks
+an optional field; omit it rather than sending `null`.
+
+```ts
+{
+  repository: string;
+  iid: number;
+  versionId: number;
+  action: "comment" | "draft" | "approve";
+  overallComment?: string;
+  comments: {
+    path: string;
+    oldPath?: string;
+    side: "base" | "current";
+    line: number;
+    oldLine?: number;
+    newLine?: number;
+    quote: string;
+    text: string;
+    versionId: number;
+  }[];
+}
+```
+
+- Use the declared repository path (`.` for the workspace participant) and MR
+  IID. Forge binds the current fetch origin to its configured GitLab authority;
+  clients cannot supply a URL or project path. Repointing the origin can change
+  the target of an unsent review. Writes need `GITLAB_TOKEN` with `api` scope;
+  successful reads with `read_api` do not establish write permission.
+  Publishing comments also requires a non-bot identity. GitLab 19.6 deletes
+  failed drafts for bots, making publication unverifiable. After the pending
+  draft check, Forge requires `GET /user` to return `bot: false` (`refused`
+  for bots, `gitlab_unavailable` for missing or malformed identity data).
+- All numbers are positive safe integers. The outer `versionId` identifies the
+  reviewed saved diff, even when viewing a simulated merge. Each comment retains
+  the saved version observed when it was written.
+- Send canonical workspace-relative historical paths, including the repository
+  prefix for nested repositories. `path` is the change path; `oldPath` is the
+  rename source on either side. Neither may cross into a nested declaration or
+  contain empty, `.`, `..` or case-insensitive `.git` segments. Forge converts
+  both paths to repository-relative Git paths.
+- `line` is the selected side's line. If either diff coordinate is supplied,
+  `oldLine` must equal `line` for `base`, or `newLine` for `current`. Send both
+  for paired lines when known. Raw views may omit both. `quote` may be empty;
+  `text` must be nonblank. User comments are GitLab Markdown, including quick
+  actions. Generated citations escape path controls and keep quotes inside
+  blockquotes.
+- `comments` may be empty if `overallComment` is nonblank or the action is
+  `draft` or `approve`. Invalid requests return 400 `invalid_request` before
+  checking whether GitLab support is configured.
+
+### Publication and MR actions
+
+For reviews with comments or overall text, Forge refuses existing pending GitLab
+Draft Notes and concurrent comment submissions to the same project and IID on
+this server. GitLab publishes all the user's pending drafts on that MR, so avoid
+creating drafts in other clients during submission.
+
+Forge attempts inline notes in array order only when the comment and reviewed
+version both match the latest saved version and all three saved diff SHAs are
+available. Other comments, and positions specifically refused by GitLab with
+400/422, become cited feedback in one general note alongside any overall text.
+Other validation failures are not position fallbacks. Forge does not remap
+simulated merge lines to the saved diff; GitLab may accept a shifted line.
+The composed general note is limited to 512 KiB UTF-8. Exceeding it before any
+write yields `rejected` (`refused`), or `uncertain` if drafts already exist
+from this submission.
+
+Forge publishes the notes in one batch and checks that none of its draft IDs
+remain: GitLab can return 204 even for partial publication. An unverified batch
+stops the action. Action-only requests skip draft checks and publication.
+
+Both MR actions require an open MR. Approval also requires the reviewed version
+to be latest and the MR SHA to equal its saved head. Forge sends that SHA with
+approval and never retries a conflict without it. After publication, Forge
+rechecks the open state and original head before approval because quick actions
+can close the MR without changing its SHA. To mark an MR draft, Forge
+reads the fresh title and draft state before adding `Draft: `; a concurrent title
+edit can still race the update. Actions run only after confirmed publication or
+directly for action-only requests.
+
+### Review results and recovery
+
+HTTP 200 returns one of these objects. Use `status`, not HTTP success alone, to
+decide what to do with the local draft:
+
+- `{status: "rejected", reason, diagnostic: string}`: nothing written. Keep the
+  draft and address the cause before retrying. `reason` is `not_configured`,
+  `repository_unavailable` (including undeclared, missing or unapproved origins),
+  `submission_in_progress`, `existing_draft_notes`, `stale_version`, `mr_not_open`,
+  `unauthorized`, `refused` or `gitlab_unavailable`.
+- `{status: "uncertain", diagnostic: string}`: a write may have taken effect or
+  publication may be incomplete. Keep the draft and inspect the MR and pending
+  notes in GitLab before resending. Treat an interrupted request without a
+  result the same way.
+- `{status: "submitted", publishedInlineCount: number, fallbackCount: number,
+  actionStatus, diagnostic?: string}`: clear published feedback even if the
+  separate action failed. The counts sum to `comments.length`; `fallbackCount`
+  includes every comment folded into the general note, not the overall text.
+  `actionStatus` is `none`, `applied`, `already_draft`, `failed` or `uncertain`.
+  Check GitLab for an uncertain action without reposting comments.
+
+Forge limits each GitLab call to 15 seconds and the submission to 60 seconds.
+A preflight outage is a rejection, as is an explicit first-write refusal. Loss
+of confirmation even on the first write can mean uncertainty. Forge does not
+retry automatically or delete drafts to roll back partial submissions.
 
 ## Synthetic ChunkPlan preview
 

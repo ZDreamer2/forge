@@ -31,6 +31,12 @@ export function createTestHttpApp(overrides: Partial<HttpAppDeps> = {}) {
 		discoverComparison: async () => {
 			throw new Error("Unexpected comparison discovery");
 		},
+		submitGitLabMrReview: async () => ({
+			status: "submitted",
+			publishedInlineCount: 0,
+			fallbackCount: 0,
+			actionStatus: "none",
+		}),
 		listChunkPlans: async () => ({ status: "none", issue: null, stale: false, entries: [], defaultPlanPath: null }),
 		readIssueDocuments: async () => ({ status: "none", issue: null, stale: false, documents: null }),
 		listIssueChoices: async () => ({ status: "unavailable", plansDirectory: null, entries: [] }),

@@ -1,15 +1,33 @@
 import type { GitProcess } from "../../../../../../lib/git/index.ts";
-import type { RepositoryResolution } from "../../../../../workspace-repositories/index.ts";
 import {
 	bindProject,
+	GitLabOriginError,
 	isValidGitLabProjectPath,
-	resolveGitLabRepository,
 	unavailableRepository,
-} from "../../../gitlab-project.ts";
+} from "../../../../../gitlab-access/index.ts";
+import type { RepositoryResolution } from "../../../../../workspace-repositories/index.ts";
+import { resolveGitLabRepository } from "../../../gitlab-project.ts";
 import type { ComparisonSelection } from "../../../selection.ts";
-import { InvalidComparisonSelectionError } from "../../../source-errors.ts";
+import { GitLabMrError, InvalidComparisonSelectionError } from "../../../source-errors.ts";
 
-export { bindProject, unavailableRepository };
+export async function approvedProject(
+	origin: URL,
+	root: string,
+	repositories: readonly RepositoryResolution[],
+	path: string,
+	git: GitProcess,
+	signal: AbortSignal,
+) {
+	try {
+		const project = await bindProject(origin, root, repositories, path, git, signal);
+		if (project) return project;
+	} catch (error) {
+		signal.throwIfAborted();
+		if (error instanceof GitLabOriginError) throw new GitLabMrError(error.message);
+		if (!unavailableRepository(error)) throw new GitLabMrError("The declared GitLab origin could not be checked");
+	}
+	throw new GitLabMrError("The declared repository does not have an approved GitLab origin", true);
+}
 
 export async function resolveProjectLink(
 	origin: URL,

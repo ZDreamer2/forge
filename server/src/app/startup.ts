@@ -13,6 +13,7 @@ import {
 } from "../components/comparison/index.ts";
 import { CurrentIssueTargetChangedError, createConfiguration } from "../components/configuration/index.ts";
 import { createIssueChoices, resolveCurrentIssue } from "../components/current-issue/index.ts";
+import { createGitLabMrReview } from "../components/gitlab-mr-review/index.ts";
 import { loadGuideExtensions } from "../components/guide-extensions/index.ts";
 import { type CurrentIssueRouteDeps, resolveWorkspaceGuidance } from "../components/http-api/index.ts";
 import { createIssueDocuments } from "../components/issue-documents/index.ts";
@@ -195,6 +196,12 @@ export async function start(options: Options) {
 		reloadTail = result.catch(() => undefined);
 		return result;
 	}
+	const gitLabMrReview = createGitLabMrReview({
+		workspaceRoot: config.root,
+		repositories,
+		git,
+		gitLabMr: config.gitLabMr,
+	});
 	const workspaceAgents = createWorkspaceAgents({ root: config.root, herdrCore: config.herdrCore });
 	const crossWorkspaceAgents = createCrossWorkspaceAgents({
 		...peerTargets,
@@ -205,6 +212,27 @@ export async function start(options: Options) {
 		inspectTargets: () => hub?.inspect()?.servers ?? selectedHub.inspect().servers,
 	});
 	let listener: Awaited<ReturnType<typeof createListener>> | undefined;
+	function dispose() {
+		return [
+			closeIssueChoices(),
+			analysis.close(),
+			fileRequests.close(),
+			changesRequests.close(),
+			gitLabLinkRequests.close(),
+			gitLabMrReview.close(),
+			catalogRequests.close(),
+			issueDocumentRequests.close(),
+			crossWorkspaceAgents.close(),
+			workspaceAgents.close(),
+			workspaceSummaries.close(),
+			workspaceSummary.close(),
+			remoteWindow.close(),
+			collection.close(),
+			listener?.close(),
+			hub?.close(),
+			selectedHub.close(),
+		];
+	}
 	try {
 		const app = createHttpApp({
 			...snapshot,
@@ -227,6 +255,7 @@ export async function start(options: Options) {
 			navigateRemoteWindow: remoteWindow.navigate,
 			...(hub ? { serverHub: { inspectServerHub: hub.inspect } } : {}),
 			discoverComparison: collection.collect,
+			submitGitLabMrReview: gitLabMrReview.submitGitLabMrReview,
 			resolveGitLabMr:
 				acquisition &&
 				((url, clientSignal) =>
@@ -272,24 +301,7 @@ export async function start(options: Options) {
 			if (disposal === undefined) {
 				process.off("SIGINT", terminate);
 				process.off("SIGTERM", terminate);
-				disposal = Promise.all([
-					closeIssueChoices(),
-					analysis.close(),
-					fileRequests.close(),
-					changesRequests.close(),
-					gitLabLinkRequests.close(),
-					catalogRequests.close(),
-					issueDocumentRequests.close(),
-					crossWorkspaceAgents.close(),
-					workspaceAgents.close(),
-					workspaceSummaries.close(),
-					workspaceSummary.close(),
-					remoteWindow.close(),
-					collection.close(),
-					listener?.close(),
-					hub?.close(),
-					selectedHub.close(),
-				]).then(() => {});
+				disposal = Promise.all(dispose()).then(() => {});
 			}
 			return disposal;
 		}
@@ -303,24 +315,7 @@ export async function start(options: Options) {
 		process.on("SIGTERM", terminate);
 		return { address: listener.address, close, snapshot };
 	} catch (error) {
-		await Promise.allSettled([
-			closeIssueChoices(),
-			analysis.close(),
-			fileRequests.close(),
-			changesRequests.close(),
-			gitLabLinkRequests.close(),
-			catalogRequests.close(),
-			issueDocumentRequests.close(),
-			crossWorkspaceAgents.close(),
-			workspaceAgents.close(),
-			workspaceSummaries.close(),
-			workspaceSummary.close(),
-			remoteWindow.close(),
-			collection.close(),
-			listener?.close(),
-			hub?.close(),
-			selectedHub.close(),
-		]);
+		await Promise.allSettled(dispose());
 		throw error;
 	}
 }

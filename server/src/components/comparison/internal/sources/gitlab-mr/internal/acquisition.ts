@@ -1,7 +1,16 @@
 import { type createRevisionStore, type GitProcess, RevisionStoreError } from "../../../../../../lib/git/index.ts";
+import {
+	gitLabProjectApiUrl,
+	gitLabRequest,
+	isFullGitSha,
+	isPositiveSafeInteger,
+	type ProjectBinding,
+	parseGitLabOrigin,
+	parseLatestSavedVersion,
+} from "../../../../../gitlab-access/index.ts";
 import type { RepositoryResolution } from "../../../../../workspace-repositories/index.ts";
 import { GitLabMrError } from "../../../source-errors.ts";
-import { bindProject, resolveProjectLink, unavailableRepository } from "./project.ts";
+import { approvedProject, resolveProjectLink } from "./project.ts";
 
 export interface PinnedGitLabMr {
 	readonly repositoryPath: string;
@@ -26,7 +35,6 @@ interface Deps {
 	metadataMaxBytes?: number;
 }
 
-const fullOid = /^[0-9a-f]{40}$/;
 const metadataError = "GitLab merge request version metadata is unavailable";
 
 export function createGitLabMrAcquisition({
@@ -40,32 +48,20 @@ export function createGitLabMrAcquisition({
 	metadataTimeoutMs = 5000,
 	metadataMaxBytes = 64 * 1024,
 }: Deps) {
-	const server = new URL(origin);
-	if (server.protocol !== "https:" || (origin !== server.origin && origin !== `${server.origin}/`)) {
+	let server: URL;
+	try {
+		server = parseGitLabOrigin(origin);
+	} catch {
 		throw new TypeError("GitLab metadata needs an HTTPS origin");
 	}
 	if (
-		!Number.isSafeInteger(metadataMaxBytes) ||
-		metadataMaxBytes < 1 ||
-		!Number.isSafeInteger(metadataTimeoutMs) ||
-		metadataTimeoutMs < 1 ||
+		!isPositiveSafeInteger(metadataMaxBytes) ||
+		!isPositiveSafeInteger(metadataTimeoutMs) ||
 		metadataTimeoutMs > 2_147_483_647
 	) {
 		throw new TypeError("Invalid GitLab metadata bounds");
 	}
-	type ProjectBinding = NonNullable<Awaited<ReturnType<typeof bindProject>>>;
 	const projects = new WeakMap<PinnedGitLabMr, ProjectBinding>();
-
-	async function approvedProject(path: string, signal: AbortSignal) {
-		try {
-			const project = await bindProject(server, workspaceRoot, repositories, path, git, signal);
-			if (project) return project;
-		} catch (error) {
-			signal.throwIfAborted();
-			if (!unavailableRepository(error)) throw new GitLabMrError("The declared GitLab origin could not be checked");
-		}
-		throw new GitLabMrError("The declared repository does not have an approved GitLab origin", true);
-	}
 
 	function bindingsMatch(left: ProjectBinding, right: ProjectBinding) {
 		return (
@@ -86,7 +82,7 @@ export function createGitLabMrAcquisition({
 		signal.throwIfAborted();
 		const binding = projects.get(pinned);
 		if (!binding) throw new GitLabMrError("Unknown pinned GitLab merge request version");
-		const live = await approvedProject(binding.repositoryPath, signal);
+		const live = await approvedProject(server, workspaceRoot, repositories, binding.repositoryPath, git, signal);
 		if (!bindingsMatch(binding, live)) {
 			throw new GitLabMrError("The declared GitLab origin changed after version discovery", true);
 		}
@@ -129,11 +125,11 @@ export function createGitLabMrAcquisition({
 			invalidatePrevious?: () => void,
 		): Promise<PinnedGitLabMr> {
 			signal.throwIfAborted();
-			if (!positiveInteger(iid)) throw new GitLabMrError("Invalid GitLab merge request IID");
-			const project = await approvedProject(repositoryPath, signal);
+			if (!isPositiveSafeInteger(iid)) throw new GitLabMrError("Invalid GitLab merge request IID");
+			const project = await approvedProject(server, workspaceRoot, repositories, repositoryPath, git, signal);
 			const priorBinding = previous && projects.get(previous);
 			if (priorBinding && !bindingsMatch(priorBinding, project)) invalidatePrevious?.();
-			const projectUrl = new URL(`/api/v4/projects/${encodeURIComponent(project.projectPath)}/`, server);
+			const projectUrl = gitLabProjectApiUrl(server, project.projectPath);
 			const version = await readLatest(fetch, projectUrl, iid, token, signal, metadataTimeoutMs, metadataMaxBytes);
 			const pinned = Object.freeze({ repositoryPath, projectPath: project.projectPath, iid, ...version });
 			projects.set(pinned, project);
@@ -145,27 +141,16 @@ export function createGitLabMrAcquisition({
 	};
 }
 
-function positiveInteger(value: unknown): value is number {
-	return typeof value === "number" && Number.isSafeInteger(value) && value > 0;
-}
-
-function oid(value: unknown): value is string {
-	return typeof value === "string" && fullOid.test(value);
-}
-
 function latestVersion(data: unknown) {
-	const first: unknown = Array.isArray(data) ? data[0] : undefined;
-	if (!first || typeof first !== "object") throw new GitLabMrError("GitLab has no saved merge request version");
-	const {
-		id,
-		base_commit_sha: base,
-		head_commit_sha: head,
-		start_commit_sha: start,
-	} = first as Record<string, unknown>;
-	if (!positiveInteger(id) || !oid(base) || !oid(head) || (start != null && !oid(start))) {
+	const saved = parseLatestSavedVersion(data);
+	if (!saved) {
+		if (!Array.isArray(data) || !data[0] || typeof data[0] !== "object") {
+			throw new GitLabMrError("GitLab has no saved merge request version");
+		}
 		throw new GitLabMrError("GitLab's latest saved merge request version is invalid");
 	}
-	return { versionId: id, base, head, ...(start ? { start } : {}) };
+	const { id, ...refs } = saved;
+	return { versionId: id, ...refs };
 }
 
 // Read the existing merge ref, never the /merge_ref endpoint that can regenerate it.
@@ -181,17 +166,23 @@ async function mergeResult(get: (path: string) => Promise<unknown>, iid: number,
 		commit(`refs/heads/${branch}`),
 		commit(`refs/merge-requests/${iid}/merge`),
 	]);
-	if (!target || typeof target !== "object" || !("id" in target) || !oid(target.id)) return;
+	if (!target || typeof target !== "object" || !("id" in target) || !isFullGitSha(target.id)) return;
 	if (!merge || typeof merge !== "object") return;
 	const { id, parent_ids: parents } = merge as Record<string, unknown>;
-	if (!oid(id) || !Array.isArray(parents) || parents.length !== 2 || parents[0] !== target.id || parents[1] !== source)
+	if (
+		!isFullGitSha(id) ||
+		!Array.isArray(parents) ||
+		parents.length !== 2 ||
+		parents[0] !== target.id ||
+		parents[1] !== source
+	)
 		return;
 	return { base: target.id, head: id, mergeResult: true as const };
 }
 
 async function readLatest(
 	fetch: typeof globalThis.fetch,
-	projectUrl: URL,
+	projectUrl: string,
 	iid: number,
 	token: string,
 	callerSignal: AbortSignal,
@@ -204,70 +195,33 @@ async function readLatest(
 		() => controller.abort(new GitLabMrError("GitLab merge request version metadata timed out")),
 		timeoutMs,
 	);
-	let rejectOnAbort: () => void = () => {};
-	const cancelled = new Promise<never>((_, reject) => {
-		rejectOnAbort = () => reject(signal.reason);
-		if (signal.aborted) rejectOnAbort();
-		else signal.addEventListener("abort", rejectOnAbort, { once: true });
-	});
 	const get = async (path: string) => {
-		signal.throwIfAborted();
-		const response = await fetch(new URL(path, projectUrl), {
+		const response = await gitLabRequest({
+			url: `${projectUrl}/${path}`,
+			method: "GET",
+			token,
 			signal,
-			redirect: "error",
-			headers: { "PRIVATE-TOKEN": token },
+			maxBytes,
+			fetch,
 		});
-		if (signal.aborted || !response.ok || response.redirected || !response.body) {
-			void response.body?.cancel().catch(() => {});
+		signal.throwIfAborted();
+		if (!response.ok) {
+			if (response.tooLarge && response.status >= 200 && response.status < 300) {
+				throw new GitLabMrError("GitLab merge request version metadata exceeded its size limit");
+			}
 			throw new GitLabMrError(metadataError);
 		}
-		return readJson(response, signal, maxBytes);
+		if (response.status === 204) throw new GitLabMrError(metadataError);
+		return response.data;
 	};
 	try {
-		const saved = latestVersion(await Promise.race([get(`merge_requests/${iid}/versions?per_page=1`), cancelled]));
+		const saved = latestVersion(await get(`merge_requests/${iid}/versions?per_page=1`));
 		// The optional preview shares the metadata deadline and must not prevent saved-diff review.
-		const preview = await Promise.race([mergeResult(get, iid, saved.head), cancelled]).catch(() => undefined);
+		const preview = await mergeResult(get, iid, saved.head).catch(() => undefined);
 		callerSignal.throwIfAborted();
 		return { ...saved, ...preview };
-	} catch (error) {
-		callerSignal.throwIfAborted();
-		if (controller.signal.aborted) throw controller.signal.reason;
-		if (error instanceof GitLabMrError) throw error;
-		throw new GitLabMrError(metadataError);
 	} finally {
 		clearTimeout(timer);
-		signal.removeEventListener("abort", rejectOnAbort);
 		controller.abort();
-	}
-}
-
-async function readJson(response: Response, signal: AbortSignal, maxBytes: number): Promise<unknown> {
-	if (!response.body) throw new GitLabMrError(metadataError);
-	const reader = response.body.getReader();
-	const cancel = () => {
-		void reader.cancel().catch(() => {});
-	};
-	signal.addEventListener("abort", cancel, { once: true });
-	try {
-		const declared = response.headers.get("content-length");
-		if (declared && /^\d+$/.test(declared) && Number(declared) > maxBytes) {
-			throw new GitLabMrError("GitLab merge request version metadata exceeded its size limit");
-		}
-		const chunks: Uint8Array[] = [];
-		let size = 0;
-		for (;;) {
-			signal.throwIfAborted();
-			const { done, value } = await reader.read();
-			signal.throwIfAborted();
-			if (done) break;
-			size += value.byteLength;
-			if (size > maxBytes) throw new GitLabMrError("GitLab merge request version metadata exceeded its size limit");
-			chunks.push(value);
-		}
-		return JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(Buffer.concat(chunks, size)));
-	} finally {
-		signal.removeEventListener("abort", cancel);
-		cancel();
-		reader.releaseLock();
 	}
 }

@@ -1,6 +1,7 @@
 import type { GitProcess } from "../../../../../../lib/git/index.ts";
+import { isValidGitLabProjectPath, parseGitLabOrigin } from "../../../../../gitlab-access/index.ts";
 import type { RepositoryResolution } from "../../../../../workspace-repositories/index.ts";
-import { isValidGitLabProjectPath, resolveGitLabRepository } from "../../../gitlab-project.ts";
+import { resolveGitLabRepository } from "../../../gitlab-project.ts";
 import type { GitCommitsSelection } from "../../../selection.ts";
 import { InvalidComparisonSelectionError, LocalGitComparisonError } from "../../../source-errors.ts";
 
@@ -14,8 +15,10 @@ interface Deps {
 export type SingleGitCommitSelection = Extract<GitCommitsSelection, { mode: "single" }>;
 
 export function createGitCommitLinkResolver({ origin, workspaceRoot, repositories, git }: Deps) {
-	const server = new URL(origin);
-	if (server.protocol !== "https:" || (origin !== server.origin && origin !== `${server.origin}/`)) {
+	let server: URL;
+	try {
+		server = parseGitLabOrigin(origin);
+	} catch {
 		throw new TypeError("GitLab commit link resolution needs an HTTPS origin");
 	}
 	const prefix = `${server.origin}/`;

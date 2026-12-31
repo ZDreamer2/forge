@@ -2125,6 +2125,79 @@ process.exit(result.status ?? 1);
 	assert.deepEqual(await fileSnapshot(input.directory), before);
 });
 
+function submitReview(address: string, repository = ".", action = "draft") {
+	return fetch(`${address}/api/changes/gitlab-mr/review`, {
+		method: "POST",
+		headers: { "content-type": "application/json" },
+		body: JSON.stringify({ repository, iid: 15, versionId: 7, action, comments: [] }),
+	});
+}
+
+test("GitLab reviews use the bound project and token and drain on shutdown", { timeout: 10000 }, async (t) => {
+	const { directory, options } = await fixture(t);
+	const origin = "https://gitlab.example.test";
+	const token = "fixture-token";
+	execFileSync("git", ["remote", "add", "origin", `${origin}/team/project.git`], { cwd: directory });
+	const nativeFetch = globalThis.fetch;
+	const calls: string[] = [];
+	const held = Promise.withResolvers<AbortSignal>();
+	const release = Promise.withResolvers<void>();
+	let block = false;
+	t.mock.method(globalThis, "fetch", async (url: string | URL | Request, options?: RequestInit) => {
+		const request = new Request(url, options);
+		if (new URL(request.url).hostname === "127.0.0.1") return nativeFetch(request);
+		calls.push(request.method);
+		assert.equal(request.url, `${origin}/api/v4/projects/team%2Fproject/merge_requests/15`);
+		assert.equal(request.headers.get("PRIVATE-TOKEN"), token);
+		if (block) {
+			held.resolve(request.signal);
+			await release.promise;
+			request.signal.throwIfAborted();
+		}
+		const mr = { state: "opened", draft: false, title: "Feature", sha: "a".repeat(40) };
+		if (request.method === "GET") return Response.json(mr);
+		assert.equal(request.method, "PUT");
+		assert.deepEqual(await request.json(), { title: "Draft: Feature" });
+		return Response.json({ ...mr, draft: true, title: "Draft: Feature" });
+	});
+	const server = await start({
+		...options,
+		env: { ...options.env, ZD_AI_FORGE_GITLAB_ORIGIN: origin, GITLAB_TOKEN: token },
+	});
+	t.after(server.close);
+	const unavailable = await submitReview(server.address, "missing");
+	assert.equal(unavailable.status, 200);
+	assert.partialDeepStrictEqual(await unavailable.json(), { status: "rejected", reason: "repository_unavailable" });
+	assert.deepEqual(calls, []);
+	const submitted = await submitReview(server.address);
+	assert.equal(submitted.status, 200);
+	assert.deepEqual(await submitted.json(), {
+		status: "submitted",
+		publishedInlineCount: 0,
+		fallbackCount: 0,
+		actionStatus: "applied",
+	});
+	assert.deepEqual(calls, ["GET", "PUT"]);
+
+	block = true;
+	const pending = submitReview(server.address).catch(() => undefined);
+	const signal = await held.promise;
+	let closed = false;
+	const closing = server.close().then(() => {
+		closed = true;
+	});
+	try {
+		assert.equal(signal.aborted, true);
+		// Even after the listener drops the client, shutdown must wait for GitLab I/O to settle.
+		await pending;
+		await delay(0);
+		assert.equal(closed, false);
+	} finally {
+		release.resolve();
+		await closing;
+	}
+});
+
 test("GitLab commit link resolution works with origin only and opens local commit comparisons", async (t) => {
 	const input = await fixture(t);
 	const origin = "https://gitlab.example.test";
@@ -2157,6 +2230,10 @@ test("GitLab commit link resolution works with origin only and opens local commi
 	const mrLink = new URLSearchParams({ url: `${origin}/${project}/-/merge_requests/15` });
 	const mrDisabled = await fetch(`${server.address}/api/changes/gitlab-mr/resolve?${mrLink}`);
 	assert.equal(mrDisabled.status, 503);
+	assert.equal((await submitReview(server.address, ".", "comment")).status, 400);
+	const review = await submitReview(server.address);
+	assert.equal(review.status, 200);
+	assert.partialDeepStrictEqual(await review.json(), { status: "rejected", reason: "not_configured" });
 
 	const query = new URLSearchParams({ comparison: "git-commits", repo: ".", mode: "single", commit: head });
 	const analysis = await fetch(`${server.address}/api/changes/analysis?${query}`);

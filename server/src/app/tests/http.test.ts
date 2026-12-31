@@ -7,7 +7,21 @@ import { createWorkspaceTree } from "../../components/workspace-tree/index.ts";
 import { createTestHttpApp } from "./support/http-app.ts";
 
 const sendPath = "/api/workspace/agents/send";
-const sendBody = JSON.stringify({ coreId: "core", address: "t1", text: "hello" });
+const reviewPath = "/api/changes/gitlab-mr/review";
+const submissions = new Map([
+	[sendPath, JSON.stringify({ coreId: "core", address: "t1", text: "hello" })],
+	[
+		reviewPath,
+		JSON.stringify({
+			repository: ".",
+			iid: 42,
+			versionId: 7,
+			action: "comment",
+			overallComment: "Looks good",
+			comments: [],
+		}),
+	],
+]);
 
 test("HTTP page and API operations have consistent routing failures", async (t) => {
 	const uiDirectory = await mkdtemp(join(tmpdir(), "forge-http-assets-"));
@@ -75,18 +89,20 @@ test("HTTP page and API operations have consistent routing failures", async (t) 
 		assert.equal((await app.request("/api/issues/current", { method, headers })).status, 200);
 		assert.equal((await app.request("/api/issues/choices", { method, headers })).status, 200);
 	}
-	const submission = await app.request(sendPath, {
-		method: "POST",
-		headers: { ...headers, "content-type": "application/json" },
-		body: sendBody,
-	});
-	assert.equal(submission.status, 200);
-	assert.equal(submission.headers.get("cache-control"), "no-store");
-	for (const method of ["GET", "HEAD", "PUT", "PATCH", "DELETE", "OPTIONS"]) {
-		const unsupported = await app.request(sendPath, { method, headers });
-		assert.equal(unsupported.status, 405);
-		assert.equal(unsupported.headers.get("allow"), "POST");
-		assert.equal(unsupported.headers.get("cache-control"), "no-store");
+	for (const [path, body] of submissions) {
+		const submission = await app.request(path, {
+			method: "POST",
+			headers: { ...headers, "content-type": "application/json" },
+			body,
+		});
+		assert.equal(submission.status, 200);
+		assert.equal(submission.headers.get("cache-control"), "no-store");
+		for (const method of ["GET", "HEAD", "PUT", "PATCH", "DELETE", "OPTIONS"]) {
+			const unsupported = await app.request(path, { method, headers });
+			assert.equal(unsupported.status, 405);
+			assert.equal(unsupported.headers.get("allow"), "POST");
+			assert.equal(unsupported.headers.get("cache-control"), "no-store");
+		}
 	}
 	const selection = await app.request("/api/server-hub/selection", { headers });
 	assert.equal(selection.status, 200);
@@ -111,6 +127,7 @@ test("HTTP page and API operations have consistent routing failures", async (t) 
 		"/changes",
 		"/api/unknown",
 		`${sendPath}/extra`,
+		`${reviewPath}/extra`,
 		"/api/workspaces/agents/send",
 		"/api/workspace/agents/extra",
 		"/api/workspaces/agents/extra",
@@ -242,7 +259,12 @@ test("access rejection precedes all paths and unexpected failures reveal no diag
 	let summaryReads = 0;
 	let agentReads = 0;
 	let agentSends = 0;
+	let reviews = 0;
 	const app = createTestHttpApp({
+		submitGitLabMrReview: async () => {
+			reviews++;
+			throw new Error("Unexpected GitLab review submission");
+		},
 		sendWorkspaceAgentMessage: async () => {
 			agentSends++;
 			throw new Error("Unexpected workspace agent send");
@@ -315,6 +337,8 @@ test("access rejection precedes all paths and unexpected failures reveal no diag
 		"/api/workspace/agents",
 		sendPath,
 		`${sendPath}/extra`,
+		reviewPath,
+		`${reviewPath}/extra`,
 		"/api/workspace/agents/extra",
 		"/api/workspaces/agents",
 		"/api/workspaces/agents/extra",
@@ -344,7 +368,7 @@ test("access rejection precedes all paths and unexpected failures reveal no diag
 				const denied = await app.request(path, {
 					method,
 					headers: { ...headers, "content-type": "application/json" },
-					...(method === "POST" ? { body: path === sendPath ? sendBody : "{}" } : {}),
+					...(method === "POST" ? { body: submissions.get(path) ?? "{}" } : {}),
 				});
 				assert.equal(denied.status, 403);
 				assert.equal(denied.headers.get("access-control-allow-origin"), null);
@@ -360,6 +384,7 @@ test("access rejection precedes all paths and unexpected failures reveal no diag
 	assert.equal(summaryReads, 0);
 	assert.equal(agentReads, 0);
 	assert.equal(agentSends, 0);
+	assert.equal(reviews, 0);
 	const hubHeaders = { host: "127.0.0.1:43210" };
 	const selected = await app.request("/api/server-hub/selection", { headers: hubHeaders });
 	assert.equal(selected.status, 200);

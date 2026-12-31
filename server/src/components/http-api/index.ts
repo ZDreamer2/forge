@@ -4,6 +4,8 @@ export type { ConfigurationRouteDeps } from "./internal/configuration-routes.ts"
 export { createConfigurationRoutes } from "./internal/configuration-routes.ts";
 export type { CurrentIssueRouteDeps } from "./internal/current-issue-routes.ts";
 export { createCurrentIssueRoutes } from "./internal/current-issue-routes.ts";
+export type { GitLabMrReviewRouteDeps } from "./internal/gitlab-mr-review-routes.ts";
+export { createGitLabMrReviewRoutes } from "./internal/gitlab-mr-review-routes.ts";
 export { resolveWorkspaceGuidance } from "./internal/guidance.ts";
 export { createIssueDocumentRoutes, type IssueDocumentRouteDeps } from "./internal/issue-document-routes.ts";
 export type { RemoteWindowRouteDeps } from "./internal/remote-window-routes.ts";

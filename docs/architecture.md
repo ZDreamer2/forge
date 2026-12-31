@@ -45,10 +45,12 @@ its design context.
 | `workspace-agents` | [Workspace agents](../server/src/components/workspace-agents/docs/UnitGuide.md): local Herdr App layout and terminal discovery, short-lived cache, local message submission and on-demand peer observations | None |
 | `workspace-summary` | [Workspace summaries](../server/src/components/workspace-summary/docs/UnitGuide.md): coalesced local Git scans, local cache and on-demand peer reads | workspace-repositories; current-issue (type-only) |
 | `workspace-tree` | Canonical tree vocabulary, ownership and derived review data | workspace-config |
-| `comparison` | Owns the comparison contract and concrete sources for change discovery, tree materialization and bounded file reads | workspace-tree, workspace-repositories, workspace-config |
+| `gitlab-access` | [Shared GitLab access](../server/src/components/gitlab-access/docs/UnitGuide.md): approved project binding, bounded authenticated HTTP and saved diff version parsing | workspace-repositories |
+| `gitlab-mr-review` | [GitLab MR submission](../server/src/components/gitlab-mr-review/docs/UnitGuide.md): validates reviews, publishes and verifies Draft Notes, and applies optional MR actions | gitlab-access, workspace-repositories |
+| `comparison` | Owns the read-only comparison contract and concrete sources for change discovery, tree materialization and bounded file reads | workspace-tree, workspace-repositories, workspace-config, gitlab-access |
 | `tree-analysis` | Schedules applicable guide hooks per node over a run-local tree facade and finalizes review metadata | workspace-tree, workspace-config |
 | `guide-extensions` | Discovers and validates trusted guide modules; publishes the authoring contract listing engine-known hooks | workspace-config, tree-analysis |
-| `http-api` | Domain endpoints: consumes the app-selected comparison, analyzes its tree and maps results to the wire contract. Validates reload and issue selection requests | comparison, tree-analysis, workspace-tree, workspace-repositories, workspace-config, api-contract; configuration, server-hub, current-issue, chunk-plans, issue-documents, workspace-summary, workspace-agents, remote-window (type-only) |
+| `http-api` | Domain endpoints: consumes the app-selected comparison, analyzes its tree and maps results to the wire contract. Validates reload and issue selection requests | comparison, tree-analysis, workspace-tree, workspace-repositories, workspace-config, api-contract; configuration, server-hub, current-issue, chunk-plans, issue-documents, workspace-summary, workspace-agents, gitlab-mr-review, remote-window (type-only) |
 | `api-contract` | Browser-safe wire vocabulary consumed by server and UI; contract changes also require consumer verification | None |
 | `ui-assets` | Delivers installed HTML and bundled assets through protected HTTP routes | None |
 
@@ -138,6 +140,13 @@ discoveries, including candidates that finish after cancellation. The
 the source lifetimes and storage effects.
 Each request owns its statistics, analysis and patch. Discovery scope does not
 authorize broader dirt capture, checking or staging.
+
+MR review submission runs independently of comparison discovery and link resolution.
+`app` always mounts the protected submission route, even without GitLab credentials.
+`gitlab-mr-review` binds the live repository origin and reserves the project and MR
+for comment publication within this server. Client disconnect cancels that submission;
+shutdown stops admission, cancels active submissions and waits for them to settle.
+Cancellation does not roll back GitLab writes.
 
 Inspection preserves source and Git index/ref/object contents. Authored YAML is
 data; analysis handlers and Git filters are trusted executable code outside that

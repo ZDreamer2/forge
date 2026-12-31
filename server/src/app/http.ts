@@ -6,6 +6,7 @@ import {
 	createChunkPlanRoutes,
 	createConfigurationRoutes,
 	createCurrentIssueRoutes,
+	createGitLabMrReviewRoutes,
 	createIssueDocumentRoutes,
 	createRemoteWindowRoutes,
 	createSelectedHubRoutes,
@@ -21,6 +22,7 @@ import { AccessRejectedError, createRequestGuard } from "../lib/loopback-access/
 type Deps = import("../components/http-api/index.ts").ChunkPlanRouteDeps &
 	import("../components/http-api/index.ts").IssueDocumentRouteDeps &
 	import("../components/http-api/index.ts").WorkspaceRouteDeps &
+	import("../components/http-api/index.ts").GitLabMrReviewRouteDeps &
 	import("../components/http-api/index.ts").WorkspaceAgentsRouteDeps &
 	import("../components/http-api/index.ts").WorkspaceSummaryRouteDeps &
 	import("../components/http-api/index.ts").ConfigurationRouteDeps &
@@ -42,6 +44,7 @@ export function createHttpApp({
 	port,
 	discoverComparison,
 	resolveGitLabMr,
+	submitGitLabMrReview,
 	resolveGitCommit,
 	changesRequests,
 	analysis,
@@ -94,6 +97,7 @@ export function createHttpApp({
 	app.route("/api", createWorkspaceSummaryRoutes({ inspectCurrentIssue, readOutgoingCommits, readWorkspaceSummaries }));
 	app.route("/api", createSelectedHubRoutes({ inspectSelectedHub }));
 	app.route("/api", createRemoteWindowRoutes({ subscribeRemoteWindow, navigateRemoteWindow }));
+	app.route("/api", createGitLabMrReviewRoutes({ submitGitLabMrReview }));
 	if (serverHub) app.route("/api", createServerHubRoutes(serverHub));
 	app.route(
 		"/api",

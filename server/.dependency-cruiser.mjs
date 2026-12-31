@@ -49,7 +49,7 @@ export default {
 			from: {
 				path: "^src/components/([^/]+)/",
 				pathNot:
-					"^src/components/(workspace-repositories|workspace-tree|comparison|tree-analysis|guide-extensions|http-api|server-hub|chunk-plans|issue-documents|workspace-summary)/",
+					"^src/components/(workspace-repositories|workspace-tree|gitlab-access|gitlab-mr-review|comparison|tree-analysis|guide-extensions|http-api|server-hub|chunk-plans|issue-documents|workspace-summary)/",
 			},
 			to: { path: "^src/components/", pathNot: "^src/components/$1/" },
 		},
@@ -60,12 +60,15 @@ export default {
 			"workspace-summary": ["workspace-repositories", "current-issue"],
 			"workspace-repositories": ["workspace-config"],
 			"workspace-tree": ["workspace-config"],
-			comparison: ["workspace-tree", "workspace-repositories", "workspace-config"],
+			"gitlab-access": ["workspace-repositories"],
+			"gitlab-mr-review": ["gitlab-access", "workspace-repositories"],
+			comparison: ["workspace-tree", "workspace-repositories", "workspace-config", "gitlab-access"],
 			"tree-analysis": ["workspace-tree", "workspace-config"],
 			"guide-extensions": ["workspace-config", "tree-analysis"],
 			"http-api": [
 				"tree-analysis",
 				"comparison",
+				"gitlab-mr-review",
 				"workspace-tree",
 				"workspace-repositories",
 				"workspace-config",
@@ -130,6 +133,12 @@ export default {
 			severity: "error",
 			from: { path: "^src/components/workspace-summary/" },
 			to: { path: "^src/components/current-issue/", dependencyTypesNot: ["type-only"] },
+		},
+		{
+			name: "http-gitlab-mr-review-types-only",
+			severity: "error",
+			from: { path: "^src/components/http-api/" },
+			to: { path: "^src/components/gitlab-mr-review/", dependencyTypesNot: ["type-only"] },
 		},
 		{
 			name: "http-workspace-agents-types-only",
