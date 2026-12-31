@@ -15,7 +15,7 @@ const summaryLimit = 512 * 1024;
 const oversized = rejected("refused", "The general review note exceeds 512 KiB. Shorten it before submitting.");
 
 type Reply = Awaited<ReturnType<typeof gitLabRequest>>;
-type Request = (path: string, method?: "GET" | "POST" | "PUT", body?: unknown) => Promise<Reply>;
+type Request = (path: string, method?: "GET" | "POST" | "PUT" | "DELETE", body?: unknown) => Promise<Reply>;
 
 function failure(status: number, write = false) {
 	if (status === 401 || status === 403) return rejected("unauthorized");
@@ -25,6 +25,16 @@ function failure(status: number, write = false) {
 
 function draftId(data: unknown) {
 	return data && typeof data === "object" && "id" in data && isPositiveSafeInteger(data.id) ? data.id : undefined;
+}
+
+function hasLineCode(data: unknown) {
+	return (
+		!!data &&
+		typeof data === "object" &&
+		"line_code" in data &&
+		typeof data.line_code === "string" &&
+		data.line_code.trim().length > 0
+	);
 }
 
 async function verifyPublication(request: Request, created: ReadonlySet<number>) {
@@ -77,6 +87,14 @@ async function publishReview(request: Request, input: GitLabMrReviewInput, lates
 		}
 		const id = draftId(reply.data);
 		if (!id || created.has(id)) return uncertain;
+		if (anchor && !hasLineCode(reply.data)) {
+			// GitLab 19.6 accepts un-anchorable inline positions with 201 and line_code: null,
+			// then fails them during bulk_publish; discard this unpublishable draft and fall back.
+			const removed = await request(`/draft_notes/${id}`, "DELETE");
+			if (!removed.ok) return uncertain;
+			fallback.add(anchor);
+			return undefined;
+		}
 		created.add(id);
 		return undefined;
 	}

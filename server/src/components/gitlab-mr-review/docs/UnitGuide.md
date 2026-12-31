@@ -1,6 +1,6 @@
 # GitLab MR review submission
 
-`createGitLabMrReview` owns the write lifecycle. The [HTTP contract](../../../../docs/protocol/changes.md#submit-a-gitlab-merge-request-review) defines the client’s recovery decisions. Do not retry a write, delete partial drafts or let a failed optional action turn confirmed comments into a retryable batch.
+`createGitLabMrReview` owns the write lifecycle. The [HTTP contract](../../../../docs/protocol/changes.md#submit-a-gitlab-merge-request-review) defines the client’s recovery decisions. Do not retry a write, roll back publishable drafts or let a failed optional action turn confirmed comments into a retryable batch.
 
 ## Admission and cancellation
 
@@ -10,7 +10,7 @@ A comment-bearing review holds an in-process project/IID reservation through com
 
 ## Publication boundary
 
-GitLab 19.6 publishes the user’s whole pending queue. Check it before creating anything, then require a confirmed non-bot user. GitLab’s [publication service](https://gitlab.com/gitlab-org/gitlab/-/blob/v19.6.0-ee/app/services/draft_notes/publish_service.rb) deletes failed drafts for bots; their absence would give false confirmation. Keep the saved version separate from the displayed merge preview: only matching versions with complete saved SHAs are candidates for inline upload. Preserve both coordinates when known; do not infer a paired line from a raw view. Only position-specific refusals may join the known fallbacks in the general draft. Escape generated path and source lines so quick actions remain a choice of the comment author.
+GitLab 19.6 publishes the user’s whole pending queue. Check it before creating anything, then require a confirmed non-bot user. GitLab’s [publication service](https://gitlab.com/gitlab-org/gitlab/-/blob/v19.6.0-ee/app/services/draft_notes/publish_service.rb) deletes failed drafts for bots; their absence would give false confirmation. Keep the saved version separate from the displayed merge preview: only matching versions with complete saved SHAs are candidates for inline upload. Preserve both coordinates when known; do not infer a paired line from a raw view. Only position-specific refusals—or inline drafts GitLab 19.6 accepts with `line_code: null` and immediately deletes cleanly—may join the known fallbacks in the general draft. Escape generated path and source lines so quick actions remain a choice of the comment author.
 
 Record each distinct draft ID before continuing. A successful `bulk_publish` can leave failed drafts behind, so exhaust the bounded draft listing and check those IDs before reporting success. This is evidence of removal from the queue, not an atomic publication guarantee. Any ambiguity stops the optional action.
 

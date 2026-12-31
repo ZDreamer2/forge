@@ -107,7 +107,7 @@ function gitLab(t: TestContext) {
 			case "GET /versions":
 				return Response.json([version]);
 			case upload:
-				return Response.json({ id: ++id }, { status: 201 });
+				return Response.json({ id: ++id, line_code: body.position ? "abc_1_1" : null }, { status: 201 });
 			case publish:
 				return new Response(null, { status: 204 });
 			case "GET mr":
@@ -115,6 +115,7 @@ function gitLab(t: TestContext) {
 			case approve:
 				return Response.json(mr);
 			default:
+				if (op.startsWith("DELETE /draft_notes/")) return new Response(null, { status: 204 });
 				throw new Error(`Unexpected ${op}`);
 		}
 	};
@@ -262,9 +263,10 @@ test("wire: ordered positions, one summary, 204 and exhaustive verification; dro
 			bulkBody = await text(req);
 			res.writeHead(204).end();
 		} else if (req.method === "POST") {
-			bodies.push(await json(req));
+			const parsed = (await json(req)) as Record<string, unknown>;
+			bodies.push(parsed);
 			if (drop) return req.socket.destroy();
-			res.writeHead(201).end(JSON.stringify({ id: bodies.length }));
+			res.writeHead(201).end(JSON.stringify({ id: bodies.length, line_code: parsed.position ? "abc_1_1" : null }));
 		} else if (bulkBody === undefined || url.searchParams.get("page") === "2") res.end("[]");
 		else res.writeHead(200, { "x-next-page": "2" }).end('[{"id":99}]');
 	});
@@ -322,19 +324,41 @@ test("mixed versions and refused positions share a repo-relative general note af
 	const current = { ...comment, path: "app/a.ts" };
 	const older = { ...current, versionId: 7, text: "Previous" };
 	const rejected = { ...current, line: 9, text: "Rejected" };
-	lab.reset(({ body }) => (body.note === "Rejected" && body.position ? error(422, positionError) : undefined));
+	const unanchored = { ...current, line: 12, text: "Unanchored" };
+	lab.reset(({ body }) => {
+		if (body.note === "Rejected" && body.position) return error(422, positionError);
+		if (body.note === "Unanchored" && body.position) return Response.json({ id: 77, line_code: null }, { status: 201 });
+	});
 	assert.deepEqual(
-		await submit({ repository: "app", overallComment: "Overall", comments: [older, current, rejected] }),
-		{ ...submitted, fallbackCount: 2 },
+		await submit({ repository: "app", overallComment: "Overall", comments: [older, current, rejected, unanchored] }),
+		{ ...submitted, fallbackCount: 3 },
 	);
-	assert.deepEqual(lab.ops(), [pending, "GET user", "GET /versions", upload, upload, upload, publish, pending]);
-	const [inline, refused, summary] = lab.notes();
-	assert.ok(inline?.position && refused?.position);
-	assert.deepEqual([inline.note, refused.note], ["Fix", "Rejected"]);
+	assert.deepEqual(lab.ops(), [
+		pending,
+		"GET user",
+		"GET /versions",
+		upload,
+		upload,
+		upload,
+		"DELETE /draft_notes/77",
+		upload,
+		publish,
+		pending,
+	]);
+	const [inline, refused, unanchoredDraft, summary] = lab.notes();
+	assert.ok(inline?.position && refused?.position && unanchoredDraft?.position);
+	assert.deepEqual([inline.note, refused.note, unanchoredDraft.note], ["Fix", "Rejected", "Unanchored"]);
 	assert.ok(summary && !("position" in summary));
-	for (const part of ["Overall", "a.ts:7", "Previous", "a.ts:9", "> code", "Rejected"])
+	for (const part of ["Overall", "a.ts:7", "Previous", "a.ts:9", "> code", "Rejected", "a.ts:12", "Unanchored"])
 		assert.ok(String(summary.note).includes(part));
 	assert.doesNotMatch(String(summary.note), /app\/|Fix/);
+	// Failing to delete an un-anchorable line_code: null draft stops before bulk_publish and optional actions.
+	lab.reset(({ op, body }) => {
+		if (op === upload && body.position) return Response.json({ id: 88, line_code: null }, { status: 201 });
+		if (op === "DELETE /draft_notes/88") return error(500);
+	});
+	assert.equal((await submit({ action: "approve" })).status, "uncertain");
+	assert.deepEqual(lab.writes(), [upload, "DELETE /draft_notes/88"]);
 	const { start_commit_sha: _, ...withoutStart } = version;
 	for (const latest of [withoutStart, { ...version, id: 9 }]) {
 		lab.reset(({ op }) => (op === "GET /versions" ? Response.json([latest]) : undefined));
@@ -416,7 +440,7 @@ test("preflight refusals do not write; explicit first-write refusals differ from
 test("unidentifiable or duplicate draft creation stops before bulk publish and approval", async (t) => {
 	const { submit } = await workspace(t);
 	const lab = gitLab(t);
-	for (const body of [{}, { id: 0 }, { id: Number.MAX_SAFE_INTEGER + 1 }, { id: 1 }]) {
+	for (const body of [{}, { id: 0 }, { id: Number.MAX_SAFE_INTEGER + 1 }, { id: 1, line_code: "abc_1_1" }]) {
 		lab.reset(({ op }) => (op === upload ? Response.json(body, { status: 201 }) : undefined));
 		assert.equal((await submit({ action: "approve", overallComment: "More" })).status, "uncertain");
 		assert.deepEqual(lab.writes(), body.id === 1 ? [upload, upload] : [upload]);

@@ -2,7 +2,7 @@ interface GitLabRequest {
 	url: string;
 	token: string;
 	signal: AbortSignal;
-	method: "GET" | "POST" | "PUT";
+	method: "GET" | "POST" | "PUT" | "DELETE";
 	body?: unknown;
 	maxBytes: number;
 	fetch?: typeof fetch;

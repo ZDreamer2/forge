@@ -230,10 +230,13 @@ creating drafts in other clients during submission.
 
 Forge attempts inline notes in array order only when the comment and reviewed
 version both match the latest saved version and all three saved diff SHAs are
-available. Other comments, and positions specifically refused by GitLab with
-400/422, become cited feedback in one general note alongside any overall text.
-Other validation failures are not position fallbacks. Forge does not remap
-simulated merge lines to the saved diff; GitLab may accept a shifted line.
+available. Other comments, positions specifically refused by GitLab with
+400/422, and inline drafts GitLab accepts with a null/missing `line_code`
+(deleted immediately before publication) become cited feedback in one general
+note alongside any overall text. Other validation failures are not position
+fallbacks, and failing to delete an un-anchorable draft returns `uncertain`.
+Forge does not remap simulated merge lines to the saved diff; GitLab may accept
+a shifted line.
 The composed general note is limited to 512 KiB UTF-8. Exceeding it before any
 write yields `rejected` (`refused`), or `uncertain` if drafts already exist
 from this submission.
