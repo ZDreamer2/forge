@@ -149,6 +149,7 @@ it("contains an asynchronous highlighter rejection and recovers through explicit
 		await user.click(file.getByRole("button", { name: "Reload file" }));
 		await waitFor(() => expect(screen.getByLabelText("Rendered diff text")).toHaveTextContent("new file.ts"));
 		expect(file.queryByRole("alert")).not.toBeInTheDocument();
+		expect(file.queryByRole("button", { name: /^Comment on/ })).not.toBeInTheDocument();
 		expect(reads).toBe(2);
 		expect(report).toHaveBeenCalledTimes(1);
 	} finally {

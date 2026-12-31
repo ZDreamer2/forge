@@ -1,13 +1,13 @@
 import type { HistoricalComparisonIdentity } from "@forge/api-contract";
 import { useState, useSyncExternalStore } from "react";
-import type { ReviewComment, ReviewDraftStore } from "../Lib/ReviewDraftData/ReviewDraftData";
+import type { ActiveReviewDraft, ReviewComment } from "../Lib/ReviewDraftData/ReviewDraftData";
 import { comparisonIdentity, sameHistoricalPin } from "./comparisonSelection";
 
 type Jump = { comment: ReviewComment; occurrence: number; address: string | undefined };
 type Notice = { error: string; address: string | undefined; commentId: string };
 
 export function useReviewJump(
-	store: ReviewDraftStore,
+	store: ActiveReviewDraft,
 	target: {
 		address: string | undefined;
 		identity: string;

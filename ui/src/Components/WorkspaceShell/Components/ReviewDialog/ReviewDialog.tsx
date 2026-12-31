@@ -1,20 +1,19 @@
 import { Button, Modal } from "@mantine/core";
 import { useQueryClient } from "@tanstack/react-query";
-import { type RefObject, useLayoutEffect, useRef, useState } from "react";
+import { type ReactNode, type RefObject, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { activity } from "../../Internal/agentActivity";
-import { sameHistoricalPin } from "../../Internal/comparisonSelection";
+import { comparisonLabel, sameHistoricalPin } from "../../Internal/comparisonSelection";
 import { getCachedAnalysis } from "../../Lib/ChangeSetData/ChangeSetData";
 import {
+	type ActiveReviewDraft,
 	formatReviewMessage,
 	groupReviewComments,
 	matchesReviewAnchor,
 	type ReviewComment,
-	type ReviewRecipient,
 	reviewCitedPath,
 	reviewLocationLabel,
 	reviewName,
 	reviewSourceLabel,
-	useReviewDraft,
 } from "../../Lib/ReviewDraftData/ReviewDraftData";
 import { useLocalWorkspaceAgents } from "../../Lib/WorkspaceAgentsData/WorkspaceAgentsData";
 import { useActiveFileStale } from "../ChangesReview/ChangesReviewApi";
@@ -38,18 +37,40 @@ function useSourceChanged() {
 	};
 }
 
-export function ReviewDialog({
-	workspaceName,
-	seenOutcome,
-	onClose,
-	onJump,
-}: {
+type DialogProps = {
 	workspaceName: string;
-	seenOutcome: RefObject<number | undefined>;
 	onClose: () => void;
 	onJump: (comment: ReviewComment) => void;
-}) {
-	const { store, comments, overallMessage, suspended, bound, recipient, sending, submission } = useReviewDraft();
+};
+
+type LocalOutcome = { seenOutcome: RefObject<number | undefined> };
+
+export function ReviewDialog({
+	draft,
+	seenOutcome,
+	...props
+}: DialogProps & LocalOutcome & { draft: ActiveReviewDraft }) {
+	if (draft.kind === "local") return <LocalReviewDialog {...props} draft={draft} seenOutcome={seenOutcome} />;
+	return <MrReviewDialog key={JSON.stringify([draft.repository, draft.iid])} {...props} draft={draft} />;
+}
+
+function MrReviewDialog({
+	draft,
+	...props
+}: DialogProps & { draft: Extract<ActiveReviewDraft, { kind: "gitlab-mr" }> }) {
+	const snapshot = useSyncExternalStore(draft.subscribe, draft.getSnapshot);
+	const summary = comparisonLabel({ kind: draft.kind, repository: reviewName(draft.repository), iid: draft.iid });
+	return <ReviewFrame {...props} draft={draft} snapshot={snapshot} summary={summary} />;
+}
+
+function LocalReviewDialog({
+	draft,
+	seenOutcome,
+	...props
+}: DialogProps & LocalOutcome & { draft: Extract<ActiveReviewDraft, { kind: "local" }> }) {
+	const snapshot = useSyncExternalStore(draft.subscribe, draft.getSnapshot);
+	const { comments, overallMessage, suspended, bound, recipient, sending, submission } = snapshot;
+	const hasLegacy = comments.some((comment) => comment.comparison.kind === "gitlab-mr");
 	const { observation, pending, failed, stale } = useLocalWorkspaceAgents();
 	const local = observation?.status === "available" ? observation : undefined;
 	const agents = local?.agents ?? [];
@@ -59,8 +80,8 @@ export function ReviewDialog({
 	const first = agents[0]?.address;
 	const coreId = local?.coreId;
 	useLayoutEffect(() => {
-		if (canChoose && !recipient && first && coreId) store?.setRecipient({ coreId, address: first });
-	}, [store, canChoose, recipient, first, coreId]);
+		if (canChoose && !recipient && first && coreId) draft.setRecipient({ coreId, address: first });
+	}, [draft, canChoose, recipient, first, coreId]);
 	useLayoutEffect(() => {
 		seenOutcome.current =
 			submission.status === "accepted" || submission.status === "rejected" ? submission.occurrence : undefined;
@@ -72,8 +93,104 @@ export function ReviewDialog({
 		if (!agents.length) return "No local agents";
 		return recipient ? "Recipient unavailable" : "Choose recipient";
 	}
-	const [rewrite, setRewrite] = useState<{ id: string; recipient: ReviewRecipient }>();
-	if (rewrite && (hasContent || recipient)) setRewrite(undefined);
+	const status = (
+		<>
+			{hasLegacy && (
+				<div>Legacy MR comments cannot be sent to Herdr. Copy the review if needed, then remove those comments.</div>
+			)}
+			{!suspended && recipient && !selected && (
+				<div>Recipient unavailable. Choose a local agent or wait for it to return.</div>
+			)}
+			{selected && stale && <div>Agent activity may be stale. Forge will check the recipient before sending.</div>}
+			{submission.status !== "idle" && (
+				<div className={styles.outcome}>
+					<span>{submission.message}</span>
+					{submission.status === "uncertain" && (
+						<Button
+							size="compact-xs"
+							variant="subtle"
+							color="dark"
+							onClick={() => draft.dismissSubmission(submission.occurrence)}
+						>
+							Dismiss
+						</Button>
+					)}
+				</div>
+			)}
+		</>
+	);
+	const picker = (
+		<select
+			aria-label="Recipient"
+			disabled={!canChoose}
+			value={selected?.address ?? ""}
+			onChange={(event) => {
+				if (coreId) draft.setRecipient({ coreId, address: event.currentTarget.value });
+			}}
+		>
+			{!selected && (
+				<option disabled value="">
+					{placeholder()}
+				</option>
+			)}
+			{agents.map((agent) => {
+				const duplicate = agents.some(
+					(other) => other !== agent && (other.tabName === agent.tabName || other.tabId === agent.tabId),
+				);
+				return (
+					<option key={agent.address} value={agent.address}>
+						{agent.tabName}
+						{duplicate ? ` (${agent.address})` : ""}
+						{agent.kind && ` · ${agent.kind}`} · {activity[agent.state].label}
+					</option>
+				);
+			})}
+		</select>
+	);
+	return (
+		<ReviewFrame
+			{...props}
+			draft={draft}
+			snapshot={snapshot}
+			status={status}
+			picker={picker}
+			send={(outgoing) => (
+				<Button
+					size="xs"
+					className={styles.send}
+					disabled={!outgoing || hasLegacy || !canChoose || !selected}
+					onClick={() => {
+						const message = outgoing?.();
+						if (selected && message) void draft.submit(message, selected.tabName);
+					}}
+				>
+					{sending ? "Sending…" : "Send review"}
+				</Button>
+			)}
+		/>
+	);
+}
+
+function ReviewFrame({
+	draft,
+	snapshot,
+	workspaceName,
+	onClose,
+	onJump,
+	summary = workspaceName,
+	status: localStatus,
+	picker,
+	send,
+}: DialogProps & {
+	draft: ActiveReviewDraft;
+	snapshot: ReturnType<ActiveReviewDraft["getSnapshot"]>;
+	summary?: string;
+	status?: ReactNode;
+	picker?: ReactNode;
+	send?: (outgoing: (() => string | null) | undefined) => ReactNode;
+}) {
+	const { comments, overallMessage, suspended, sending } = snapshot;
+	const mr = draft.kind === "gitlab-mr";
 	const sourceChanged = useSourceChanged();
 	const attempt = useRef(0);
 	const [feedback, setFeedback] = useState<{
@@ -111,23 +228,16 @@ export function ReviewDialog({
 		if (text !== undefined && !text.trim()) {
 			setOrder(displayed.map((row) => row.id));
 			remaining.push({ ...comment, text });
-			if (recipient && comments.length === 1 && comments[0]?.id === comment.id && !overallMessage.trim()) {
-				setRewrite({ id: comment.id, recipient });
-			}
 		}
 		setBlanks(remaining);
-		if (text === undefined) store?.remove(comment.id);
-		else store?.upsert({ ...comment, text });
-		if (rewrite?.id === comment.id && (text === undefined || text.trim())) {
-			if (text && !store?.getSnapshot().recipient) store?.setRecipient(rewrite.recipient);
-			setRewrite(undefined);
-		}
+		if (text === undefined) draft.remove(comment.id);
+		else draft.upsert({ ...comment, text });
 	}
 
 	function outgoing() {
-		return formatReviewMessage({ workspaceName, comments: displayed, overallMessage });
+		return formatReviewMessage({ workspaceName, comments: displayed, overallMessage, allowOverallOnly: mr });
 	}
-	const incomplete = suspended || !comments.length || hasBlank;
+	const incomplete = suspended || hasBlank || (!comments.length && !(mr && overallMessage.trim()));
 	async function copy() {
 		const message = outgoing();
 		if (!message || suspended || hasBlank) return;
@@ -150,7 +260,7 @@ export function ReviewDialog({
 				<Modal.Header className={styles.header}>
 					<Modal.Title fw={600}>Review draft</Modal.Title>
 					<div className={styles.summary}>
-						{workspaceName && <span title={workspaceName}>{workspaceName}</span>}
+						{summary && <span title={summary}>{summary}</span>}
 						{comments.length} {comments.length === 1 ? "comment" : "comments"} in {files}{" "}
 						{files === 1 ? "file" : "files"}
 					</div>
@@ -158,14 +268,14 @@ export function ReviewDialog({
 				</Modal.Header>
 				<Modal.Body className={styles.body}>
 					<label>
-						Overall instruction <span aria-hidden="true">(optional)</span>
+						{mr ? "Overall comment" : "Overall instruction"} <span aria-hidden="true">(optional)</span>
 						<textarea
 							rows={2}
 							disabled={suspended}
 							readOnly={sending}
 							value={overallMessage}
 							onChange={(event) => {
-								store?.setOverallMessage(event.currentTarget.value);
+								draft.setOverallMessage(event.currentTarget.value);
 							}}
 						/>
 					</label>
@@ -175,6 +285,7 @@ export function ReviewDialog({
 							<div className={styles.source}>{reviewSourceLabel(group[0])}</div>
 							<strong className={styles.path}>{reviewName(group[0].path)}</strong>
 							{group.map((comment) => {
+								const legacy = !mr && comment.comparison.kind === "gitlab-mr";
 								const line = reviewLocationLabel(comment);
 								const location = `${reviewName(reviewCitedPath(comment))} · ${line}`;
 								return (
@@ -189,7 +300,7 @@ export function ReviewDialog({
 												type="button"
 												className={styles.cite}
 												aria-label={`Jump to ${location}`}
-												disabled={!comment.text.trim()}
+												disabled={legacy || !comment.text.trim()}
 												onClick={() => onJump(comment)}
 											>
 												{line}
@@ -211,7 +322,7 @@ export function ReviewDialog({
 										<textarea
 											rows={2}
 											aria-label={`Comment on ${location}`}
-											readOnly={sending || suspended}
+											readOnly={legacy || sending || suspended}
 											value={comment.text}
 											onChange={(event) => edit(comment, event.currentTarget.value)}
 										/>
@@ -223,69 +334,16 @@ export function ReviewDialog({
 				</Modal.Body>
 				<div className={styles.status} role="status">
 					{suspended && <div>The workspace checkout changed. Please reload to resume commenting.</div>}
-					{hasBlank && <div>Fill in or remove empty comments before copying or sending.</div>}
+					{hasBlank && <div>Fill in or remove empty comments before {mr ? "copying" : "copying or sending"}.</div>}
 					{currentFeedback && <div>{currentFeedback}</div>}
-					{!suspended && recipient && !selected && (
-						<div>Recipient unavailable. Choose a local agent or wait for it to return.</div>
-					)}
-					{selected && stale && <div>Agent activity may be stale. Forge will check the recipient before sending.</div>}
-					{submission.status !== "idle" && (
-						<div className={styles.outcome}>
-							<span>{submission.message}</span>
-							{submission.status === "uncertain" && (
-								<Button
-									size="compact-xs"
-									variant="subtle"
-									color="dark"
-									onClick={() => store?.dismissSubmission(submission.occurrence)}
-								>
-									Dismiss
-								</Button>
-							)}
-						</div>
-					)}
+					{localStatus}
 				</div>
 				<footer className={styles.footer}>
-					<select
-						aria-label="Recipient"
-						disabled={!canChoose}
-						value={selected?.address ?? ""}
-						onChange={(event) => {
-							if (coreId) store?.setRecipient({ coreId, address: event.currentTarget.value });
-						}}
-					>
-						{!selected && (
-							<option disabled value="">
-								{placeholder()}
-							</option>
-						)}
-						{agents.map((agent) => {
-							const duplicate = agents.some(
-								(other) => other !== agent && (other.tabName === agent.tabName || other.tabId === agent.tabId),
-							);
-							return (
-								<option key={agent.address} value={agent.address}>
-									{agent.tabName}
-									{duplicate ? ` (${agent.address})` : ""}
-									{agent.kind && ` · ${agent.kind}`} · {activity[agent.state].label}
-								</option>
-							);
-						})}
-					</select>
+					{picker}
 					<Button size="xs" variant="default" disabled={incomplete} onClick={copy}>
 						Copy review
 					</Button>
-					<Button
-						size="xs"
-						className={styles.send}
-						disabled={incomplete || !canChoose || !selected}
-						onClick={() => {
-							const message = outgoing();
-							if (selected && message) void store?.submit(message, selected.tabName);
-						}}
-					>
-						{sending ? "Sending…" : "Send review"}
-					</Button>
+					{send?.(incomplete ? undefined : outgoing)}
 				</footer>
 			</Modal.Content>
 		</Modal.Root>

@@ -1,11 +1,12 @@
 import type { GitLabMrIdentity, WorkspaceFileContent } from "@forge/api-contract";
-import { expect, it } from "vitest";
+import { assert, expect, it } from "vitest";
 import { workingChanges } from "../../../../../../../Internal/comparisonSelection";
 import type { ReviewAnchor } from "../../../../../../../Lib/ReviewDraftData/ReviewDraftData";
 import { anchorEvaluation, type FileObservation } from "../Internal/anchorEvaluation";
 import { hydrateObservation, parseObservation } from "../Internal/pierreAdapter";
 import { text } from "./text";
 
+const pin: GitLabMrIdentity = { kind: "gitlab-mr", repository: ".", iid: 42, versionId: 7, base: "a", head: "b" };
 const short = text("@@ -2 +2 @@\n-old\n+new\n");
 const current: ReviewAnchor = {
 	comparison: workingChanges,
@@ -62,11 +63,46 @@ it("checks the original Before path even when a changed rename still has identic
 	expect(evaluate(before)).toBe("stale");
 	expect(evaluate({ ...before, basePath: "was.ts" })).toBe("match");
 	expect(evaluate({ ...before, basePath: "other.ts" })).toBe("stale");
-	expect(anchor("base", 2, "unified")).toMatchObject({ basePath: "was.ts", quote: "old", mode: "unified" });
+	const local = anchor("base", 2, "unified");
+	expect(local).toMatchObject({ basePath: "was.ts", quote: "old", mode: "unified" });
+	expect(local?.position).toBeUndefined();
+});
+
+it("keeps MR rename and paired lines separate from Before-only citation identity across modes", () => {
+	const renamed = text("@@ -1 +1,2 @@\n+first\n shared\n", {
+		comparison: pin,
+		changeKind: "renamed",
+		from: "was.ts",
+		base: { ...short.base, path: "was.ts" },
+	});
+	const diff = anchorEvaluation(pin, renamed.path, renamed, parseObservation(renamed));
+	for (const side of ["base", "current"] as const) {
+		const line = side === "base" ? 1 : 2;
+		const raw = anchorEvaluation(pin, renamed.path, {
+			...renamed,
+			side,
+			content: side === "base" ? "shared" : "first\nshared",
+		});
+		const note = raw.anchor(side, line, "view");
+		assert.isDefined(note);
+		expect(note.position).toStrictEqual({ oldPath: "was.ts" });
+		expect(note.basePath).toBe(side === "base" ? "was.ts" : undefined);
+		expect(diff.evaluate(note)).toBe("match");
+		const paired = diff.anchor(side, line, side === "base" ? "split" : "unified");
+		assert.isDefined(paired);
+		expect(paired.position).toEqual({ oldPath: "was.ts", oldLine: 1, newLine: 2 });
+		expect(raw.evaluate(paired)).toBe("match");
+	}
+});
+
+it("omits position entirely for an unrenamed MR View without a diff", () => {
+	const raw = anchorEvaluation(pin, view.path, { ...view, comparison: pin });
+	const note = raw.anchor("current", 2, "view");
+	expect(note?.quote).toBe("new");
+	expect(note?.position).toBeUndefined();
 });
 
 it("scopes pin changes and disappearance to the observed comparison and path", () => {
-	const pin: GitLabMrIdentity = { kind: "gitlab-mr", repository: ".", iid: 42, versionId: 7, base: "a", head: "b" };
 	const historical = { ...current, comparison: pin, pin };
 	const { evaluate } = anchorEvaluation(pin, short.path, { ...view, comparison: pin });
 	expect(evaluate(current)).toBe("unobserved");

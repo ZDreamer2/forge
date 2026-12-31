@@ -66,7 +66,7 @@ Owned DataLibs (`WorkspaceShell/Lib/`):
 | Owner | Responsibility |
 | --- | --- |
 | WorkspaceData | Workspace identity and repository-context reads, independent retry and freshness |
-| ReviewDraftData | Browser-owned review round, anchor matching, grouped outgoing message, submission lifecycle and single-tab persistence per verified workspace root |
+| ReviewDraftData | Workspace-lifetime local and per-MR drafts, anchor matching, grouped export, local submission and single-tab persistence |
 | WorkspaceAgentsData | Workspace discovery, passive local recipient observation and one-shot local submission |
 | LocalConfigurationData | Serialized reload/issue-write admission, per-concern reconciliation and freshness |
 | CurrentIssueData | Accepted current-issue reads, fresh chooser reads and acknowledged writes |
@@ -245,13 +245,16 @@ switcher, polling, Refresh and Quick Open available.
 - The view bar opens `WorkspaceShell`'s `ReviewDialog` across destinations. It
   groups the live draft by comparison, observed revision and canonical file, not
   by visible tree rows. Empty editors survive only in the open dialog and block
-  copying and sending. Both actions require a comment and use the same displayed
-  order. Copy works without discovery and never clears the draft.
-- The dialog observes the local result of the existing discovery queries without
+  copying and sending. Copy works without discovery and never clears the draft.
+  Local copy and send require an inline comment and use the same displayed order.
+  MR comparisons open only their own review, with overall-only copy and no agent
+  discovery or send controls. Legacy MR notes in local storage remain copyable
+  and removable, but cannot be edited or jumped to and block local sending.
+- The local dialog observes the local result of the existing discovery queries without
   polling or exposing peers. A nonempty review defaults to the first local agent
   in native order. Its persisted core ID and terminal address survive renames,
   reordering and disappearance; a missing recipient requires explicit replacement.
-- Submission belongs to the workspace, not the dialog. It locks edits without
+- Local submission belongs to the workspace, not the dialog. It locks only local edits without
   rebuilding Pierre or preventing citation focus. The store rechecks the checkout
   with an uncached workspace read because the server at the page's origin can
   change independently of agent polling. Failure stops dispatch; a mismatch
@@ -260,15 +263,20 @@ switcher, polling, Refresh and Quick Open available.
   A lost response or a marker on return means uncertain delivery, never automatic
   replay. The warning survives until acknowledged, edited or superseded by a new
   attempt. `WorkspaceNotices` shows progress and unseen outcomes outside the dialog
-  without resizing the reading area.
-- `WorkspaceShell` binds the draft to the canonical workspace root. Early edits
-  merge on first bind. Storage failures leave the draft in memory with a warning;
-  unread storage is never overwritten. A checkout change suspends the draft until
-  reload rather than moving feedback between checkouts.
-- `FileDiff` projects matching comments into Unified, Split and raw View. The
+  without resizing the reading area. MR dialogs never acknowledge local outcomes.
+- `WorkspaceShell` owns one local draft for Working Changes, ChunkPlan and Commits,
+  plus a lazy draft per MR repository and IID, shared across reviewed versions.
+  A layout effect binds each to the canonical workspace root. Early edits merge
+  on first bind. Unread storage is never overwritten. Warnings for unsaved edits
+  survive scope switches; a checkout change suspends all drafts until reload.
+- `FileDiff` projects the active scope's comments into Unified, Split and raw View
+  without knowing the recipient or submission workflow. The
   comparison, historical pin where applicable, change path, side, original path
   on renamed base lines, number and exact source quote identify a line across
-  modes. Stale notes stay in the draft without attaching to different code.
+  modes. Optional MR positioning (rename source on either side and old/new lines
+  from diff hunks or hydrated gaps) enriches the note without affecting identity
+  or citation. Raw View preserves known coordinates without fetching a diff.
+  Stale notes stay in the draft without attaching to different code.
   Pierre receives coordinates only. React owns keyed light-DOM portals in the
   annotation slots, so typing does not rebuild code or reset expanded context.
   Line numbers share one keyboard tab stop; code selection remains independent.

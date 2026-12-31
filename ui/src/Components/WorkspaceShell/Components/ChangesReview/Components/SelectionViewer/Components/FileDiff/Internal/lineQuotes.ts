@@ -1,20 +1,55 @@
 import type { FileDiffMetadata } from "@pierre/diffs";
+import type { ReviewDiffPosition } from "../../../../../../../Lib/ReviewDraftData/ReviewDraftData";
 import { sideStart } from "./pierreAdapter";
 
-// Pierre reveals by addition line. Only unchanged gaps need translation; a deletion
-// inside a hunk has no corresponding addition, and is already visible.
-export function collapsedBaseToAdditionLine(model: FileDiffMetadata, line: number) {
-	if (model.isPartial || line < 1 || line > model.deletionLines.length) return undefined;
+// A line belongs either to a hunk or to a gap whose unchanged rows are only known after hydration.
+function locateLine(model: FileDiffMetadata, side: "base" | "current", line: number) {
+	const base = side === "base";
+	if (line < 1 || (!model.isPartial && line > (base ? model.deletionLines : model.additionLines).length)) return;
 	let offset = 0;
 	for (const hunk of model.hunks) {
-		const start = sideStart(hunk.deletionStart, hunk.deletionCount);
-		if (line <= start) break;
-		const end = start + hunk.deletionCount;
-		if (line <= end) return undefined;
-		offset = sideStart(hunk.additionStart, hunk.additionCount) + hunk.additionCount - end;
+		const oldStart = sideStart(hunk.deletionStart, hunk.deletionCount);
+		const newStart = sideStart(hunk.additionStart, hunk.additionCount);
+		if (line <= (base ? oldStart : newStart)) break;
+		const oldEnd = oldStart + hunk.deletionCount;
+		const newEnd = newStart + hunk.additionCount;
+		if (line <= (base ? oldEnd : newEnd)) return { hunk, oldStart, newStart };
+		offset = newEnd - oldEnd;
 	}
-	const addition = line + offset;
-	return addition > 0 && addition <= model.additionLines.length ? addition : undefined;
+	if (model.isPartial) return;
+	const oldLine = base ? line : line - offset;
+	const newLine = base ? line + offset : line;
+	if (oldLine > 0 && oldLine <= model.deletionLines.length && newLine > 0 && newLine <= model.additionLines.length)
+		return { gap: { oldLine, newLine } };
+}
+
+// Pierre reveals by addition line. Rows in hunks are already visible.
+export function collapsedBaseToAdditionLine(model: FileDiffMetadata, line: number) {
+	return locateLine(model, "base", line)?.gap?.newLine;
+}
+
+export function diffPosition(
+	model: FileDiffMetadata,
+	side: "base" | "current",
+	line: number,
+): ReviewDiffPosition | undefined {
+	const location = locateLine(model, side, line);
+	if (!location?.hunk) return location?.gap;
+	let oldLine = location.oldStart;
+	let newLine = location.newStart;
+	for (const block of location.hunk.hunkContent) {
+		if (block.type === "context") {
+			const distance = line - (side === "base" ? oldLine : newLine);
+			if (distance <= block.lines) return { oldLine: oldLine + distance, newLine: newLine + distance };
+			oldLine += block.lines;
+			newLine += block.lines;
+		} else {
+			oldLine += block.deletions;
+			newLine += block.additions;
+			if (side === "base" && line <= oldLine) return { oldLine: line };
+			if (side === "current" && line <= newLine) return { newLine: line };
+		}
+	}
 }
 
 export function diffQuote(model: FileDiffMetadata, side: "base" | "current", line: number) {

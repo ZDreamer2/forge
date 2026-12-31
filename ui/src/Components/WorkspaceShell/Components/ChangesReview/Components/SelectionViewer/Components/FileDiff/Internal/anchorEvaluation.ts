@@ -5,8 +5,8 @@ import {
 	comparisonIdentity,
 	sameHistoricalPin,
 } from "../../../../../../../Internal/comparisonSelection";
-import type { ReviewAnchor } from "../../../../../../../Lib/ReviewDraftData/ReviewDraftData";
-import { diffQuote, fileLines } from "./lineQuotes";
+import { mergeReviewPosition, type ReviewAnchor } from "../../../../../../../Lib/ReviewDraftData/ReviewDraftData";
+import { diffPosition, diffQuote, fileLines } from "./lineQuotes";
 
 export type FileObservation = WorkspaceFileDiff | WorkspaceFileContent;
 export type AnchorEvaluation = ReturnType<typeof anchorEvaluation>;
@@ -27,21 +27,37 @@ export function anchorEvaluation(
 		firstDivergence[comment.side] = line;
 		return comment.line >= line;
 	}
+	const oldPath =
+		observation && "base" in observation && observation.base.path !== path ? observation.base.path : undefined;
 	function basePath(side: ReviewAnchor["side"]) {
-		return side === "base" && observation && "base" in observation && observation.base.path !== path
-			? observation.base.path
-			: undefined;
+		return side === "base" ? oldPath : undefined;
+	}
+	function quoteAt(side: ReviewAnchor["side"], line: number) {
+		if (observation?.kind !== "text") return;
+		if ("side" in observation) return observation.side === side ? lines?.[line - 1] : undefined;
+		return model && diffQuote(model, side, line);
 	}
 	function anchor(side: ReviewAnchor["side"], line: number, mode: ReviewAnchor["mode"]): ReviewAnchor | undefined {
-		if (observation?.kind !== "text") return;
-		const quote =
-			"side" in observation
-				? observation.side === side
-					? lines?.[line - 1]
-					: undefined
-				: model && diffQuote(model, side, line);
-		if (quote === undefined) return;
-		return { comparison, pin: observation.comparison, path, basePath: basePath(side), side, line, quote, mode };
+		const quote = quoteAt(side, line);
+		if (observation?.kind !== "text" || quote === undefined) return;
+		const position =
+			comparison.kind === "gitlab-mr"
+				? mergeReviewPosition(
+						oldPath === undefined ? undefined : { oldPath },
+						model && !("side" in observation) ? diffPosition(model, side, line) : undefined,
+					)
+				: undefined;
+		return {
+			comparison,
+			pin: observation.comparison,
+			path,
+			basePath: basePath(side),
+			side,
+			line,
+			quote,
+			mode,
+			position,
+		};
 	}
 	function evaluate(comment: ReviewAnchor): "match" | "stale" | "unobserved" {
 		if (!observation || path !== comment.path || identity !== comparisonIdentity(comment.comparison))
@@ -56,8 +72,8 @@ export function anchorEvaluation(
 		if (basePath(comment.side) !== comment.basePath) return "stale";
 		if (observation.kind === "unsupported" && observation.reason === "binary") return "stale";
 		if (observation.kind !== "text") return "unobserved";
-		const current = anchor(comment.side, comment.line, comment.mode);
-		if (current?.quote === comment.quote) return "match";
+		const current = quoteAt(comment.side, comment.line);
+		if (current === comment.quote) return "match";
 		// Git splits on LF. Pierre File also splits lone CR and exposes a final empty
 		// row after a newline. A disagreement there is not evidence of an edit.
 		if (lines && comment.mode !== "view" && "content" in observation && observation.side === comment.side) {
@@ -74,7 +90,7 @@ export function anchorEvaluation(
 			)
 				return "unobserved";
 		}
-		if (current) return "stale";
+		if (current !== undefined) return "stale";
 		// View only observes one side; a short diff only observes its hunks.
 		const incomplete = "side" in observation ? observation.side !== comment.side : !model || model.isPartial;
 		return incomplete ? "unobserved" : "stale";

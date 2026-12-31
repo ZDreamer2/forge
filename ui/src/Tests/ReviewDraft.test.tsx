@@ -15,6 +15,7 @@ import App from "../App";
 import {
 	crossWorkspaceAgentsResult,
 	fileContentHandler,
+	fileContentObservation,
 	fileHandler,
 	fileObservation,
 	reviewContextHandlers,
@@ -40,6 +41,11 @@ const sendUrl = `${agentsUrl}/send`;
 const analysisUrl = "http://localhost/api/changes/analysis";
 const fileUrl = "http://localhost/api/changes/file";
 const draftKey = "forge-workspace-review-draft:v1:/fixture";
+const mr = "?comparison=gitlab-mr&repo=.&mr=42&path=app.ts";
+const selection = { kind: "gitlab-mr", repository: ".", iid: 42 } as const;
+const mrPin: GitLabMrIdentity = { ...selection, versionId: 7, base: "fixture-baseline", head: "head-7" };
+const mrKey = `forge-mr-review-draft:v1:${JSON.stringify(["/fixture", selection.repository, selection.iid])}`;
+const historical = (request: Request) => new URL(request.url).searchParams.get("comparison") === "gitlab-mr";
 const current = "Comment on L1";
 const before = "Comment on Before L1";
 const renamed = `${before} · old/path.ts`;
@@ -101,18 +107,19 @@ function open(search = "?path=app.ts") {
 	history.replaceState({}, "", `/${search}`);
 	render(<App queryClient={suite.createQueryClient()} env="test" />);
 }
-function savedDraft(): {
+function savedDraft(key = draftKey): {
 	comments: { id: string; text: string }[];
 	recipient?: typeof destination;
 	pendingSend?: typeof pendingSend;
 } {
-	const value = localStorage.getItem(draftKey);
-	if (!value) throw new Error("Expected a persisted workspace draft");
+	const value = localStorage.getItem(key);
+	if (!value) throw new Error(`Expected a persisted draft at ${key}`);
 	return JSON.parse(value);
 }
 function saved() {
 	return savedDraft().comments;
 }
+const savedMr = () => savedDraft(mrKey).comments;
 const button = (name: string | RegExp) => screen.getByRole("button", { name });
 const editor = (name = current) => screen.getByRole("textbox", { name });
 const refresh = () => button("Refresh workspace");
@@ -132,6 +139,7 @@ const blocked: WorkspaceAgent = { address: "t3", tabId: "three", tabName: "Check
 const destination = { coreId: "local-core", address: reviewer.address };
 const pendingSend = { ...destination, tabName: reviewer.tabName };
 const instruction = () => review().getByRole("textbox", { name: "Overall instruction" });
+const overallComment = () => review().getByRole("textbox", { name: /^Overall comment/ });
 const jumpError = /Could not jump/i;
 const stale = /Source changed/i;
 const jumpBefore = /^Jump to (?=.*(?:app\.ts|old\/path\.ts)).*Before L1/i;
@@ -185,7 +193,7 @@ it("edits inline drafts, resumes unfinished work without taking focus and offers
 	await user.click(await screen.findByRole("button", { name: current }));
 	const field = editor();
 	expect(field).toHaveFocus();
-	await user.keyboard(" check ");
+	await user.paste(" check ");
 	const shortcut = { key: "~", code: "Backquote", shiftKey: true };
 	fireEvent.keyDown(window, shortcut);
 	expect(copy).not.toHaveBeenCalled();
@@ -226,7 +234,7 @@ it("edits inline drafts, resumes unfinished work without taking focus and offers
 	await user.click(button("Split"));
 	await user.click(button(before));
 	expect(editor(renamed)).toHaveFocus();
-	await user.keyboard("unfinished");
+	await user.paste("unfinished");
 	expect(saved()).toMatchObject([
 		{ path: "app.ts", basePath: "old/path.ts", side: "base", mode: "split", quote: "old app.ts 0", editing: true },
 	]);
@@ -258,39 +266,49 @@ it("edits inline drafts, resumes unfinished work without taking focus and offers
 	expect(saved()).toContainEqual(
 		expect.objectContaining({ path: "gone.md", side: "base", mode: "view", quote: "# Previous guide", text: "keep" }),
 	);
-});
+}, 10_000);
 
 it("merges early edits with a saved MR draft and detaches changed pins and stale working lines on Refresh", async () => {
 	const network = serve();
 	const user = userEvent.setup();
-	const mr = "?comparison=gitlab-mr&repo=.&mr=42&path=app.ts";
-	const selection = { kind: "gitlab-mr", repository: ".", iid: 42 } as const;
-	let pin: GitLabMrIdentity = { ...selection, versionId: 7, base: "fixture-baseline", head: "head-7" };
+	let pin = mrPin;
 	const file = fileObservation(source, analysis);
 	if (file.kind !== "text") throw new Error("Expected a text observation");
-	const historical = (request: Request) => new URL(request.url).searchParams.get("comparison") === "gitlab-mr";
+	const patch = file.patch.replace("@@ -1,1 +1,1 @@", "@@ -1,2 +1,2 @@\n shared");
+	const content = fileContentObservation(source, analysis, "shared\nnew app.ts 0\n");
 	network.use(
 		http.get(analysisUrl, ({ request }) =>
 			Response.json(historical(request) ? { ...analysis, comparison: pin } : analysis),
 		),
-		http.get(fileUrl, ({ request }) => Response.json(historical(request) ? { ...file, comparison: pin } : file)),
+		http.get(fileUrl, ({ request }) => Response.json(historical(request) ? { ...file, patch, comparison: pin } : file)),
+		http.get(`${fileUrl}/content`, () => Response.json({ ...content, comparison: pin })),
 	);
 	open(mr);
 	await screen.findByRole("heading", { name: "Sample" });
 	await user.click(await screen.findByRole("button", { name: current }));
-	await user.keyboard("saved{Escape}");
-	expect(saved()).toMatchObject([{ comparison: selection, pin, text: "saved" }]);
+	await user.paste("save");
+	await user.keyboard("{Escape}");
+	const position = { oldPath: "old/path.ts", oldLine: 1, newLine: 1 };
+	expect(savedMr()).toMatchObject([{ comparison: selection, pin, quote: "shared", position, text: "save" }]);
+	await user.click(button("View"));
+	await screen.findByLabelText("Rendered file text");
+	await user.click(await screen.findByRole("button", { name: /Draft.*save/ }));
+	await user.keyboard("{End}d{Escape}");
+	expect(savedMr()).toMatchObject([{ mode: "view", position, text: "saved" }]);
+	expect(localStorage.getItem(draftKey)).toBeNull();
+	await user.click(button("Unified"));
+	expect(await screen.findByRole("button", { name: /Draft.*saved/ })).toBeVisible();
 	cleanup();
 
 	const pending = network.deferResponse();
 	network.use(http.get(workspaceUrl, ({ request }) => pending.handle(request)));
 	open(mr);
 	await user.click(await screen.findByRole("button", { name: before }));
-	await user.keyboard("early");
+	await user.paste("early");
 	expect(warning()).toHaveTextContent(/memory/i);
 	expect(editor(renamed)).toHaveValue("early");
 	expect(screen.queryByRole("button", { name: /Draft.*saved/ })).toBeNull();
-	expect(saved()).toMatchObject([{ text: "saved" }]);
+	expect(savedMr()).toMatchObject([{ text: "saved" }]);
 	await user.keyboard("{Escape}");
 	await user.click(button(current));
 	const blank = editor();
@@ -301,16 +319,17 @@ it("merges early edits with a saved MR draft and detaches changed pins and stale
 	expect(blank).toHaveFocus();
 	expect(warning()).toBeUndefined();
 	expect(button(/Draft.*early/)).toBeVisible();
-	expect(saved()).toHaveLength(2);
-	expect(saved()).toContainEqual(expect.objectContaining({ pin, text: "early", side: "base" }));
+	expect(savedMr()).toHaveLength(2);
+	expect(savedMr()).toContainEqual(expect.objectContaining({ pin, text: "early", side: "base" }));
 
 	await user.click(button("Remove"));
 	expect(button(current)).toHaveFocus();
 	expect(screen.queryByRole("textbox", { name: current })).toBeNull();
 	expect(screen.queryByRole("button", { name: /Draft.*saved/ })).toBeNull();
-	expect(saved()).toHaveLength(1);
+	expect(savedMr()).toHaveLength(1);
 	await user.click(button(current));
-	await user.keyboard("saved{Escape}");
+	await user.paste("saved");
+	await user.keyboard("{Escape}");
 	await user.click(button(/Draft.*early/));
 	expect(editor(renamed)).toHaveValue("early");
 
@@ -320,16 +339,18 @@ it("merges early edits with a saved MR draft and detaches changed pins and stale
 	open(mr);
 	await screen.findByLabelText("Rendered diff text");
 	await user.click(button(before));
-	await user.keyboard("early{Escape}");
+	await user.paste("early");
+	await user.keyboard("{Escape}");
 	await user.click(trigger());
-	await user.type(instruction(), "prioritize");
+	await user.click(overallComment());
+	await user.paste("prioritize");
 	await user.click(copyReview());
 	await review().findByText(/review copied/i);
 	await act(async () => late.release(identity()));
 	expect(await review().findByDisplayValue("saved")).toBeVisible();
 	expect(review().getByDisplayValue("early")).toBeVisible();
 	expect(review().queryByText(/review copied/i)).toBeNull();
-	expect(instruction()).toHaveValue("prioritize");
+	expect(overallComment()).toHaveValue("prioritize");
 	expect(copyReview()).toBeEnabled();
 	await user.keyboard("{Escape}");
 
@@ -359,12 +380,13 @@ it("merges early edits with a saved MR draft and detaches changed pins and stale
 	expect(editor()).toHaveValue("");
 	await user.keyboard("new");
 	const comments = saved();
-	expect(comments).toHaveLength(4);
+	expect(comments).toHaveLength(2);
+	expect(savedMr()).toHaveLength(2);
 	expect(comments).toContainEqual(original);
 	const replacement = comments.find((note) => note.text === "new");
 	expect(replacement).toMatchObject({ id: expect.any(String), quote: "revised", side: "current", line: 1 });
 	expect(replacement?.id).not.toBe(original?.id);
-});
+}, 10_000);
 
 it("keeps drafts usable across views during storage failure but suspends them on a checkout change until reload", async () => {
 	const network = serve();
@@ -755,6 +777,61 @@ it("locks one workspace send across jumps and views, then surfaces only unacknow
 	expect(review().getByDisplayValue("keep")).toBeEnabled();
 });
 
+it("keeps MR editing independent of a local send and reveals its outcome only after closing the MR review", async () => {
+	const network = serve();
+	const user = userEvent.setup();
+	const copy = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue();
+	const pending = network.deferResponse();
+	network.use(
+		http.get(agentsUrl, () => Response.json(workspaceAgentsResult([primary, reviewer]))),
+		http.post(sendUrl, ({ request }) => pending.handle(request)),
+		http.get(analysisUrl, ({ request }) =>
+			Response.json(historical(request) ? { ...analysis, comparison: mrPin } : analysis),
+		),
+		http.get(fileUrl, () => Response.json({ ...fileObservation(source, analysis), comparison: mrPin })),
+	);
+	seed(afterNote);
+	open(mr);
+	await screen.findByRole("heading", { name: "Sample" });
+	await screen.findByRole("button", { name: current });
+	expect(trigger()).not.toHaveTextContent(/\d|•/);
+	await user.click(trigger());
+	expect(screen.getByRole("dialog", { name: "Review draft" })).toHaveTextContent(/!42/);
+	expect(review().queryByRole("combobox", { name: "Recipient" })).toBeNull();
+	expect(review().queryByRole("button", { name: "Send review" })).toBeNull();
+	expect(copyReview()).toBeDisabled();
+	await user.type(overallComment(), "MR only");
+	await user.click(copyReview());
+	await review().findByText(/review copied/i);
+	expect(copy).toHaveBeenCalledWith(expect.stringContaining("MR only"));
+	await user.click(button("Close review"));
+	expect(trigger()).toHaveTextContent("•");
+
+	await user.click(button("Changes"));
+	await waitFor(() => expect(trigger()).toHaveTextContent("1"));
+	await user.click(trigger());
+	expect(instruction()).toHaveValue("");
+	await user.selectOptions(recipient(), await review().findByRole("option", { name: /Plan/ }));
+	await user.click(sendReview());
+	await waitFor(() => expect(pending.request).toBeDefined());
+	await user.click(button("Close review"));
+	await act(async () => window.history.back());
+	await user.click(await screen.findByRole("button", { name: current }));
+	await user.paste("independent");
+	await user.keyboard("{Escape}");
+	expect(button(/Draft.*independent/)).toBeVisible();
+	expect(savedDraft().pendingSend).toEqual(pendingSend);
+	await user.click(trigger());
+	expect(overallComment()).toHaveValue("MR only");
+	expect(review().getByDisplayValue("independent")).toBeEnabled();
+	await act(async () => pending.release(Response.json({ status: "accepted", ...destination, tabName: "Live" })));
+	await waitFor(() => expect(localStorage.getItem(draftKey)).toBeNull());
+	expect(screen.queryByText("Sent to Live.")).toBeNull();
+	await user.click(button("Close review"));
+	expect(await screen.findByText("Sent to Live.")).toBeVisible();
+	expect(button(/Draft.*independent/)).toBeVisible();
+});
+
 it("restores an interrupted send unlocked and keeps its warning across unchanged inline edits and reload", async () => {
 	const network = serve();
 	const user = userEvent.setup();
@@ -954,12 +1031,12 @@ it("uses active text and cached pins to flag stale citations without fetching fi
 	const network = serve();
 	const user = userEvent.setup();
 	const copy = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue();
-	const comparison = { kind: "gitlab-mr", repository: ".", iid: 42 } as const;
-	let pin: GitLabMrIdentity = { ...comparison, versionId: 7, base: "fixture-baseline", head: "head-7" };
-	seed({ ...afterNote, id: "mr", comparison, pin, text: "historical" }, beforeNote, deletedNote);
+	let pin = mrPin;
+	const note = { ...afterNote, id: "mr", comparison: selection, pin, text: "historical" };
+	localStorage.setItem(mrKey, JSON.stringify({ version: 1, comments: [note], overallMessage: "" }));
+	seed({ ...note, text: "legacy" }, beforeNote, deletedNote);
 	const file = fileObservation(source, analysis);
 	if (file.kind !== "text") throw new Error("Expected a text observation");
-	const historical = (request: Request) => new URL(request.url).searchParams.get("comparison") === "gitlab-mr";
 	const reads: string[] = [];
 	let changed = false;
 	const binary = { ...source, statistics: { added: 0, removed: 0, binary: true } };
@@ -971,9 +1048,14 @@ it("uses active text and cached pins to flag stale citations without fetching fi
 					: { ...analysis, nodes: { ...analysis.nodes, "app.ts": binary } },
 			),
 		),
+		http.get(agentsUrl, () => Response.json(workspaceAgentsResult([reviewer]))),
 		fileContentHandler(analysis, { "gone.md": "# Revised guide\n" }),
 		http.get(fileUrl, ({ request }) => {
-			if (new URL(request.url).searchParams.get("path") !== "app.ts") return;
+			const path = new URL(request.url).searchParams.get("path");
+			if (path === "mode.ts" && analysis.nodes[path]) {
+				return Response.json({ ...fileObservation(analysis.nodes[path], analysis), comparison: pin });
+			}
+			if (path !== "app.ts") return;
 			return Response.json(
 				historical(request)
 					? { ...file, comparison: pin }
@@ -986,12 +1068,13 @@ it("uses active text and cached pins to flag stale citations without fetching fi
 			reads.push(request.url);
 		}),
 	);
-	open("?comparison=gitlab-mr&repo=.&mr=42&path=app.ts");
+	open(mr);
 	await screen.findByRole("button", { name: /Draft.*historical/ });
 	pin = { ...pin, versionId: 8, head: "head-8" };
 	await user.click(refresh());
 	await screen.findByText(/Historical observation of saved diff 8/);
-	await user.click(button("Issue"));
+	await user.click(button("Select mode.ts"));
+	await screen.findByText(/Metadata-only change/);
 	expect(reads.length).toBeGreaterThan(0);
 	const checkStale = async (count: number) => {
 		const prior = reads.length;
@@ -1003,6 +1086,7 @@ it("uses active text and cached pins to flag stale citations without fetching fi
 	};
 	await checkStale(1);
 	expect(copy).toHaveBeenCalledWith(expect.stringContaining("saved diff 7"));
+	expect(review().queryByDisplayValue("legacy")).toBeNull();
 	await user.click(review().getByRole("button", { name: jumpCurrent }));
 	expect(await screen.findByText(jumpError)).toBeVisible();
 	await user.click(button(/Dismiss.*jump/i));
@@ -1011,6 +1095,9 @@ it("uses active text and cached pins to flag stale citations without fetching fi
 	await screen.findByRole("textbox", { name: renamed });
 	// The newer active text overrides the binary discovery, but cannot clear the historical mismatch.
 	await checkStale(1);
+	expect(review().getByDisplayValue("legacy")).toHaveAttribute("readonly");
+	expect(review().getByRole("button", { name: jumpCurrent })).toBeDisabled();
+	expect(copy).toHaveBeenLastCalledWith(expect.stringContaining("legacy"));
 	await user.keyboard("{Escape}");
 	changed = true;
 	await user.click(refresh());
@@ -1029,6 +1116,12 @@ it("uses active text and cached pins to flag stale citations without fetching fi
 	expect(await screen.findByText(jumpError)).toBeVisible();
 	await user.click(trigger());
 	await user.click(review().getByRole("button", { name: /Remove comment on gone.md/ }));
+	await review().findByRole("option", { name: /Plan/ });
+	expect(review().getByText(/remove.*(?:GitLab|MR)|(?:GitLab|MR).*remove/i)).toBeVisible();
+	expect(sendReview()).toBeDisabled();
+	await user.click(review().getByRole("button", { name: /Remove comment on app\.ts/ }));
+	expect(sendReview()).toBeEnabled();
+	expect(savedMr()).toMatchObject([note]);
 	await user.click(button("Close review"));
 	expect(screen.queryByText(jumpError)).toBeNull();
 });

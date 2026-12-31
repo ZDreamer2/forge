@@ -8,10 +8,10 @@ import {
 import { useRef, useState } from "react";
 import {
 	matchesReviewAnchor,
+	mergeReviewPosition,
 	type ReviewAnchor,
 	type ReviewComment,
-	type ReviewRecipient,
-	useReviewDraft,
+	useCommentDraft,
 } from "../../../../../../../Lib/ReviewDraftData/ReviewDraftData";
 import type { AnchorEvaluation } from "./anchorEvaluation";
 import type { TextObservation } from "./pierreAdapter";
@@ -27,17 +27,13 @@ function annotation(mode: ReviewAnchor["mode"], side: Side, lineNumber: number):
 }
 
 export function useFileComments(source: CommentSource) {
-	const { store, comments, overallMessage, recipient, suspended, sending: locked } = useReviewDraft();
-	// Changing enabled rebuilds Pierre and loses expanded context. Sending only locks edits.
-	const enabled = !!store && !suspended;
+	const { comments, suspended, locked, upsert, remove } = useCommentDraft();
+	// Changing enabled rebuilds Pierre and loses expanded context. A lock only prevents edits.
+	const enabled = !suspended;
 	const { mode, anchors } = source;
 	// Only blank editors have no persistent counterpart. Keep them mounted even when the last character is erased.
 	const [blanks, setBlanks] = useState<ReviewComment[]>([]);
 	if ((suspended || locked) && blanks.length) setBlanks([]);
-	// Erasing the last note clears the stored recipient. Only that editor can resume the same round.
-	const [rewrite, setRewrite] = useState<{ id: string; recipient: ReviewRecipient }>();
-	const empty = comments.length === 0 && !overallMessage.trim() && !recipient;
-	if (rewrite && (!empty || !blanks.some((item) => item.id === rewrite.id))) setRewrite(undefined);
 	const focus = useRef<{ target: "editor" | "gutter"; side: Side; line: number; slot: string } | null>(null);
 
 	const slots = new Map<string, { comment: ReviewComment; coordinate: LineAnnotation | DiffLineAnnotation }>();
@@ -56,7 +52,7 @@ export function useFileComments(source: CommentSource) {
 		const slot = getLineAnnotationName(annotation(mode, side, line));
 		const existing = slots.get(slot)?.comment;
 		focus.current = { target: "editor", side, line, slot };
-		if (existing?.text.trim()) store.upsert({ ...existing, editing: true, mode });
+		if (existing?.text.trim()) update(existing, existing.text, true);
 		else if (existing) setBlanks([...blanks]);
 		else setBlanks([...blanks, { ...current, id: crypto.randomUUID(), text: "", editing: true }]);
 	}
@@ -65,18 +61,15 @@ export function useFileComments(source: CommentSource) {
 		const { side, line, id } = comment;
 		if (!editing)
 			focus.current = { target: "gutter", side, line, slot: getLineAnnotationName(annotation(mode, side, line)) };
-		const next = { ...comment, mode, text, editing };
+		// A View edit can temporarily erase the stored note. Keep the paired lines on the blank too.
+		const position = mergeReviewPosition(comment.position, anchors.anchor(side, line, mode)?.position);
+		const next = { ...comment, mode, text, editing, position };
 		const rest = blanks.filter((item) => !matchesReviewAnchor(item, comment));
 		if (rest.length !== blanks.length || !text.trim()) {
 			setBlanks(!text.trim() && editing ? [...rest, next] : rest);
 		}
-		if (text.trim()) {
-			store.upsert(next);
-			if (empty && rewrite?.id === id && !store.getSnapshot().recipient) store.setRecipient(rewrite.recipient);
-		} else if (comment.text.trim()) {
-			if (editing && recipient && comments.length === 1 && !overallMessage.trim()) setRewrite({ id, recipient });
-			store.remove(id);
-		}
+		if (!editing && !text.trim()) remove(id);
+		else upsert(next);
 	}
 	return { enabled, locked, slots, open, update, focus };
 }

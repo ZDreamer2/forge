@@ -1,6 +1,6 @@
 import { Button } from "@mantine/core";
 import { useState, useSyncExternalStore } from "react";
-import type { ReviewDraftStore } from "../../Lib/ReviewDraftData/ReviewDraftData";
+import type { ActiveReviewDraft, WorkspaceReviewDrafts } from "../../Lib/ReviewDraftData/ReviewDraftData";
 import styles from "./WorkspaceNotices.module.css";
 
 function Notice({
@@ -25,33 +25,49 @@ function Notice({
 }
 
 export function WorkspaceNotices({
-	store,
+	drafts,
+	activeDraft,
 	reviewOpen,
 	jumpError,
 	onDismissJump,
 	copyError,
 	onDismissCopy,
 }: {
-	store: ReviewDraftStore;
+	drafts: WorkspaceReviewDrafts;
+	activeDraft: ActiveReviewDraft;
 	reviewOpen: boolean;
 	jumpError: string | undefined;
 	onDismissJump: () => void;
 	copyError: string;
 	onDismissCopy: () => void;
 }) {
-	const { warning, submission } = useSyncExternalStore(store.subscribe, store.getSnapshot);
-	const [hiddenWarning, setHiddenWarning] = useState<typeof warning>();
+	const store = drafts.local;
+	const { submission } = useSyncExternalStore(store.subscribe, store.getSnapshot);
+	const warnings = useSyncExternalStore(drafts.subscribe, drafts.getWarnings);
+	const [hidden, setHidden] = useState(new Map<ActiveReviewDraft, number>());
 	const [hiddenSend, setHiddenSend] = useState<number>();
 	const { status, occurrence, message } = submission;
 	return (
 		<div className={styles.stack}>
-			{warning && warning !== hiddenWarning && (
-				<Notice label="Dismiss draft warning" onDismiss={() => setHiddenWarning(warning)}>
-					{warning.kind === "checkout-mismatch"
-						? "The workspace checkout changed. Please reload to resume commenting."
-						: "Review draft changes are only in memory. If you leave or reload this workspace, you’ll lose them."}
-				</Notice>
-			)}
+			{warnings.map(({ store: scope, warning }) => {
+				const { unsaved } = warning;
+				const mismatch = warning.kind === "checkout-mismatch";
+				if ((!mismatch && scope !== activeDraft && !unsaved) || hidden.get(scope) === warning.occurrence) return null;
+				const name = scope.kind === "local" ? "Local" : `MR ${scope.repository} !${scope.iid}`;
+				return (
+					<Notice
+						key={name}
+						label="Dismiss draft warning"
+						onDismiss={() => setHidden((previous) => new Map(previous).set(scope, warning.occurrence))}
+					>
+						{mismatch
+							? "The workspace checkout changed. Please reload to resume commenting."
+							: unsaved
+								? `${name}: Review draft changes are only in memory. If you leave or reload this workspace, you’ll lose them.`
+								: `${name}: Could not load the saved review draft. Changes may stay in memory only.`}
+					</Notice>
+				);
+			})}
 			{jumpError && (
 				<Notice label="Dismiss jump notice" onDismiss={onDismissJump}>
 					{`${jumpError} The review still contains the original quote.`}

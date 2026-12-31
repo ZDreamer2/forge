@@ -1,48 +1,66 @@
 import { createContext, useContext, useSyncExternalStore } from "react";
 import {
 	matchesReviewAnchor,
+	mergeReviewPosition,
 	type ReviewAnchor,
 	type ReviewComment,
+	type ReviewDiffPosition,
 	reviewCitedPath,
 	reviewLocationLabel,
 } from "./Internal/reviewAnchor";
 import {
-	createReviewDraftStore,
-	idleSubmission,
-	type ReviewRecipient,
-	type ReviewSubmission,
-} from "./Internal/reviewDraftStorage";
+	type ActiveReviewDraft,
+	createWorkspaceReviewDrafts,
+	type MrDraftStore,
+	type ReviewDraftStore,
+} from "./Internal/workspaceReviewDrafts";
 
+export { createReviewDraftStore, type ReviewRecipient, type ReviewSubmission } from "./Internal/reviewDraftStorage";
 export { formatReviewMessage, groupReviewComments, reviewName, reviewSourceLabel } from "./Internal/reviewFormat";
 export {
-	createReviewDraftStore,
+	type ActiveReviewDraft,
+	createWorkspaceReviewDrafts,
+	type MrDraftStore,
 	matchesReviewAnchor,
+	mergeReviewPosition,
 	type ReviewAnchor,
 	type ReviewComment,
-	type ReviewRecipient,
-	type ReviewSubmission,
+	type ReviewDiffPosition,
+	type ReviewDraftStore,
 	reviewCitedPath,
 	reviewLocationLabel,
 };
-
-export type ReviewDraftStore = ReturnType<typeof createReviewDraftStore>;
-export const ReviewDraftContext = createContext<ReviewDraftStore | null>(null);
+export type WorkspaceReviewDrafts = ReturnType<typeof createWorkspaceReviewDrafts>;
+export const ReviewDraftContext = createContext<ActiveReviewDraft | null>(null);
 
 const noComments: readonly ReviewComment[] = [];
-const noSubscription = () => () => {};
+const noop = () => {};
+const noSubscription = () => noop;
 const noSnapshot = () => null;
 
 export function useReviewDraft() {
 	const store = useContext(ReviewDraftContext);
-	const draft = useSyncExternalStore(store?.subscribe ?? noSubscription, store?.getSnapshot ?? noSnapshot);
+	const draft = useSyncExternalStore<ReturnType<ActiveReviewDraft["getSnapshot"]> | null>(
+		store?.subscribe ?? noSubscription,
+		store?.getSnapshot ?? noSnapshot,
+	);
 	return {
-		store,
 		comments: draft?.comments ?? noComments,
 		overallMessage: draft?.overallMessage ?? "",
 		bound: draft?.bound ?? false,
-		recipient: draft?.recipient,
-		submission: draft?.submission ?? idleSubmission,
 		sending: draft?.sending ?? false,
 		suspended: draft?.suspended ?? false,
+	};
+}
+
+export function useCommentDraft() {
+	const store = useContext(ReviewDraftContext);
+	const { comments, sending, suspended } = useReviewDraft();
+	return {
+		comments,
+		locked: sending,
+		suspended: !store || suspended,
+		upsert: store?.upsert ?? noop,
+		remove: store?.remove ?? noop,
 	};
 }

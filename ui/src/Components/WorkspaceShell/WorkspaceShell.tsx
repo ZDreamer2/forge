@@ -36,7 +36,7 @@ import { useChunkPlans } from "./Lib/ChunkPlansData/ChunkPlansData";
 import { useCurrentIssue } from "./Lib/CurrentIssueData/CurrentIssueData";
 import { useIssueDocumentsFetching } from "./Lib/IssueDocumentsData/IssueDocumentsData";
 import { useLocalConfigurationActions } from "./Lib/LocalConfigurationData/LocalConfigurationData";
-import { createReviewDraftStore, ReviewDraftContext } from "./Lib/ReviewDraftData/ReviewDraftData";
+import { createWorkspaceReviewDrafts, ReviewDraftContext } from "./Lib/ReviewDraftData/ReviewDraftData";
 import { useServerHubSelection } from "./Lib/ServerHubData/ServerHubData";
 import { useWorkspaceIdentity } from "./Lib/WorkspaceData/WorkspaceData";
 import styles from "./WorkspaceShell.module.css";
@@ -102,21 +102,22 @@ export function WorkspaceShell({
 	const issueData = useCurrentIssue();
 	const configuration = useLocalConfigurationActions();
 	const { workspace } = workspaceData;
-	const [draftStore] = useState(() => createReviewDraftStore());
+	const [drafts] = useState(() => createWorkspaceReviewDrafts());
+	const activeDraft = comparison.kind === "gitlab-mr" ? drafts.mr(comparison) : drafts.local;
 	// Closing (including navigation) acknowledges only an outcome the dialog actually rendered.
 	// Reading the latest store status here could swallow a response racing with close.
 	const seenOutcome = useRef<number | undefined>(undefined);
 	const reviewOpen = dialog?.kind === "review";
 	useLayoutEffect(() => {
 		if (!reviewOpen && seenOutcome.current !== undefined) {
-			draftStore.dismissSubmission(seenOutcome.current);
+			drafts.local.dismissSubmission(seenOutcome.current);
 			seenOutcome.current = undefined;
 		}
-	}, [draftStore, reviewOpen]);
+	}, [drafts, reviewOpen]);
 	const root = workspace.data?.workspace.root;
 	useLayoutEffect(() => {
-		if (root) draftStore.bind(root);
-	}, [draftStore, root]);
+		if (root && !activeDraft.getSnapshot().suspended) drafts.bind(root);
+	}, [drafts, root, activeDraft]);
 	const { analysis, pin } = changeSetData;
 	const [resolvedLink, setResolvedLink] = useState<{ identity: string; link: string }>();
 	const navigation = useWorkspaceNavigation({
@@ -182,7 +183,7 @@ export function WorkspaceShell({
 	}, []);
 
 	const identity = issueView ? "issue" : comparisonIdentity(comparison);
-	const jump = useReviewJump(draftStore, {
+	const jump = useReviewJump(activeDraft, {
 		address,
 		identity,
 		path: selectedPath,
@@ -442,7 +443,8 @@ export function WorkspaceShell({
 				/>
 
 				<WorkspaceNotices
-					store={draftStore}
+					drafts={drafts}
+					activeDraft={activeDraft}
 					reviewOpen={reviewOpen}
 					jumpError={jump.error}
 					onDismissJump={jump.cancel}
@@ -452,6 +454,7 @@ export function WorkspaceShell({
 				<ChangesReviewScope availableWidth={viewport - (!narrow && sidebarOpen ? rail.width : 0)}>
 					{reviewOpen && (
 						<ReviewDialog
+							draft={activeDraft}
 							seenOutcome={seenOutcome}
 							workspaceName={workspace.data?.workspace.name ?? ""}
 							onClose={() => {
@@ -508,7 +511,7 @@ export function WorkspaceShell({
 			host={host}
 			onWorkspaceClick={navigation.onWorkspaceClick}
 		>
-			<ReviewDraftContext.Provider value={draftStore}>{shell}</ReviewDraftContext.Provider>
+			<ReviewDraftContext.Provider value={activeDraft}>{shell}</ReviewDraftContext.Provider>
 		</WorkspaceNavigationScope>
 	);
 }

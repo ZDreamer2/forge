@@ -51,12 +51,14 @@ export function formatReviewMessage({
 	workspaceName,
 	comments,
 	overallMessage,
+	allowOverallOnly = false,
 }: {
 	workspaceName: string;
 	comments: readonly ReviewComment[];
 	overallMessage: string;
+	allowOverallOnly?: boolean;
 }) {
-	if (!comments.length) return null;
+	if (!comments.length && !(allowOverallOnly && overallMessage.trim())) return null;
 	const parts = [workspaceName.trim() ? `Review · ${reviewName(workspaceName.trim())}` : "Review"];
 	if (overallMessage.trim()) parts.push(overallMessage.trim());
 	let number = 0;

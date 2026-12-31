@@ -3,6 +3,7 @@ import { createTestSuiteLifecycle } from "@zdreamer/forge-ts-react-frontend/test
 import { expect, it, vi } from "vitest";
 import {
 	createReviewDraftStore,
+	createWorkspaceReviewDrafts,
 	formatReviewMessage,
 	matchesReviewAnchor,
 	type ReviewComment,
@@ -186,11 +187,151 @@ it("round-trips literal whitespace filenames on both sides of a rename", () => {
 	const storage = storageWith();
 	const store = createReviewDraftStore(storage);
 	store.bind("/a");
-	const renamed = { ...historical, side: "base", path: "  ", basePath: " " } as const;
+	const renamed = { ...note, side: "base", path: "  ", basePath: " " } as const;
 	store.upsert(renamed);
 	const restored = createReviewDraftStore(storage);
 	restored.bind("/a");
 	expect(restored.getSnapshot().comments).toEqual([renamed]);
+});
+
+const mrKey = `forge-mr-review-draft:v1:${JSON.stringify(["/a", ".", 42])}`;
+const position = { oldPath: "app/old.ts", oldLine: 2, newLine: 3 };
+
+it("hydrates lazily by repository and iid and rejects foreign comments before deduplication or blank removal", () => {
+	const storage = storageWith([note]);
+	const drafts = createWorkspaceReviewDrafts(storage);
+	drafts.bind("/a");
+	const repo = { ...mr, repository: "app" };
+	const foreign = { ...historical, comparison: repo, pin: { ...pin, repository: "app" } };
+	const newer = { ...historical, comparison: { ...mr, iid: 43 }, pin: { ...pin, iid: 43 } };
+	storage.records.set(
+		mrKey,
+		JSON.stringify({ version: 1, comments: [note, foreign, newer, historical], overallMessage: "Saved", recipient }),
+	);
+	const store = drafts.mr(mr);
+	expect(storage.getItem).toHaveBeenCalledExactlyOnceWith(key);
+	expect(store.getSnapshot().bound).toBe(false);
+	drafts.bind("/a");
+	expect(store.getSnapshot()).toMatchObject({ comments: [historical], overallMessage: "Saved", bound: true });
+	for (const comment of [note, foreign, newer]) {
+		store.upsert(comment);
+		store.upsert({ ...comment, id: historical.id, text: "" });
+	}
+	expect(storage.setItem).not.toHaveBeenCalled();
+	expect(store.getSnapshot().comments).toEqual([historical]);
+	store.upsert({ ...historical, text: " " });
+	expect(JSON.parse(storage.records.get(mrKey) ?? "null")).toEqual({
+		version: 1,
+		comments: [],
+		overallMessage: "Saved",
+	});
+	drafts.mr(repo).upsert(foreign);
+	drafts.mr(newer.comparison).upsert(newer);
+	drafts.bind("/a");
+	expect(drafts.mr(mr)).toBe(store);
+	expect(drafts.local.getSnapshot().comments).toEqual([note]);
+	const restored = createWorkspaceReviewDrafts(storage);
+	const nested = restored.mr(repo);
+	const sibling = restored.mr(newer.comparison);
+	restored.bind("/a");
+	expect(nested.getSnapshot().comments).toEqual([foreign]);
+	expect(sibling.getSnapshot().comments).toEqual([newer]);
+});
+
+it.each(["early", "retry"])("preserves paired lines on %s View edits only for the exact saved anchor", (timing) => {
+	const storage = storageWith();
+	const saved = { ...historical, position };
+	const stale = { ...saved, id: "edit", quote: "old", position: { oldLine: 9, newLine: 3 } };
+	storage.records.set(mrKey, JSON.stringify({ version: 1, comments: [stale, saved] }));
+	const drafts = createWorkspaceReviewDrafts(storage);
+	const store = drafts.mr(mr);
+	if (timing === "retry") {
+		storage.getItem.mockReturnValueOnce(null).mockImplementationOnce(blocked);
+		drafts.bind("/a");
+		expect(store.getSnapshot().warning?.kind).toBe("unavailable");
+	}
+	const edit = { ...historical, id: "edit", mode: "view" as const, position: { oldPath: position.oldPath } };
+	store.upsert(edit);
+	drafts.bind("/a");
+	expect(store.getSnapshot().comments).toEqual([
+		{ ...stale, id: expect.not.stringMatching(/^edit$/) },
+		{ ...edit, position },
+	]);
+	store.upsert({ ...edit, quote: "replacement", position: undefined });
+	expect(store.getSnapshot().comments.at(-1)?.position).toBeUndefined();
+});
+
+it("rejects malformed or inconsistent MR coordinates and positions on local comments", () => {
+	const invalid = [
+		{},
+		{ oldPath: historical.path },
+		{ oldPath: "../old" },
+		{ oldLine: 2 },
+		{ newLine: 4 },
+		{ newLine: 3, oldLine: 0 },
+		{ oldLine: 2.5, newLine: 3 },
+	];
+	const before = { ...historical, side: "base", basePath: "old.ts", position: { oldPath: "old.ts", oldLine: 3 } };
+	const storage = storageWith([
+		...invalid.map((position) => ({ ...historical, position })),
+		{ ...note, position },
+		{ ...before, position: { oldPath: "wrong.ts" } },
+		{ ...before, position: { newLine: 3 } },
+		before,
+	]);
+	const store = createReviewDraftStore(storage);
+	store.bind("/a");
+	expect(store.getSnapshot().comments).toEqual([before]);
+});
+
+it("requires explicit removal of legacy MR comments before local submission", async () => {
+	const storage = storageWith([note, historical], "", { recipient });
+	const send = vi.fn(async () => accepted);
+	const store = createReviewDraftStore(storage, send, currentRoot);
+	store.bind("/a");
+	store.upsert({ ...historical, text: "edited" });
+	store.upsert({ ...historical, text: "" });
+	expect(store.getSnapshot().comments).toEqual([note, historical]);
+	await store.submit("mixed", "Review");
+	expect(send).not.toHaveBeenCalled();
+	store.remove(historical.id);
+	await store.submit("local", "Review");
+	expect(send).toHaveBeenCalledExactlyOnceWith({ ...recipient, text: "local" });
+});
+
+it("retains the recipient through repeated whitespace edits only until explicit removal", () => {
+	const store = createReviewDraftStore(storageWith([note], "", { recipient }));
+	store.bind("/a");
+	store.upsert({ ...note, text: "" });
+	store.upsert({ ...note, text: " " });
+	store.upsert(note);
+	expect(store.getSnapshot().recipient).toEqual(recipient);
+	store.upsert({ ...note, text: "" });
+	store.remove(note.id);
+	store.upsert(note);
+	expect(store.getSnapshot().recipient).toBeUndefined();
+});
+
+it("suspends existing and future MR drafts on a pre-send mismatch without any further storage access", async () => {
+	const storage = storageWith([note], "", { recipient });
+	const send = vi.fn(async () => accepted);
+	const drafts = createWorkspaceReviewDrafts(storage, send, async () => "/b");
+	const store = drafts.mr(mr);
+	drafts.bind("/a");
+	store.upsert(historical);
+	storage.setItem.mockClear();
+	await drafts.local.submit("local", "Review");
+	const later = drafts.mr({ ...mr, iid: 43 });
+	drafts.bind("/a");
+	for (const scope of [drafts.local, store, later]) {
+		scope.setOverallMessage("wrong");
+		expect(scope.getSnapshot()).toMatchObject({ suspended: true, comments: [], overallMessage: "" });
+	}
+	expect(drafts.getWarnings()).toHaveLength(1);
+	expect(send).not.toHaveBeenCalled();
+	expect(storage.getItem).toHaveBeenCalledTimes(2);
+	expect(storage.setItem).not.toHaveBeenCalled();
+	expect(storage.removeItem).not.toHaveBeenCalled();
 });
 
 function blocked(): never {
@@ -240,10 +381,10 @@ it("keeps memory authoritative during write failures and starts a fresh warning 
 	store.upsert(changed);
 	const first = store.getSnapshot().warning;
 	expect(first?.kind).toBe("unavailable");
-	store.upsert(historical);
+	store.upsert(rootCommit);
 	expect(store.getSnapshot().warning).toEqual(first);
-	expect(store.getSnapshot().comments).toEqual([changed, historical]);
-	store.remove(historical.id);
+	expect(store.getSnapshot().comments).toEqual([changed, rootCommit]);
+	store.remove(rootCommit.id);
 	expect(store.getSnapshot().warning).toBeUndefined();
 	expect(JSON.parse(storage.records.get(key) ?? "null").comments).toEqual([changed]);
 	storage.removeItem.mockImplementationOnce(blocked);
@@ -265,7 +406,7 @@ it("suspends projection and storage permanently on a checkout change, even after
 		store.bind(root);
 		store.setOverallMessage("Wrong checkout");
 		store.remove(note.id);
-		store.upsert(historical);
+		store.upsert(rootCommit);
 		expect(store.getSnapshot()).toMatchObject({
 			suspended: true,
 			comments: [],
@@ -322,7 +463,7 @@ it("merges early edits without sending before identity or acknowledging a stored
 	const storage = storageWith([note], "Saved", { recipient, pendingSend });
 	const send = vi.fn(async () => accepted);
 	const store = createReviewDraftStore(storage, send);
-	store.upsert(historical);
+	store.upsert(rootCommit);
 	store.setRecipient(recipient);
 	expect(store.getSnapshot()).toMatchObject({ bound: false, recipient, submission: { status: "idle" } });
 	await store.submit("Not yet", "Review");
@@ -331,11 +472,11 @@ it("merges early edits without sending before identity or acknowledging a stored
 	expect(store.getSnapshot()).toMatchObject({
 		bound: true,
 		sending: false,
-		comments: [note, historical],
+		comments: [note, rootCommit],
 		recipient,
 		submission: { status: "uncertain", message: interruption },
 	});
-	expect(storage.saved()).toMatchObject({ comments: [note, historical], recipient, pendingSend });
+	expect(storage.saved()).toMatchObject({ comments: [note, rootCommit], recipient, pendingSend });
 });
 
 function deferredSend() {
@@ -361,7 +502,7 @@ it("locks the submitted draft before dispatch, sends once and clears only after 
 	store.bind("/a");
 	store.setRecipient(other);
 	store.remove(note.id);
-	store.upsert(historical);
+	store.upsert(rootCommit);
 	store.setOverallMessage("changed");
 	store.dismissSubmission();
 	const duplicate = store.submit("duplicate", "Other");
@@ -433,7 +574,7 @@ it.each(["add", "remove", "rewrite", "instruction"])("clears an interrupted send
 	expect(store.getSnapshot().submission.status).toBe("uncertain");
 	switch (change) {
 		case "add":
-			store.upsert(historical);
+			store.upsert(rootCommit);
 			break;
 		case "remove":
 			store.remove(note.id);
@@ -549,6 +690,9 @@ it.each([accepted, uncertain])(
 it("exports numbered first-seen groups by file and revision with unambiguous Before citations", () => {
 	const draft = { workspaceName: "Sample", overallMessage: "  Check tests  " };
 	expect(formatReviewMessage({ ...draft, comments: [] })).toBeNull();
+	expect(formatReviewMessage({ ...draft, comments: [], allowOverallOnly: true })).toBe(
+		"Review · Sample\n\nCheck tests",
+	);
 	const comments: ReviewComment[] = [
 		{ ...historical, text: "  First\npoint  " },
 		{ ...historical, id: "updated", pin: { ...pin, mergeResult: true, head: "merged" }, text: "Merge preview" },

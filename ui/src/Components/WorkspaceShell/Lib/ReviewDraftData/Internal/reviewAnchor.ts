@@ -1,7 +1,23 @@
 import type { HistoricalComparisonIdentity } from "@forge/api-contract";
 import { type ComparisonSelection, comparisonIdentity, sameHistoricalPin } from "../../../Internal/comparisonSelection";
 
+export type ReviewDiffPosition = { oldPath?: string; oldLine?: number; newLine?: number };
+
+// Raw View knows the rename but not the diff coordinates. Neither is part of citation identity.
+export function mergeReviewPosition(previous?: ReviewDiffPosition, next?: ReviewDiffPosition) {
+	const oldPath = next?.oldPath ?? previous?.oldPath;
+	const oldLine = next?.oldLine ?? previous?.oldLine;
+	const newLine = next?.newLine ?? previous?.newLine;
+	if (oldPath === undefined && oldLine === undefined && newLine === undefined) return undefined;
+	return {
+		...(oldPath !== undefined && { oldPath }),
+		...(oldLine !== undefined && { oldLine }),
+		...(newLine !== undefined && { newLine }),
+	};
+}
+
 export type ReviewAnchor = {
+	position?: ReviewDiffPosition | undefined;
 	comparison: ComparisonSelection;
 	pin?: HistoricalComparisonIdentity | undefined;
 	path: string;
