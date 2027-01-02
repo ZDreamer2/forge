@@ -153,6 +153,8 @@ export type AnalysisSignal = {
 	handler: string;
 	location?: { side: "base" | "current"; line: number; column?: number };
 	messageEmphasis?: { start: number; end: number };
+	check?: string;
+	acceptance?: string;
 };
 export type AnalysisSide = {
 	path: string;

@@ -20,6 +20,7 @@ export type {
 	ObservationSide,
 	SignalEmphasis,
 	SignalLocation,
+	SignalMetadata,
 	TreeAnnotationContext,
 	TreeAnnotationHook,
 	TreeClassificationContext,

@@ -82,7 +82,11 @@ export interface SignalEmphasis {
 	readonly start: number;
 	readonly end: number;
 }
-export interface AnalysisSignal {
+export interface SignalMetadata {
+	readonly check?: string;
+	readonly acceptance?: string;
+}
+export interface AnalysisSignal extends SignalMetadata {
 	readonly severity: "notice" | "warning";
 	readonly message: string;
 	readonly handler: AnalysisHandlerIdentity;
@@ -116,8 +120,8 @@ export interface AnalysisNode extends ClassificationNode {
 	restoreNormalEmphasis(reason?: string): void;
 	emphasize(reason: string): void;
 	hide(reason: string): void;
-	warn(message: string, location?: SignalLocation, messageEmphasis?: SignalEmphasis): void;
-	notice(message: string, location?: SignalLocation, messageEmphasis?: SignalEmphasis): void;
+	warn(message: string, location?: SignalLocation, messageEmphasis?: SignalEmphasis, metadata?: SignalMetadata): void;
+	notice(message: string, location?: SignalLocation, messageEmphasis?: SignalEmphasis, metadata?: SignalMetadata): void;
 }
 export interface FinalAnalysisNode {
 	readonly node: AnalysisNode;

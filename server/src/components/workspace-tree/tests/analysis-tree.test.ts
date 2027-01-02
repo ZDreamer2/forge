@@ -41,6 +41,41 @@ function fixture() {
 	});
 	return base;
 }
+test("signals retain valid metadata independently of other annotations", () => {
+	const handler = { id: "workspace#annotateNode" };
+	const node = createAnalysisTree(fixture(), { currentHandler: () => handler, checkActive: () => {} }).root;
+	const location = { side: "current", line: 1, column: 2 } as const;
+	const messageEmphasis = { start: 0, end: 4 };
+	const metadata = { check: "  file-size\t", acceptance: " Add a reason. ", message: "override" };
+	node.warn("size limit", location, messageEmphasis, metadata);
+	metadata.check = "changed";
+	node.notice("guidance", undefined, undefined, { check: "two words", acceptance: "Use a marker." });
+	node.warn("token", undefined, undefined, { check: "size", acceptance: "  " });
+	assert.deepEqual(
+		[...node.signals],
+		[
+			{
+				severity: "warning",
+				message: "size limit",
+				handler,
+				location,
+				messageEmphasis,
+				check: "file-size",
+				acceptance: "Add a reason.",
+			},
+			{ severity: "notice", message: "guidance", handler, acceptance: "Use a marker." },
+			{ severity: "warning", message: "token", handler, check: "size" },
+		],
+	);
+	for (const invalid of [null, 42, { check: "  " }, { check: 1, acceptance: false }]) {
+		// @ts-expect-error Untyped extensions can supply malformed metadata.
+		node.notice("plain", undefined, undefined, invalid);
+		const plain = node.signals.at(-1);
+		assert.ok(plain && plain.message === "plain");
+		assert.equal(Object.hasOwn(plain, "check"), false);
+		assert.equal(Object.hasOwn(plain, "acceptance"), false);
+	}
+});
 test("run facade navigation, independent annotations, final inheritance and own-plus-child totals", () => {
 	const base = fixture();
 	let identity = { id: "workspace#annotateNode" };
@@ -84,6 +119,12 @@ test("run facade navigation, independent annotations, final inheritance and own-
 		node.statistics = { added: 1, removed: 0, binary: false };
 		// @ts-expect-error Direct signal arrays cannot be appended.
 		node.signals.push({ severity: "notice", message: "x", handler: { id: "bad" } });
+		for (const signal of node.signals) {
+			// @ts-expect-error An emitted check identity is readonly.
+			signal.check = "changed";
+			// @ts-expect-error Emitted acceptance guidance is readonly.
+			signal.acceptance = "changed";
+		}
 		// @ts-expect-error Direct emphasis is changed only through annotation methods.
 		node.emphasis = { value: "hidden", reason: "x", handler: { id: "bad" } };
 		if (node.statistics) {

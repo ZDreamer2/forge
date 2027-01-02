@@ -121,7 +121,9 @@ export default {
     }
     if (ctx.guide.id !== 'workspace') throw new Error('namespaced workspace identity required');
     if (ctx.node.path === 'tests/critical') ctx.node.restoreNormalEmphasis('Review critical tests');
-    if (ctx.node.path === 'tests/critical/file.md') ctx.node.notice(message);
+    if (ctx.node.path === 'tests/critical/file.md') ctx.node.notice(message, undefined, undefined, {
+      check: 'critical-file', acceptance: 'Record a reason in the header.',
+    });
   },
 } satisfies ForgeExtension;
 `;
@@ -220,7 +222,7 @@ export default {
 	writeFileSync(
 		join(consumer, "extension-authoring.ts"),
 		`import type {
-  AnalysisNode, ForgeExtension, TreeAnnotationContext, TreeAnnotationHook, TreeSourceFacts,
+  AnalysisNode, AnalysisSignal, SignalMetadata, ForgeExtension, TreeAnnotationContext, TreeAnnotationHook, TreeSourceFacts,
   TreeClassificationContext, TreeClassificationHook,
   FileSizeObservation, FileTextObservation, FileTextReadOptions, ObservationSide,
 } from '@zdreamer/forge/extension';
@@ -276,7 +278,17 @@ export default {
     // @ts-expect-error Only base and current sides exist.
     source.readText(node, 'new');
     context.signal.throwIfAborted();
-    node.notice(guide);
+    const metadata: SignalMetadata = { check: 'critical-file', acceptance: 'Record a reason in the header.' };
+    node.notice(guide, undefined, undefined, metadata);
+    node.warn(guide, undefined, undefined, metadata);
+    // @ts-expect-error Metadata is readonly.
+    metadata.acceptance = 'changed';
+    for (const signal of node.signals) {
+      const emitted: AnalysisSignal = signal;
+      const check: string | undefined = emitted.check;
+      // @ts-expect-error Emitted metadata is readonly.
+      emitted.check = check ?? 'changed';
+    }
     const category: 'code' | 'tests' | 'docs' | 'config' | 'assets' = node.classification.value;
     node.parent?.notice(category);
     // @ts-expect-error Annotations cannot assign classifications.
@@ -484,6 +496,8 @@ await assert.rejects(import('@zdreamer/forge/dist/server/src/components/tree-ana
 		if (generatedBaseGuide) {
 			const [warning] = warnings("large.MARKDOWN");
 			assert.ok(warning?.messageEmphasis);
+			assert.equal(warning.check, "markdown-size");
+			assert.equal(Object.hasOwn(warning, "acceptance"), false);
 			assert.equal(warning.message, "Markdown file exceeds 20 KiB, currently 20.001 KiB");
 			const { start, end } = warning.messageEmphasis;
 			assert.equal(warning.message.slice(start, end), "20.001 KiB");
@@ -494,9 +508,12 @@ await assert.rejects(import('@zdreamer/forge/dist/server/src/components/tree-ana
 		assert.equal(requiredNode(result, "tests/other.md").effectiveEmphasis.value, "deemphasized");
 		assert.deepEqual(
 			requiredNode(result, "tests/critical/file.md")
-				.signals.map((item: { message: string }) => item.message)
-				.slice(-2),
-			["startup-original", "foreign-owner-handler"],
+				.signals.slice(-2)
+				.map(({ message, check, acceptance }) => ({ message, check, acceptance })),
+			[
+				{ message: "startup-original", check: "critical-file", acceptance: "Record a reason in the header." },
+				{ message: "foreign-owner-handler", check: undefined, acceptance: undefined },
+			],
 		);
 		assert.deepEqual(sourceState(workspace), before);
 		for (const path of ["/api/changes/analysis"]) {

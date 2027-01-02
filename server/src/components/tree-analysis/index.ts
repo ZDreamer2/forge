@@ -14,6 +14,7 @@ export type {
 	NodeKind,
 	SignalEmphasis,
 	SignalLocation,
+	SignalMetadata,
 } from "../workspace-tree/index.ts";
 export type {
 	FileSizeObservation,

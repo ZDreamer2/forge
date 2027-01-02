@@ -163,9 +163,18 @@ test("analysis emits finalized adjacency, owners, annotations and totals with sa
 					}
 					if (node.path.endsWith("tests")) node.deemphasize("tests");
 					if (node.path.endsWith("a.md")) {
-						if ((await source.currentByteSize(node)) > 20480) node.warn("large file", undefined, { start: 0, end: 5 });
+						if ((await source.currentByteSize(node)) > 20480)
+							node.warn("large file", undefined, { start: 0, end: 5 }, { check: "markdown-size" });
 						node.restoreNormalEmphasis();
-						node.notice("located", { side: "current", line: 2, column: 1 }, { start: 3, end: 12 });
+						node.notice(
+							"located",
+							{ side: "current", line: 2, column: 1 },
+							{ start: 3, end: 12 },
+							{
+								check: "exception",
+								acceptance: "Document the exception in the header.",
+							},
+						);
 					}
 				},
 			},
@@ -216,10 +225,13 @@ test("analysis emits finalized adjacency, owners, annotations and totals with sa
 			message: "large file",
 			handler: "workspace#annotateNode",
 			messageEmphasis: { start: 0, end: 5 },
+			check: "markdown-size",
 		},
 		{
 			severity: "notice",
 			message: "located",
+			check: "exception",
+			acceptance: "Document the exception in the header.",
 			handler: "workspace#annotateNode",
 			location: { side: "current", line: 2, column: 1 },
 		},
@@ -469,7 +481,9 @@ test("classification maps one canonical assignment while preserving rename sides
 	});
 	assert.deepEqual(result.nodes["new/tests/child.svg"]?.classification, { value: "code" });
 	assert.equal(result.nodes["new/tests/child.svg"]?.current?.kind, "symlink");
-	assert.equal(result.nodes["new/tests"]?.signals.length, 1);
+	assert.deepEqual(result.nodes["new/tests"]?.signals, [
+		{ severity: "warning", message: "direct folder warning", handler: "workspace#annotateNode" },
+	]);
 	assert.equal(result.nodes["new/tests/child.svg"]?.signals.length, 0);
 	assert.deepEqual(result.nodes["new/tests"]?.rawTotals, { added: 6, removed: 4 });
 	assert.deepEqual(result.nodes["."]?.rawTotals, { added: 8, removed: 8 });

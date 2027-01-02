@@ -22,6 +22,7 @@ export type {
 	NodeKind,
 	SignalEmphasis,
 	SignalLocation,
+	SignalMetadata,
 	TreeContext,
 	TreeEntry,
 	TreeEntryNode,

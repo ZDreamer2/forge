@@ -12,6 +12,7 @@ import type {
 	ExplicitEmphasis,
 	SignalEmphasis,
 	SignalLocation,
+	SignalMetadata,
 	TreeNode,
 	TreeSide,
 } from "./types.ts";
@@ -46,6 +47,16 @@ function nodeFacts(fact: TreeNode): ClassificationNode {
 			: { markdownBytes: markdownBytes === null ? null : Object.freeze({ ...markdownBytes }) }),
 	};
 }
+function signalMetadata(metadata?: SignalMetadata): SignalMetadata {
+	if (!metadata || typeof metadata !== "object") return {};
+	const { check, acceptance } = metadata;
+	const token = typeof check === "string" ? check.trim() : "";
+	const guidance = typeof acceptance === "string" ? acceptance.trim() : "";
+	return {
+		...(token && !/\s/.test(token) ? { check: token } : {}),
+		...(guidance ? { acceptance: guidance } : {}),
+	};
+}
 export interface AnalysisTreeDeps {
 	readonly currentHandler: () => AnalysisHandlerIdentity;
 	readonly checkActive: () => void;
@@ -75,14 +86,10 @@ export function createAnalysisTree(base: WorkspaceTree, deps: AnalysisTreeDeps):
 			message: string,
 			location?: SignalLocation,
 			messageEmphasis?: SignalEmphasis,
+			metadata?: SignalMetadata,
 		) => {
 			deps.checkActive();
-			const entry = {
-				severity,
-				message,
-				handler: deps.currentHandler(),
-				...(location ? { location: { ...location } } : {}),
-			};
+			let range: SignalEmphasis | undefined;
 			if (messageEmphasis) {
 				const { start, end } = messageEmphasis;
 				if (
@@ -92,11 +99,17 @@ export function createAnalysisTree(base: WorkspaceTree, deps: AnalysisTreeDeps):
 					start < end &&
 					end <= message.length
 				) {
-					signals.push({ ...entry, messageEmphasis: { start, end } });
-					return;
+					range = { start, end };
 				}
 			}
-			signals.push(entry);
+			signals.push({
+				severity,
+				message,
+				handler: deps.currentHandler(),
+				...(location ? { location: { ...location } } : {}),
+				...(range ? { messageEmphasis: range } : {}),
+				...signalMetadata(metadata),
+			});
 		};
 		// Both hook views start from canonical facts; annotation capabilities never
 		// enter the classifier view, including capabilities added in the future.
@@ -133,8 +146,8 @@ export function createAnalysisTree(base: WorkspaceTree, deps: AnalysisTreeDeps):
 			restoreNormalEmphasis: (reason = "Restore normal attention") => setEmphasis("normal", reason),
 			emphasize: (reason) => setEmphasis("emphasized", reason),
 			hide: (reason) => setEmphasis("hidden", reason),
-			warn: (message, location, messageEmphasis) => signal("warning", message, location, messageEmphasis),
-			notice: (message, location, messageEmphasis) => signal("notice", message, location, messageEmphasis),
+			warn: (...args) => signal("warning", ...args),
+			notice: (...args) => signal("notice", ...args),
 		};
 		states.set(node, {
 			facts,

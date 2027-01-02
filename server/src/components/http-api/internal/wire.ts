@@ -147,6 +147,8 @@ export function workspaceAnalysis(
 						message: signal.message,
 						handler: signal.handler.id,
 						...(signal.location === undefined ? {} : { location: { ...signal.location } }),
+						...(signal.check === undefined ? {} : { check: signal.check }),
+						...(signal.acceptance === undefined ? {} : { acceptance: signal.acceptance }),
 						...(signal.messageEmphasis === undefined ? {} : { messageEmphasis: { ...signal.messageEmphasis } }),
 					})),
 					effectiveEmphasis: {
