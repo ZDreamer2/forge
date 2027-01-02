@@ -1,7 +1,11 @@
 export type {
 	ComparisonSource,
 	DiscoveredComparison,
+	FileSizeObservation,
+	FileTextObservation,
 	MaterializedComparison,
+	ObservationSide,
+	ScopedMaterializedComparison,
 } from "./internal/comparison-source.ts";
 export type {
 	Baseline,

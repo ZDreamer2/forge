@@ -15,12 +15,18 @@ export interface ComparisonSource {
 	): Promise<DiscoveredComparison>;
 }
 
+interface MaterializeOptions {
+	readonly signal: AbortSignal;
+	readonly markdownBytes?: boolean;
+}
+
 export interface DiscoveredComparison {
 	retire?(): Promise<void>;
-	materialize(options: {
-		readonly signal: AbortSignal;
-		readonly markdownBytes?: boolean;
-	}): Promise<MaterializedComparison>;
+	materialize(options: MaterializeOptions): Promise<MaterializedComparison>;
+	withMaterialized<T>(
+		options: MaterializeOptions,
+		use: (comparison: ScopedMaterializedComparison) => Promise<T>,
+	): Promise<T>;
 	fileDiff(options: {
 		readonly path: string;
 		readonly context: FilePatchContext;
@@ -34,4 +40,22 @@ export interface MaterializedComparison {
 	readonly comparison?: SelectedComparisonIdentity;
 	readonly diagnostics?: readonly ComparisonDiagnostic[];
 	currentByteSize(node: TreeNode, signal: AbortSignal): Promise<number>;
+}
+
+export type ObservationSide = "base" | "current";
+type UnavailableFile = { readonly kind: "unavailable"; readonly reason: "absent" | "non_file" | "synthetic" };
+export type FileSizeObservation = UnavailableFile | { readonly kind: "bytes"; readonly bytes: number };
+export type FileTextObservation =
+	| UnavailableFile
+	| { readonly kind: "unavailable"; readonly reason: "binary" | "encoding" }
+	| { readonly kind: "unavailable"; readonly reason: "too_large"; readonly limitBytes: number }
+	| { readonly kind: "text"; readonly content: string; readonly bytes: number };
+
+export interface ScopedMaterializedComparison extends MaterializedComparison {
+	byteSize(node: TreeNode, side: ObservationSide, signal: AbortSignal): Promise<FileSizeObservation>;
+	readText(
+		node: TreeNode,
+		side: ObservationSide,
+		options: { readonly signal: AbortSignal; readonly maxBytes?: number },
+	): Promise<FileTextObservation>;
 }

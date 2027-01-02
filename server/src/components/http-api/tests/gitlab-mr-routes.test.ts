@@ -10,6 +10,7 @@ import { type FileDiffResult, GitLabMrError, InvalidComparisonSelectionError } f
 import { createTreeAnalyzer } from "../../tree-analysis/index.ts";
 import { createWorkspaceTree } from "../../workspace-tree/index.ts";
 import { apiError, createWorkspaceRoutes, type WorkspaceRouteDeps } from "../index.ts";
+import { withMaterialized } from "./support/materialization.ts";
 
 const root = "/selected";
 const selection: GitLabMrSelection = { kind: "gitlab-mr", repository: ".", iid: 42 };
@@ -113,6 +114,7 @@ test("MR reads capture each source result's pin and preserve literal paths and t
 			assert.deepEqual(requested, { ...selection, repository });
 			refreshes.push(refresh);
 			return {
+				withMaterialized,
 				materialize: async ({ markdownBytes }) => {
 					assert.equal(markdownBytes, true);
 					return { tree, comparison, currentByteSize: async () => 0 };
@@ -168,6 +170,7 @@ test("MR discovery and file failures expose a stable recoverable envelope and al
 			if (requested.kind === "working-changes") {
 				assert.equal(refresh, true);
 				return {
+					withMaterialized,
 					materialize: async () => ({ tree, currentByteSize: async () => 0 }),
 					fileDiff: async () => assert.fail("Unexpected working file read"),
 					fileContent: async () => assert.fail("Unexpected working file content read"),
@@ -176,6 +179,7 @@ test("MR discovery and file failures expose a stable recoverable envelope and al
 			assert.deepEqual(requested, selection);
 			if (refresh && fail) throw privateError;
 			return {
+				withMaterialized,
 				materialize: async () => ({ tree, comparison: pin, currentByteSize: async () => 0 }),
 				fileDiff: async () => {
 					if (fail) throw privateError;

@@ -126,7 +126,7 @@ export function createLocalRevisions({ git, scratchRoot = tmpdir() }: { git: Git
 					(args, options) =>
 						localGit(metadata, ["--git-dir=.", ...historicalConfig, ...args], {
 							...options,
-							signal: scopeSignal,
+							signal: options?.signal ?? scopeSignal,
 							objectDirectory: path,
 						}),
 				missingObject,

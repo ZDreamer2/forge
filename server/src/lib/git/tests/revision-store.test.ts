@@ -420,6 +420,43 @@ test("one retained acquisition serves independent scopes after its acquisition d
 	assert.deepEqual(await f.snapshotCheckout(), before);
 });
 
+test("in-flight blob reads honor both per-call and scope cancellation without invalidating the lease", async (t) => {
+	const f = await fixture(t);
+	const oid = setupGit(f.upstream, "rev-parse", `${f.head}:file.txt`);
+	let entered = Promise.withResolvers<AbortSignal>();
+	let release = Promise.withResolvers<void>();
+	const store = createRevisionStore({
+		scratchRoot: f.scratchRoot,
+		async git(cwd, args, options) {
+			if (args.at(-2) !== "blob" || args.at(-1) !== oid) return git(cwd, args, options);
+			const signal = options?.signal;
+			assert.ok(signal);
+			entered.resolve(signal);
+			await release.promise;
+			throw new Error("Git interrupted");
+		},
+	});
+	const lease = await store.openRevisions(f);
+	t.after(() => lease.retire());
+	for (const cancel of ["read", "scope"]) {
+		const outer = new AbortController();
+		const read = new AbortController();
+		const reason = new Error(`cancel ${cancel}`);
+		const failure = assert.rejects(
+			lease.withScope(outer.signal, (scope) => scope.blobContent(oid, undefined, read.signal)),
+			(error) => error === reason,
+		);
+		const runnerSignal = await entered.promise;
+		(cancel === "read" ? read : outer).abort(reason);
+		release.resolve();
+		await failure;
+		assert.equal(runnerSignal.reason, reason);
+		assert.equal(lease.reusable, true);
+		entered = Promise.withResolvers<AbortSignal>();
+		release = Promise.withResolvers<void>();
+	}
+});
+
 test("retirement waits for a cancelled borrow to drain and keeps its disk reservation", {
 	timeout: 5000,
 }, async (t) => {

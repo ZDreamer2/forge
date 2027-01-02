@@ -14,6 +14,7 @@ import { createCollection } from "../collection.ts";
 import { createFileRequests } from "../file-requests.ts";
 import { createRequestRuns } from "../request-runs.ts";
 import { createTestHttpApp } from "./support/http-app.ts";
+import { withMaterialized } from "./support/materialization.ts";
 
 const env = {
 	PATH: "/usr/bin:/bin",
@@ -111,6 +112,7 @@ test("MR request deadlines return a recoverable error without cancelling shared 
 		assert.equal(discoveries, 1);
 	} finally {
 		discovered.resolve({
+			withMaterialized,
 			materialize: async () => assert.fail("Timed-out analysis resumed"),
 			fileDiff: async () => ({ kind: "not_changed", comparison }),
 			fileContent: async () => ({ kind: "not_changed", comparison }),

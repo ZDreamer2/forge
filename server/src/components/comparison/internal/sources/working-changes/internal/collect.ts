@@ -15,12 +15,13 @@ import {
 	type TreeNode,
 	type WorkspaceTree,
 } from "../../../../../workspace-tree/index.ts";
-import type { ComparisonSource } from "../../../comparison-source.ts";
+import type { ComparisonSource, DiscoveredComparison } from "../../../comparison-source.ts";
 import { compare } from "./comparison.ts";
 import { line } from "./comparison-records.ts";
 import { createCurrentFileSize } from "./current-file-size.ts";
 import { createFileContent } from "./file-content.ts";
 import { createFileDiff } from "./file-diff.ts";
+import { createFileObservations } from "./file-observations.ts";
 import { createMarkdownBytes } from "./markdown-bytes.ts";
 import { materializeChange } from "./pair-statistics.ts";
 import type { Descriptor } from "./types.ts";
@@ -47,10 +48,14 @@ export function createWorkingComparison(deps: Deps): ComparisonSource {
 	return {
 		async discover(signal) {
 			const discovery = await changes.discover(signal);
+			const materialize: DiscoveredComparison["materialize"] = async ({ signal, markdownBytes }) => {
+				const tree = await changes.materialize(discovery, signal, { markdownBytes });
+				return { tree, currentByteSize: (node, signal) => changes.currentByteSize(tree, node, signal) };
+			};
 			return {
-				async materialize({ signal, markdownBytes }) {
-					const tree = await changes.materialize(discovery, signal, { markdownBytes });
-					return { tree, currentByteSize: (node, signal) => changes.currentByteSize(tree, node, signal) };
+				materialize,
+				async withMaterialized(options, use) {
+					return changes.withObservations(await materialize(options), options.signal, use);
 				},
 				fileDiff: ({ path, signal, context }) => changes.fileDiff(discovery, path, signal, context),
 				fileContent: ({ path, signal }) => changes.fileContent(discovery, path, signal),
@@ -242,6 +247,7 @@ export function createWorkingChanges(deps: Deps) {
 	}
 	return {
 		currentByteSize,
+		withObservations: createFileObservations({ ...deps, root, repositories, descriptors }),
 		discover,
 		materialize,
 		async collect(signal?: AbortSignal, options?: { readonly markdownBytes?: boolean }): Promise<WorkspaceTree> {

@@ -12,6 +12,7 @@ import {
 	type GitProcess,
 } from "../../../../../../lib/git/index.ts";
 import { resolveRepositories } from "../../../../../workspace-repositories/index.ts";
+import type { ScopedMaterializedComparison } from "../../../comparison-source.ts";
 import { createGitLabMrAcquisition, createGitLabMrComparisonFactory, GitLabMrError } from "../index.ts";
 
 const origin = "https://gitlab.example.test";
@@ -294,7 +295,58 @@ test("uses one CR-at-EOL rule for counts and patches, preserving whitespace, bin
 	assert.deepEqual(full.statistics, short.statistics);
 });
 
-test("reopens the unchanged pin from the approved remote after a required local blob disappears", async (t) => {
+test("keeps the pin reusable after bounded reads and drains a scoped borrower before retirement", async (t) => {
+	const f = await fixture(t);
+	await f.put("scope/file.txt", "old\n");
+	const base = await f.commit("base");
+	await f.put("scope/file.txt", "head\n");
+	const head = await f.commit("head");
+	const call = new AbortController();
+	const git: GitProcess = (directory, args, options) => {
+		if (args.includes("cat-file") && args.includes("blob")) {
+			if (options?.maxStdoutBytes === 10) call.abort(new Error("cancel one blob"));
+			if (options?.maxStdoutBytes === 11) throw new GitOutputLimitError("fixture limit");
+		}
+		return f.git(directory, args, options);
+	};
+	const source = await f.start(base, head, git);
+	const discovery = await source.discover(signal());
+	t.after(() => discovery.retire?.());
+	let retired = false;
+	let retirement: Promise<void> | undefined;
+	await discovery.withMaterialized({ signal: signal() }, async ({ tree, byteSize, readText }) => {
+		const node = tree.nodes.get("file.txt");
+		assert.ok(node);
+		assert.deepEqual(await byteSize(node, "base", signal()), { kind: "bytes", bytes: 4 });
+		await assert.rejects(
+			readText(node, "base", { signal: call.signal, maxBytes: 10 }),
+			(error) => error === call.signal.reason,
+		);
+		assert.deepEqual(await readText(node, "current", { signal: signal(), maxBytes: 11 }), {
+			kind: "unavailable",
+			reason: "too_large",
+			limitBytes: 11,
+		});
+		assert.equal(await source.discover(signal(), discovery), discovery);
+		assert.ok(discovery.retire);
+		retirement = discovery.retire().then(() => {
+			retired = true;
+		});
+		await assert.rejects(discovery.materialize({ signal: signal() }), GitLabMrError);
+		assert.deepEqual(await readText(node, "current", { signal: signal() }), {
+			kind: "text",
+			content: "head\n",
+			bytes: 5,
+		});
+		assert.equal((await readdir(f.scratchRoot)).length, 1);
+		assert.equal(retired, false);
+	});
+	await retirement;
+	assert.equal(retired, true);
+	assert.deepEqual(await readdir(f.scratchRoot), []);
+});
+
+test("closes a cancelled scope and reopens the unchanged pin after a lazy local blob disappears", async (t) => {
 	const f = await fixture(t);
 	await f.put("scope/file.txt", "base\n");
 	const base = await f.commit("base");
@@ -323,11 +375,34 @@ test("reopens the unchanged pin from the approved remote after a required local 
 	assert.equal(fetches, 0);
 	const oid = await f.run("rev-parse", "HEAD:scope/file.txt");
 	const object = join(f.checkout, ".git", "objects", oid.slice(0, 2), oid.slice(2));
-	await rm(object);
-	await assert.rejects(previous.fileDiff({ path: "file.txt", signal: signal(), context: 3 }), GitLabMrError);
+	const outer = new AbortController();
+	const release = Promise.withResolvers<void>();
+	t.after(() => release.resolve());
+	let scoped: ScopedMaterializedComparison | undefined;
+	const run = previous.withMaterialized({ signal: outer.signal }, async (scope) => {
+		scoped = scope;
+		outer.abort(new Error("stop analysis"));
+		await release.promise;
+	});
+	await assert.rejects(run, (error) => error === outer.signal.reason);
+	assert.ok(scoped);
+	const node = scoped.tree.nodes.get("file.txt");
+	assert.ok(node);
+	await assert.rejects(scoped.currentByteSize(node, signal()), GitLabMrError);
+	await assert.rejects(scoped.byteSize(node, "base", signal()), GitLabMrError);
+	await assert.rejects(scoped.readText(node, "base", { signal: signal() }), GitLabMrError);
+	release.resolve();
+	assert.equal(await source.discover(signal(), previous), previous);
+	await previous.withMaterialized({ signal: signal() }, async (scope) => {
+		const file = scope.tree.nodes.get("file.txt");
+		assert.ok(file);
+		await rm(object);
+		await assert.rejects(scope.readText(file, "current", { signal: signal() }), GitLabMrError);
+	});
 	const refreshed = await source.discover(signal(), previous);
 	t.after(() => refreshed.retire?.());
 	assert.notEqual(refreshed, previous);
+	await assert.rejects(previous.fileDiff({ path: "file.txt", signal: signal(), context: 3 }), GitLabMrError);
 	const file = await refreshed.fileDiff({ path: "file.txt", signal: signal(), context: 3 });
 	assert.deepEqual(file.comparison, { kind: "gitlab-mr", repository: ".", iid: 42, versionId: 17, base, head });
 	assert.equal(file.kind, "text");

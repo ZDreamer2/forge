@@ -3,7 +3,7 @@ import { FILE_CONTENT_LIMIT } from "../../../../../../lib/git/index.ts";
 import type { RootedCodebase } from "../../../../../workspace-config/index.ts";
 import type { RepositoryResolution } from "../../../../../workspace-repositories/index.ts";
 import { createWorkspaceTree, type TreeNode } from "../../../../../workspace-tree/index.ts";
-import type { ComparisonSource } from "../../../comparison-source.ts";
+import type { ComparisonSource, DiscoveredComparison } from "../../../comparison-source.ts";
 import type {
 	ChunkPlanIdentity,
 	ComparisonDiagnostic,
@@ -13,6 +13,7 @@ import type {
 	FileDiffResult,
 	FilePatchContext,
 } from "../../../file-diff-result.ts";
+import { withFileObservations } from "../../../file-observation.ts";
 import { isChunkPlanPath } from "../../../selection.ts";
 import { InvalidComparisonSelectionError } from "../../../source-errors.ts";
 import { createLocalText, recognizedRefusal } from "./local-text.ts";
@@ -63,7 +64,12 @@ export function createChunkPlanComparison(deps: Deps): ComparisonSource {
 			const document = await local.read(deps.planPath, 1024 * 1024, signal);
 			const entries = parsePlan(document.text, deps.planPath);
 			signal.throwIfAborted();
-			return {
+			const discovery: DiscoveredComparison = {
+				withMaterialized(options, use) {
+					return withFileObservations(options.signal, async (scope) =>
+						use(scope(await discovery.materialize(options))),
+					);
+				},
 				async materialize({ signal, markdownBytes }) {
 					const tree = createWorkspaceTree(treeContext);
 					const sizes = new Map<TreeNode, number>();
@@ -197,6 +203,7 @@ export function createChunkPlanComparison(deps: Deps): ComparisonSource {
 					return { ...metadata, kind: "text", side, content };
 				},
 			};
+			return discovery;
 		},
 	};
 }

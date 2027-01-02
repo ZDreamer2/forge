@@ -69,6 +69,18 @@ test("all actions preserve synthetic bytes, lines, Unicode and same-materializat
 		base: Buffer.byteLength("gone\n😀"),
 		current: null,
 	});
+	const { scoped, created } = await discovery.withMaterialized({ signal: signal() }, async (scoped) => {
+		const created = scoped.tree.nodes.get("new.md");
+		assert.ok(created);
+		assert.equal(await scoped.currentByteSize(created, signal()), Buffer.byteLength(notes));
+		const synthetic = { kind: "unavailable", reason: "synthetic" };
+		assert.deepEqual(await scoped.byteSize(created, "base", signal()), synthetic);
+		assert.deepEqual(await scoped.readText(created, "current", { signal: signal() }), synthetic);
+		return { scoped, created };
+	});
+	await assert.rejects(scoped.currentByteSize(created, signal()), /closed/);
+	await assert.rejects(scoped.byteSize(created, "base", signal()), /closed/);
+	await assert.rejects(scoped.readText(created, "current", { signal: signal() }), /closed/);
 	await f.put("update.md", "new local bytes");
 	const updateNode = result.tree.nodes.get("update.md");
 	assert.ok(updateNode);

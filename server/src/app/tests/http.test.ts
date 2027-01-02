@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { createWorkspaceTree } from "../../components/workspace-tree/index.ts";
 import { createTestHttpApp } from "./support/http-app.ts";
+import { withMaterialized } from "./support/materialization.ts";
 
 const sendPath = "/api/workspace/agents/send";
 const reviewPath = "/api/changes/gitlab-mr/review";
@@ -46,6 +47,7 @@ test("HTTP page and API operations have consistent routing failures", async (t) 
 		prototypeDirectory,
 		uiDirectory,
 		discoverComparison: async () => ({
+			withMaterialized,
 			materialize: async () => {
 				collections++;
 				return {
@@ -310,6 +312,7 @@ test("access rejection precedes all paths and unexpected failures reveal no diag
 		},
 		uiDirectory,
 		discoverComparison: async () => ({
+			withMaterialized,
 			materialize: async () => {
 				collections++;
 				throw new Error("secret subprocess and environment values");

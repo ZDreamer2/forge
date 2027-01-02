@@ -13,6 +13,7 @@ import { createWorkspaceTree } from "../../workspace-tree/index.ts";
 import { createWorkspaceRoutes, type WorkspaceRouteDeps } from "../index.ts";
 import { workspaceFileDiff } from "../internal/file-wire.ts";
 import { workspaceAnalysis, workspaceChanges } from "../internal/wire.ts";
+import { withMaterialized } from "./support/materialization.ts";
 
 test("identity snapshots repository declarations without collecting or exposing private fields", async () => {
 	const repositories = [
@@ -31,6 +32,7 @@ test("identity snapshots repository declarations without collecting or exposing 
 			extensions: [],
 		}).analyze,
 		discoverComparison: async () => ({
+			withMaterialized,
 			materialize: async () => {
 				throw new Error("Identity must not collect");
 			},
@@ -82,6 +84,7 @@ test("flat projection uses present-side concrete roots, safe keys and response-l
 			assert.deepEqual(selection, { kind: "working-changes" });
 			assert.equal(refresh, true);
 			return {
+				withMaterialized,
 				materialize: async () => {
 					collections++;
 					return { tree: tree, currentByteSize: async () => 0 };
@@ -167,6 +170,7 @@ test("analysis emits finalized adjacency, owners, annotations and totals with sa
 		name: "selected",
 		repositories: [],
 		discoverComparison: async () => ({
+			withMaterialized,
 			materialize: async ({ markdownBytes }) => {
 				supplementalRequests.push(markdownBytes);
 				return {
@@ -246,6 +250,7 @@ test("file queries decode once, validate context and preserve literal names", as
 			extensions: [],
 		}).analyze,
 		discoverComparison: async () => ({
+			withMaterialized,
 			materialize: async () => ({
 				tree: createWorkspaceTree({ root: "/selected", repositories: [], codebases: [] }),
 				currentByteSize: async () => 0,
@@ -567,6 +572,7 @@ test("selected file reads skip analysis while concurrent selections keep their o
 		if (selection.kind !== "chunk-plan") throw new Error("Expected a plan");
 		const name = selection.planPath.split("/")[1];
 		return {
+			withMaterialized,
 			materialize: async ({ markdownBytes }) => {
 				materializations++;
 				assert.equal(markdownBytes, true);
@@ -639,6 +645,7 @@ test("analysis and file routes project source refusal diagnostics", async () => 
 	const comparison = { kind: "chunk-plan", planPath: "plans/mixed/ChunkPlan.md", synthetic: true } as const;
 	const tree = createWorkspaceTree({ root: "/selected", repositories: [], codebases: [] });
 	const deps = comparisonRouteDeps(async () => ({
+		withMaterialized,
 		materialize: async () => ({ tree, diagnostics: [diagnostic], comparison, currentByteSize: async () => 7 }),
 		fileDiff: async ({ path }) =>
 			path === "missing.md"

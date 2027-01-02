@@ -30,18 +30,22 @@ interface Input {
 	readonly selection: GitCommitsSelection;
 }
 
+function localError(error: Error): Error {
+	if (error instanceof LocalRevisionError || error instanceof HistoricalInventoryError) {
+		return new LocalGitComparisonError(error.message);
+	}
+	if (error instanceof GitOutputLimitError) {
+		return new LocalGitComparisonError("The local Git output exceeded its size limit");
+	}
+	return error;
+}
+
 async function withLocalErrors<T>(signal: AbortSignal, read: () => Promise<T>): Promise<T> {
 	try {
 		return await read();
 	} catch (error) {
 		signal.throwIfAborted();
-		if (error instanceof LocalRevisionError || error instanceof HistoricalInventoryError) {
-			throw new LocalGitComparisonError(error.message);
-		}
-		if (error instanceof GitOutputLimitError) {
-			throw new LocalGitComparisonError("The local Git output exceeded its size limit");
-		}
-		throw error;
+		throw error instanceof Error ? localError(error) : error;
 	}
 }
 
@@ -92,10 +96,16 @@ export function createGitCommitsComparisonFactory({
 				repository: repository.path,
 				...pin,
 			});
-			return createHistoricalComparison(changes, comparison, treeContext, async (readSignal, use) => {
-				const root = await liveRoot(repository.path, readSignal);
-				return withLocalErrors(readSignal, () => localRevisions.withScope(root, pin, readSignal, use));
-			});
+			return createHistoricalComparison(
+				changes,
+				comparison,
+				treeContext,
+				async (readSignal, use) => {
+					const root = await liveRoot(repository.path, readSignal);
+					return withLocalErrors(readSignal, () => localRevisions.withScope(root, pin, readSignal, use));
+				},
+				localError,
+			);
 		},
 	});
 }

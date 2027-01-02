@@ -9,8 +9,9 @@ ChunkPlan previews, pinned GitLab MR versions and local Git commit comparisons.
 
 `ComparisonSource` is a server-internal contract for a selected source. Discovery
 establishes change membership; its result can materialize a complete tree or read
-one file without materializing unrelated files. Analysis content reads belong to
-the materialized tree's right-hand side.
+one file without materializing unrelated files. `withMaterialized(options, use)`
+keeps both sides available for lazy observations during `use`. The changes and
+analysis routes still use `materialize()` without this scoped capability.
 
 A live discovery can resolve baselines without freezing working bytes. A pinned
 discovery fixes the inputs for each of its reads. The app's typed
@@ -52,10 +53,12 @@ excludes their failures from a selected-file operation; the
 
 Historical discovery normalizes each raw Git pair within workspace and declared
 repository boundaries. Counts, selected patches and full-file content reads use those
-same pairs, with blob diffs for clipped renames and type changes. Analysis batches pinned
-blob sizes into run-local numeric facts for both regular-file `currentByteSize` hooks and
-eligible Markdown `markdownBytes`. The Git scope ends before guide hooks run
-so their observations use only the captured sizes.
+same pairs, with blob diffs for clipped renames and type changes. Ordinary materialization captures regular-file current sizes and any requested
+Markdown measurements before closing the Git scope. Scoped materialization batches
+sizes for all regular files on both sides, but reads payloads only on demand. One
+local metadata directory or MR lease borrow spans materialization and the callback,
+so retirement cannot interrupt admitted reads. Cancelling one blob read does not
+invalidate the pin or cancel other reads.
 
 ## Local Git acquisition
 
@@ -127,7 +130,22 @@ bounded by the raw input limit and Git binary classification.
 The [analysis contract](../../../../docs/protocol/analysis.md#markdown-byte-sizes)
 owns the public measurement and availability rules.
 
-## Current-file size
+## File observations
+
+Inside `withMaterialized`, `byteSize(node, side, signal)` and
+`readText(node, side, { signal, maxBytes })` accept only nodes in the original
+materialized tree, including inferred ancestors. Sides are `base` or `current`.
+Absent sides and non-files are explicitly unavailable. Sizes include binary files;
+text skips Git-classified binaries and rejects NUL bytes and invalid UTF-8. Text
+preserves BOM and line endings and reports the raw byte count. The nonnegative
+safe-integer cap defaults to and cannot exceed 4 MiB. Oversized files return
+`too_large` with the effective limit, never a partial payload.
+
+Working reads revalidate repository identity each time. Base reads share a lazy
+repository preflight per scope; cancelling a waiter does not cancel its peers.
+Current reads observe the live filesystem, not a snapshot. Drift, missing pinned
+objects, cancellation, foreign nodes and calls after scope closure reject rather
+than masquerading as unavailable content. Closure covers `currentByteSize` too.
 
 Every materialized comparison supplies `currentByteSize(node, signal)` for its
 own current regular files. The working source lazily observes metadata. It verifies
@@ -167,6 +185,8 @@ Materialization processes one entry at a time, retaining only complete tree fact
 diagnostics and numeric represented-current sizes. `currentByteSize` returns that
 same materialization's synthetic right-side UTF-8 byte length and validates exact
 node membership. It does not reread the matching local file or retain content.
+Scoped `byteSize` and `readText` return `synthetic` for all preview nodes: plan
+notes are not observations of the files that implementation will produce.
 Failed entries are absent from the tree and therefore never reach analysis hooks.
 
 ## Source boundaries

@@ -7,6 +7,7 @@ import {
 	InvalidComparisonSelectionError,
 } from "../../components/comparison/index.ts";
 import { createComparisonSelector } from "../comparison-selection.ts";
+import { withMaterialized } from "./support/materialization.ts";
 
 const workingChanges: ComparisonSource = {
 	async discover() {
@@ -27,6 +28,7 @@ test("comparison selection resolves typed inputs before opening a source", async
 			return {
 				async discover() {
 					return {
+						withMaterialized,
 						async materialize() {
 							throw new Error("A file read must not materialize the tree");
 						},

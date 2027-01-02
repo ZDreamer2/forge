@@ -16,7 +16,7 @@ import {
 	type TreeNode,
 	type TreeSide,
 } from "../../workspace-tree/index.ts";
-import type { DiscoveredComparison, MaterializedComparison } from "./comparison-source.ts";
+import type { DiscoveredComparison, MaterializedComparison, ObservationSide } from "./comparison-source.ts";
 import type {
 	FileContentMetadata,
 	FileContentResult,
@@ -26,6 +26,7 @@ import type {
 	FileSide,
 	HistoricalComparisonIdentity,
 } from "./file-diff-result.ts";
+import { type FileReader, withFileObservations } from "./file-observation.ts";
 import {
 	changeStatistics,
 	type HistoricalChange,
@@ -169,17 +170,18 @@ function eligibleMarkdown(change: HistoricalChange, markdownBytes?: boolean) {
 	return Boolean(markdownBytes && !change.baseDirectory && !change.headDirectory && /\.md$/i.test(change.path));
 }
 
+type MaterializeOptions = { signal: AbortSignal; markdownBytes?: boolean; observeFiles?: boolean };
+
 async function blobSizesForChanges(
 	scope: HistoricalRead,
 	changes: Iterable<HistoricalChange>,
-	signal: AbortSignal,
-	markdownBytes?: boolean,
+	{ signal, markdownBytes, observeFiles }: MaterializeOptions,
 ) {
 	const oids = new Set<string>();
 	for (const change of changes) {
 		const markdown = eligibleMarkdown(change, markdownBytes);
 		if (change.head && (change.head.kind === "file" || markdown)) oids.add(change.head.oid);
-		if (change.base && markdown) oids.add(change.base.oid);
+		if (change.base && (markdown || (observeFiles && change.base.kind === "file"))) oids.add(change.base.oid);
 	}
 	const sizes = new Map<string, number>();
 	const ids = [...oids];
@@ -215,12 +217,12 @@ async function materialize(
 	changes: Iterable<HistoricalChange>,
 	comparison: HistoricalComparisonIdentity,
 	treeContext: TreeContext,
-	signal: AbortSignal,
-	markdownBytes?: boolean,
-): Promise<MaterializedComparison> {
+	options: MaterializeOptions,
+) {
+	const { signal, markdownBytes } = options;
 	const entries = [...changes];
 	const statistics = await inventoryStatistics(scope, entries, signal);
-	const sizes = await blobSizesForChanges(scope, entries, signal, markdownBytes);
+	const sizes = await blobSizesForChanges(scope, entries, options);
 	const tree = createWorkspaceTree(treeContext);
 	const observations = new Map<TreeNode, number>();
 	for (const change of entries) {
@@ -235,7 +237,7 @@ async function materialize(
 		});
 		if (size !== undefined && node.current?.kind === "file") observations.set(node, size);
 	}
-	return {
+	const materialized: MaterializedComparison = {
 		tree,
 		comparison,
 		async currentByteSize(node, signal) {
@@ -245,6 +247,7 @@ async function materialize(
 			return size;
 		},
 	};
+	return { materialized, sizes };
 }
 
 export function createHistoricalComparison(
@@ -252,12 +255,55 @@ export function createHistoricalComparison(
 	comparison: HistoricalComparisonIdentity,
 	treeContext: TreeContext,
 	withinScope: <T>(signal: AbortSignal, use: (scope: HistoricalRead) => Promise<T>) => Promise<T>,
-): Pick<DiscoveredComparison, "materialize" | "fileDiff" | "fileContent"> {
+	translate: (error: Error) => Error,
+): DiscoveredComparison {
+	function build(scope: HistoricalRead, options: MaterializeOptions) {
+		return materialize(scope, changes.values(), comparison, treeContext, options);
+	}
+
+	function fileReader(scope: HistoricalRead, sizes: ReadonlyMap<string, number>): FileReader {
+		function blob(node: TreeNode, side: ObservationSide) {
+			const change = changes.get(node.path);
+			const target = side === "base" ? change?.base : change?.head;
+			const size = target && sizes.get(target.oid);
+			if (!target || size === undefined) {
+				throw translate(new HistoricalInventoryError("The pinned Git blob size is unavailable"));
+			}
+			return { oid: target.oid, size };
+		}
+
+		return {
+			async size(node, side) {
+				return blob(node, side).size;
+			},
+			async read(node, side, maxBytes, signal) {
+				const { oid, size } = blob(node, side);
+				if (size > maxBytes) throw new GitOutputLimitError("Pinned Git blob exceeds limit");
+				try {
+					return await scope.blobContent(oid, maxBytes, signal);
+				} catch (error) {
+					signal.throwIfAborted();
+					if (error instanceof GitOutputLimitError || !(error instanceof Error)) throw error;
+					throw translate(error);
+				}
+			},
+		};
+	}
+
 	return {
-		materialize: ({ signal, markdownBytes }) =>
-			withinScope(signal, (scope) =>
-				materialize(scope, changes.values(), comparison, treeContext, signal, markdownBytes),
-			),
+		materialize: (options) => withinScope(options.signal, async (scope) => (await build(scope, options)).materialized),
+		withMaterialized(options, use) {
+			// Git cancellation may end the borrow while use is still suspended.
+			return withFileObservations(
+				options.signal,
+				(observe) =>
+					withinScope(options.signal, async (scope) => {
+						const { materialized, sizes } = await build(scope, { ...options, observeFiles: true });
+						return use(observe(materialized, fileReader(scope, sizes)));
+					}),
+				() => translate(new HistoricalInventoryError("The historical comparison scope has closed")),
+			);
+		},
 		fileDiff: ({ path, context, signal }) =>
 			withinScope(signal, async (scope) => {
 				const change = changes.get(path);

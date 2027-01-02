@@ -5,6 +5,7 @@ import { dirname, join, relative } from "node:path";
 import { type TestContext, test } from "node:test";
 import { createGitProcess, createLocalRevisions, type GitProcess } from "../../../../../../lib/git/index.ts";
 import { resolveRepositories } from "../../../../../workspace-repositories/index.ts";
+import type { ScopedMaterializedComparison } from "../../../comparison-source.ts";
 import { type GitCommitsSelection, isGitRevision } from "../../../selection.ts";
 import { LocalGitComparisonError } from "../../../source-errors.ts";
 import { createGitCommitsComparisonFactory } from "../index.ts";
@@ -329,6 +330,151 @@ test("uses each finalized pair for literal paths, crossing renames, and director
 		assert.deepEqual(short.statistics, { added, removed, binary: false });
 		assert.deepEqual(short.statistics, tree.nodes.get(path)?.statistics);
 	}
+	assert.deepEqual(await readdir(f.scratchRoot), []);
+});
+
+test("batches both pinned sides and reads bounded payloads lazily in one local scope", { timeout: 5000 }, async (t) => {
+	const f = await fixture(t);
+	const common = "kept\n".repeat(20);
+	await f.put("scope/before.txt", `${common}old\n`);
+	await f.put("scope/gone.txt", "gone\n");
+	await f.put("scope/link", "file\n");
+	const base = await f.commit("base");
+	await f.run("mv", "scope/before.txt", "scope/after.txt");
+	const headText = `${common}☃\r\n`;
+	await f.put("scope/after.txt", headText);
+	await f.run("rm", "scope/gone.txt", "scope/link");
+	await symlink("after.txt", join(f.workspaceRoot, "link"));
+	await f.put("scope/empty", "");
+	await f.put("scope/binary", Buffer.from([0, 1]));
+	await f.put("scope/late-nul", `${"a".repeat(8100)}\0`);
+	await f.put("scope/invalid", Buffer.from([255]));
+	const head = await f.commit("head");
+	await f.put("scope/after.txt", "working tree\n");
+
+	const metadata = new Set<string>();
+	let batches = 0;
+	const payloadLimits: (number | undefined)[] = [];
+	let stall = false;
+	const entered = Promise.withResolvers<AbortSignal | undefined>();
+	const release = Promise.withResolvers<void>();
+	t.after(() => release.resolve());
+	const git: GitProcess = async (directory, args, options) => {
+		if (dirname(directory) === f.scratchRoot) metadata.add(directory);
+		if (args.includes("--batch-check=%(objecttype) %(objectsize)")) batches++;
+		if (args.includes("cat-file") && args.includes("blob")) {
+			payloadLimits.push(options?.maxStdoutBytes);
+			if (stall) {
+				entered.resolve(options?.signal);
+				await release.promise;
+			}
+		}
+		return f.git(directory, args, options);
+	};
+	const discovery = await (await f.source(range(base, head), git)).discover(signal());
+	metadata.clear();
+	const scoped = await discovery.withMaterialized({ signal: signal() }, async (scope) => {
+		const { tree, byteSize, readText } = scope;
+		function node(path: string) {
+			const entry = tree.nodes.get(path);
+			assert.ok(entry, path);
+			return entry;
+		}
+		assert.deepEqual(scope.comparison, { kind: "git-commits", repository: ".", base, head });
+		assert.equal(metadata.size, 1);
+		assert.equal(batches, 1);
+		const renamed = node("after.txt");
+		assert.equal(renamed.from, "before.txt");
+		assert.equal(renamed.markdownBytes, undefined);
+		const bytes = Buffer.byteLength(headText);
+		assert.equal(await scope.currentByteSize(renamed, signal()), bytes);
+		assert.deepEqual(await byteSize(renamed, "current", signal()), { kind: "bytes", bytes });
+		assert.deepEqual(await byteSize(node("gone.txt"), "base", signal()), { kind: "bytes", bytes: 5 });
+		assert.deepEqual(await byteSize(node("binary"), "current", signal()), { kind: "bytes", bytes: 2 });
+		for (const [path, side, reason] of [
+			["empty", "base", "absent"],
+			["gone.txt", "current", "absent"],
+			["link", "current", "non_file"],
+			["binary", "current", "binary"],
+		] as const) {
+			assert.deepEqual(await readText(node(path), side, { signal: signal() }), { kind: "unavailable", reason });
+		}
+		for (const side of ["base", "current"] as const) {
+			assert.deepEqual(await readText(renamed, side, { signal: signal(), maxBytes: 4 }), {
+				kind: "unavailable",
+				reason: "too_large",
+				limitBytes: 4,
+			});
+		}
+		assert.deepEqual(payloadLimits, []);
+		assert.equal(batches, 1);
+		stall = true;
+		const call = new AbortController();
+		const pending = readText(renamed, "current", { signal: call.signal, maxBytes: bytes });
+		const native = await entered.promise;
+		stall = false;
+		call.abort(new Error("cancel one blob"));
+		release.resolve();
+		await assert.rejects(pending, (error) => error === call.signal.reason);
+		assert.equal(native?.reason, call.signal.reason);
+		assert.deepEqual(payloadLimits, [bytes]);
+		for (const [path, side, content] of [
+			["after.txt", "base", `${common}old\n`],
+			["after.txt", "current", headText],
+			["gone.txt", "base", "gone\n"],
+			["link", "base", "file\n"],
+			["empty", "current", ""],
+		] as const) {
+			const bytes = Buffer.byteLength(content);
+			assert.deepEqual(await readText(node(path), side, { signal: signal(), maxBytes: bytes }), {
+				kind: "text",
+				content,
+				bytes,
+			});
+		}
+		assert.equal(node("late-nul").statistics?.binary, false);
+		for (const [path, reason] of [
+			["late-nul", "binary"],
+			["invalid", "encoding"],
+		] as const) {
+			assert.deepEqual(await readText(node(path), "current", { signal: signal() }), { kind: "unavailable", reason });
+		}
+		assert.equal(batches, 1);
+		assert.equal(metadata.size, 1);
+		return scope;
+	});
+	const file = scoped.tree.nodes.get("after.txt");
+	assert.ok(file);
+	await assert.rejects(scoped.readText(file, "current", { signal: signal() }), LocalGitComparisonError);
+	assert.deepEqual(await readdir(f.scratchRoot), []);
+});
+
+test("translates missing local blobs inside use and closes suspended observations on outer abort", async (t) => {
+	const f = await fixture(t);
+	await f.put("scope/file.txt", "pinned\n");
+	const head = await f.commit("root");
+	const oid = await f.run("rev-parse", "HEAD:scope/file.txt");
+	const discovery = await (await f.source(single(head))).discover(signal());
+	const outer = new AbortController();
+	const release = Promise.withResolvers<void>();
+	t.after(() => release.resolve());
+	let scoped: ScopedMaterializedComparison | undefined;
+	const run = discovery.withMaterialized({ signal: outer.signal }, async (scope) => {
+		const node = scope.tree.nodes.get("file.txt");
+		assert.ok(node);
+		await rm(join(f.checkout, ".git", "objects", oid.slice(0, 2), oid.slice(2)));
+		await assert.rejects(scope.readText(node, "current", { signal: signal() }), LocalGitComparisonError);
+		scoped = scope;
+		outer.abort(new Error("stop analysis"));
+		await release.promise;
+	});
+	await assert.rejects(run, (error) => error === outer.signal.reason);
+	assert.ok(scoped);
+	const node = scoped.tree.nodes.get("file.txt");
+	assert.ok(node);
+	await assert.rejects(scoped.currentByteSize(node, signal()), LocalGitComparisonError);
+	await assert.rejects(scoped.byteSize(node, "current", signal()), LocalGitComparisonError);
+	await assert.rejects(scoped.readText(node, "current", { signal: signal() }), LocalGitComparisonError);
 	assert.deepEqual(await readdir(f.scratchRoot), []);
 });
 

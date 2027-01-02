@@ -1,4 +1,5 @@
-import { lstat, realpath } from "node:fs/promises";
+import { constants } from "node:fs";
+import { lstat, open, realpath } from "node:fs/promises";
 import { relative, resolve, sep } from "node:path";
 import { type GitProcess, gitFailure } from "../../../../../../lib/git/index.ts";
 import {
@@ -6,6 +7,37 @@ import {
 	type RepositoryResolution,
 	repositoryExclusions,
 } from "../../../../../workspace-repositories/index.ts";
+
+export async function readBoundedRegularFile(
+	target: string,
+	expected: { readonly ino: number; readonly dev: number },
+	limitBytes: number,
+	signal?: AbortSignal,
+): Promise<Buffer | null> {
+	signal?.throwIfAborted();
+	const handle = await open(target, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+	try {
+		const actual = await handle.stat();
+		if (!actual.isFile() || actual.ino !== expected.ino || actual.dev !== expected.dev)
+			throw new Error("Current side changed kind");
+		if (actual.size > limitBytes) return null;
+		const chunks: Buffer[] = [];
+		let total = 0;
+		const chunk = Buffer.allocUnsafe(Math.min(65536, Math.max(1024, actual.size + 1)));
+		while (true) {
+			signal?.throwIfAborted();
+			const { bytesRead } = await handle.read(chunk, 0, Math.min(chunk.length, limitBytes - total + 1), null);
+			signal?.throwIfAborted();
+			if (bytesRead === 0) break;
+			total += bytesRead;
+			if (total > limitBytes) return null;
+			chunks.push(Buffer.from(chunk.subarray(0, bytesRead)));
+		}
+		return Buffer.concat(chunks, total);
+	} finally {
+		await handle.close();
+	}
+}
 
 function absent(error: unknown): boolean {
 	return error instanceof Error && "code" in error && error.code === "ENOENT";

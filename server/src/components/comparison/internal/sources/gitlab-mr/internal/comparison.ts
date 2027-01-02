@@ -20,6 +20,14 @@ interface Deps {
 	readonly codebases: readonly RootedCodebase[];
 }
 
+function pinnedError(error: Error): Error {
+	if (error instanceof RevisionStoreError || error instanceof HistoricalInventoryError) {
+		return new GitLabMrError(error.message);
+	}
+	if (error instanceof GitOutputLimitError) return new GitLabMrError("The pinned Git output exceeded its size limit");
+	return error;
+}
+
 async function withPinnedScope<T>(
 	lease: RevisionLease,
 	signal: AbortSignal,
@@ -28,11 +36,8 @@ async function withPinnedScope<T>(
 	try {
 		return await lease.withScope(signal, use);
 	} catch (error) {
-		if (error instanceof RevisionStoreError || error instanceof HistoricalInventoryError) {
-			throw new GitLabMrError(error.message);
-		}
-		if (error instanceof GitOutputLimitError) throw new GitLabMrError("The pinned Git output exceeded its size limit");
-		throw error;
+		signal.throwIfAborted();
+		throw error instanceof Error ? pinnedError(error) : error;
 	}
 }
 
@@ -94,8 +99,12 @@ export function createGitLabMrComparisonFactory({ acquisition, workspaceRoot, re
 				...(pinned.mergeResult && { mergeResult: true as const }),
 			});
 			const discovery: DiscoveredComparison = {
-				...createHistoricalComparison(changes, comparison, treeContext, (signal, use) =>
-					withPinnedScope(lease, signal, use),
+				...createHistoricalComparison(
+					changes,
+					comparison,
+					treeContext,
+					(signal, use) => withPinnedScope(lease, signal, use),
+					pinnedError,
 				),
 				retire: () => lease.retire(),
 			};

@@ -247,7 +247,12 @@ function createLease(
 }
 
 function bindRun(git: GitProcess, directory: string, signal: AbortSignal): GitRun {
-	return (args, options) => git(directory, [...historicalConfig, ...args], { ...options, signal, revisionScope: true });
+	return (args, options) =>
+		git(directory, [...historicalConfig, ...args], {
+			...options,
+			signal: options?.signal ?? signal,
+			revisionScope: true,
+		});
 }
 
 async function reusableObjects(git: GitProcess, checkout: string, signal: AbortSignal) {

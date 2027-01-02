@@ -4,6 +4,7 @@ import { createTreeAnalyzer } from "../../components/tree-analysis/index.ts";
 import { createWorkspaceTree } from "../../components/workspace-tree/index.ts";
 import { createAnalysis } from "../analysis.ts";
 import { createTestHttpApp } from "./support/http-app.ts";
+import { withMaterialized } from "./support/materialization.ts";
 
 // Held promises make cancellation deterministic without waiting on handler cooperation.
 test("analysis requests have independent signals and cancellation never cancels shared work", async () => {
@@ -106,6 +107,7 @@ test("a failed size candidate aborts and drains the other probe before releasing
 	const app = createTestHttpApp({
 		analysis: owner,
 		discoverComparison: async () => ({
+			withMaterialized,
 			materialize: async () => ({
 				tree: tree,
 				currentByteSize: async (node, signal) => {
@@ -173,6 +175,7 @@ test("shutdown keeps a cancelled analysis registered until its source probe is r
 	const app = createTestHttpApp({
 		analysis: owner,
 		discoverComparison: async () => ({
+			withMaterialized,
 			materialize: async () => ({
 				tree: tree,
 				currentByteSize: async (_node, signal) => {

@@ -12,7 +12,7 @@ type BlobStatistics = { added: number; removed: number; binary: boolean };
 
 export interface HistoricalRead {
 	blobSizes(oids: readonly string[]): Promise<readonly number[]>;
-	blobContent(oid: string, maxStdoutBytes?: number): Promise<Buffer>;
+	blobContent(oid: string, maxStdoutBytes?: number, signal?: AbortSignal): Promise<Buffer>;
 	diff(
 		options: Omit<DiffOutput, "format"> & {
 			format: DiffOutput["format"] | "raw";
@@ -146,10 +146,11 @@ export function createHistoricalRead({
 				return size;
 			});
 		},
-		async blobContent(oid, maxStdoutBytes = gitInputLimit) {
+		async blobContent(oid, maxStdoutBytes = gitInputLimit, readSignal) {
 			signal.throwIfAborted();
+			readSignal?.throwIfAborted();
 			if (!validOid.test(oid)) throw invalidBlobData("Invalid pinned Git blob ID");
-			return read(["cat-file", "blob", oid], { maxStdoutBytes });
+			return read(["cat-file", "blob", oid], { maxStdoutBytes, signal: readSignal });
 		},
 		diff: ({ paths = [], renames = true, ...options }) =>
 			pin.base === null
@@ -193,13 +194,14 @@ export async function withHistoricalScope<T>(
 
 	const read: Read = (args, options, acceptDifference = false) => {
 		const operation = (async () => {
-			signal.throwIfAborted();
+			const effectiveSignal = options?.signal ? AbortSignal.any([signal, options.signal]) : signal;
+			effectiveSignal.throwIfAborted();
 			try {
-				const result = await run(args, options);
-				signal.throwIfAborted();
+				const result = await run(args, { ...options, signal: effectiveSignal });
+				effectiveSignal.throwIfAborted();
 				if (result.code === 0 || (acceptDifference && result.code === 1)) return result.stdout;
 			} catch (error) {
-				signal.throwIfAborted();
+				effectiveSignal.throwIfAborted();
 				if (error instanceof GitOutputLimitError) throw error;
 			}
 			throw objectFailure();

@@ -1,5 +1,4 @@
-import { constants } from "node:fs";
-import { open, readlink } from "node:fs/promises";
+import { readlink } from "node:fs/promises";
 import { relative, resolve, sep } from "node:path";
 import {
 	FILE_CONTENT_LIMIT,
@@ -19,7 +18,7 @@ import type { FileContentMetadata, FileContentResult, FileSide } from "../../../
 import { SourceForbiddenError } from "../../../source-errors.ts";
 import { decodeTextContent } from "../../../text-content.ts";
 import { createCurrentFileValidation } from "./current-file-validation.ts";
-import { createCurrentPath, validateRepositoryIdentity } from "./current-path.ts";
+import { createCurrentPath, readBoundedRegularFile, validateRepositoryIdentity } from "./current-path.ts";
 import { materializeChange } from "./pair-statistics.ts";
 import type { Descriptor } from "./types.ts";
 
@@ -28,35 +27,6 @@ export interface FileContentDeps {
 	repositories: readonly RepositoryResolution[];
 	git: GitProcess;
 	descriptors: WeakMap<WorkspaceTree, ReadonlyMap<string, Descriptor>>;
-}
-
-async function readBoundedFile(
-	target: string,
-	expected: { readonly ino: number; readonly dev: number },
-	limitBytes: number,
-	signal?: AbortSignal,
-): Promise<Buffer | null> {
-	const handle = await open(target, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
-	try {
-		const actual = await handle.stat();
-		if (!actual.isFile() || actual.ino !== expected.ino || actual.dev !== expected.dev)
-			throw new Error("Current side changed kind");
-		if (actual.size > limitBytes) return null;
-		const chunks: Buffer[] = [];
-		let total = 0;
-		const chunk = Buffer.allocUnsafe(Math.min(65536, Math.max(1024, actual.size + 1)));
-		while (true) {
-			signal?.throwIfAborted();
-			const { bytesRead } = await handle.read(chunk, 0, chunk.length, null);
-			if (bytesRead === 0) break;
-			total += bytesRead;
-			if (total > limitBytes) return null;
-			chunks.push(Buffer.from(chunk.subarray(0, bytesRead)));
-		}
-		return Buffer.concat(chunks, total);
-	} finally {
-		await handle.close();
-	}
 }
 
 export function createFileContent(deps: FileContentDeps) {
@@ -156,7 +126,7 @@ export function createFileContent(deps: FileContentDeps) {
 			if (bytes.length > FILE_CONTENT_LIMIT) bytes = null;
 		} else {
 			if (!stat.isFile()) throw new Error("Current side changed kind");
-			bytes = await readBoundedFile(target, stat, FILE_CONTENT_LIMIT, signal);
+			bytes = await readBoundedRegularFile(target, stat, FILE_CONTENT_LIMIT, signal);
 		}
 		if (bytes === null) {
 			return { ...metadata, kind: "unsupported", reason: "too_large", limitBytes: FILE_CONTENT_LIMIT };

@@ -10,6 +10,7 @@ import { InvalidComparisonSelectionError, LocalGitComparisonError } from "../../
 import { createTreeAnalyzer } from "../../tree-analysis/index.ts";
 import { createWorkspaceTree } from "../../workspace-tree/index.ts";
 import { apiError, createWorkspaceRoutes, type WorkspaceRouteDeps } from "../index.ts";
+import { withMaterialized } from "./support/materialization.ts";
 
 const root = "/selected";
 const query = "comparison=git-commits&repo=.&mode=single";
@@ -88,6 +89,7 @@ test("local root analysis and both file contexts project the same pin and preser
 			assert.deepEqual(selection, { kind: "git-commits", repository: ".", mode: "single", commit });
 			refreshes.push(refresh);
 			return {
+				withMaterialized,
 				materialize: async ({ markdownBytes }) => {
 					assert.equal(markdownBytes, true);
 					return { tree, comparison, currentByteSize: async () => 0 };
