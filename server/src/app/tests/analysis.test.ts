@@ -44,18 +44,61 @@ test("the operation budget includes waiting, and late rejection is observed", as
 	await owner.close();
 });
 
-test("shutdown stops admission and joins owned waits around never-settling handlers", async () => {
+test("shutdown abandons a never-settling hook but drains its materialization scope", async () => {
 	const owner = createAnalysis();
-	let signal: AbortSignal | undefined;
-	const run = owner.run(async (value) => {
-		signal = value;
-		return new Promise<never>(() => {});
+	const tree = createWorkspaceTree({ root: "/selected", repositories: [{ path: "." }], codebases: [] });
+	const started = Promise.withResolvers<AbortSignal>();
+	const draining = Promise.withResolvers<AbortSignal>();
+	const release = Promise.withResolvers<void>();
+	const analyzer = createTreeAnalyzer({
+		config: { workspace: { guide: "/guide", parents: [] }, guides: [], repositories: [], unavailable: [] },
+		extensions: [
+			{
+				id: "workspace",
+				annotateNode({ signal }) {
+					started.resolve(signal);
+					return new Promise<never>(() => {});
+				},
+			},
+		],
 	});
-	await Promise.resolve();
-	const rejected = assert.rejects(run, /shutting down/);
-	await owner.close();
-	await rejected;
-	assert.equal(signal?.aborted, true);
+	const app = createTestHttpApp({
+		analysis: owner,
+		analyze: analyzer.analyze,
+		discoverComparison: async () => ({
+			async withMaterialized({ signal }, use) {
+				try {
+					return await use({
+						tree,
+						synthetic: true,
+						currentByteSize: async () => 0,
+						byteSize: async () => ({ kind: "unavailable", reason: "synthetic" }),
+						readText: async () => ({ kind: "unavailable", reason: "synthetic" }),
+					});
+				} finally {
+					draining.resolve(signal);
+					await release.promise;
+				}
+			},
+			materialize: async () => assert.fail("analysis requires a scope"),
+			fileDiff: async () => ({ kind: "not_changed" }),
+			fileContent: async () => ({ kind: "not_changed" }),
+		}),
+	});
+	const request = app.request("/api/changes/analysis", { headers: { host: "127.0.0.1:43210" } });
+	const hookSignal = await started.promise;
+	assert.equal(hookSignal.aborted, false);
+	let closed = false;
+	const closing = owner.close().then(() => {
+		closed = true;
+	});
+	assert.equal((await draining.promise).aborted, true);
+	assert.equal(hookSignal.aborted, true);
+	await new Promise((resolve) => setImmediate(resolve));
+	assert.equal(closed, false);
+	release.resolve();
+	await closing;
+	assert.equal((await request).status, 500);
 	await assert.rejects(
 		owner.run(async () => 1),
 		/shutting down/,
@@ -133,6 +176,8 @@ test("a failed size candidate aborts and drains the other probe before releasing
 	await started.promise;
 	failure.reject(new Error("first leaf disappeared"));
 	await aborted.promise;
+	// Let the source failure win the request race before shutdown can mask its attribution.
+	await new Promise((resolve) => setImmediate(resolve));
 	let closed = false;
 	const closing = owner.close().then(() => {
 		closed = true;
@@ -141,7 +186,9 @@ test("a failed size candidate aborts and drains the other probe before releasing
 	assert.equal(requestSettled, false, "failed request still owns the cancelling source probe");
 	assert.equal(closed, false, "shutdown must join probe cleanup");
 	held.reject(new Error("probe reaped"));
-	assert.equal((await request).status, 500);
+	const response = await request;
+	assert.equal(response.status, 500);
+	assert.deepEqual(await response.json(), { error: { code: "internal_error", message: "Internal server error" } });
 	await closing;
 	assert.deepEqual(reads, ["a.md", "b.md"]);
 	assert.equal(laterHandler, false);

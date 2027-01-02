@@ -10,7 +10,7 @@ import {
 	LocalGitComparisonError,
 	SourceForbiddenError,
 } from "../../comparison/index.ts";
-import type { AnalysisNode, AnalysisResult } from "../../tree-analysis/index.ts";
+import type { AnalysisResult, AnalysisRunOptions } from "../../tree-analysis/index.ts";
 import type { RepositoryResolution } from "../../workspace-repositories/index.ts";
 import type { WorkspaceTree } from "../../workspace-tree/index.ts";
 import { parseComparisonQuery } from "./comparison-query.ts";
@@ -38,10 +38,7 @@ export type WorkspaceRouteDeps = {
 			timeoutReason?: Error,
 		) => Promise<T>;
 	};
-	analyze: (
-		tree: WorkspaceTree,
-		options: { signal: AbortSignal; currentByteSize: (node: AnalysisNode, signal: AbortSignal) => Promise<number> },
-	) => Promise<AnalysisResult>;
+	analyze: (tree: WorkspaceTree, options: AnalysisRunOptions) => Promise<AnalysisResult>;
 };
 
 function comparisonTimeout(selection: ComparisonSelection): HistoricalComparisonError | undefined {
@@ -87,19 +84,23 @@ export function createWorkspaceRoutes({
 			async (signal, own) => {
 				const discovery = await discoverComparison(selection, true);
 				signal.throwIfAborted();
-				const { tree, currentByteSize, diagnostics, comparison } = await own(
-					discovery.materialize({ signal, markdownBytes: true }),
+				return own(
+					discovery.withMaterialized({ signal, markdownBytes: true }, async (scope) => {
+						function entry(path: string) {
+							const node = scope.tree.nodes.get(path);
+							if (!node) throw new Error("Unknown analysis node");
+							return node;
+						}
+						const analyzed = await analyze(scope.tree, {
+							signal,
+							synthetic: scope.synthetic,
+							currentByteSize: (node, call) => own(scope.currentByteSize(entry(node.path), call)),
+							byteSize: (node, side, call) => own(scope.byteSize(entry(node.path), side, call)),
+							readText: (node, side, options) => own(scope.readText(entry(node.path), side, options)),
+						});
+						return { analyzed, diagnostics: scope.diagnostics, comparison: scope.comparison };
+					}),
 				);
-				const analyzed = await analyze(tree, {
-					signal,
-					currentByteSize: (node, readSignal) => {
-						readSignal.throwIfAborted();
-						const entry = tree.nodes.get(node.path);
-						if (!entry) return Promise.reject(new Error("Unknown analysis node"));
-						return own(currentByteSize(entry, readSignal));
-					},
-				});
-				return { analyzed, diagnostics, comparison };
 			},
 			context.req.raw.signal,
 			comparisonTimeout(selection),

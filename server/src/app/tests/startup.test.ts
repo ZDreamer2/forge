@@ -1768,6 +1768,42 @@ test("selected source switching drains active requests and shutdown prevents que
 	assert.equal(cancelled, calls);
 });
 
+async function writeObservationExtension(root: string) {
+	await writeFixtureFile(
+		join(root, "docs/forge/workspace/forge-extension/forge-extension.ts"),
+		`export default { api: 1, async annotateNode({node, source}) {
+			if (node.current?.kind !== 'file' || !node.path.endsWith('.md')) return;
+			const observe = async side => ({
+				size: await source.byteSize(node, side),
+				text: await source.readText(node, side),
+			});
+			node.notice(JSON.stringify({
+				synthetic: source.synthetic,
+				currentBytes: await source.currentByteSize(node),
+				base: await observe('base'),
+				current: await observe('current'),
+			}));
+		} };`,
+	);
+}
+
+function assertObservations(analysis: WorkspaceAnalysis, path: string, base: string | null, current: string) {
+	const message = analysis.nodes[path]?.signals[0]?.message;
+	assert.ok(message, path);
+	const observed = (content: string) => {
+		const bytes = Buffer.byteLength(content);
+		return { size: { kind: "bytes", bytes }, text: { kind: "text", content, bytes } };
+	};
+	const unavailable = { kind: "unavailable", reason: "synthetic" };
+	const synthetic = { size: unavailable, text: unavailable };
+	assert.deepEqual(JSON.parse(message), {
+		synthetic: base === null,
+		currentBytes: Buffer.byteLength(current),
+		base: base === null ? synthetic : observed(base),
+		current: base === null ? synthetic : observed(current),
+	});
+}
+
 test("exact ChunkPlan requests use synthetic content, isolate refused entries and preserve workspace and Git bytes", async (t) => {
 	const input = await fixture(t);
 	const planPath = "plans/04-example/ChunkPlan.md";
@@ -1794,10 +1830,7 @@ test("exact ChunkPlan requests use synthetic content, isolate refused entries an
 			"",
 		].join("\n"),
 	);
-	await writeFixtureFile(
-		join(input.root, "docs/forge/workspace/forge-extension/forge-extension.ts"),
-		"export default { api: 1, async annotateNode({node, source}) { if (node.current?.kind === 'file') node.notice('bytes:' + await source.currentByteSize(node)); } };\n",
-	);
+	await writeObservationExtension(input.root);
 	execFileSync("git", ["-C", input.directory, "add", "."]);
 	execFileSync("git", [
 		"-C",
@@ -1835,7 +1868,7 @@ test("exact ChunkPlan requests use synthetic content, isolate refused entries an
 		["update.md", `${notes}baseline 😀\r\nlast`],
 	]) {
 		assert.ok(path && content);
-		assert.equal(analysis.nodes[path]?.signals[0]?.message, `bytes:${Buffer.byteLength(content)}`);
+		assertObservations(analysis, path, null, content);
 	}
 	for (const path of ["create.md", "update.md", "delete.txt", "missing.txt"]) {
 		const query = new URLSearchParams(selection);
@@ -1873,10 +1906,7 @@ test("local commit review works without GitLab and keeps file reads pinned throu
 			},
 		).trim();
 	const path = join(input.root, "readme.md");
-	await writeFixtureFile(
-		join(input.root, "docs/forge/workspace/forge-extension/forge-extension.ts"),
-		"export default { api: 1, async annotateNode({node, source}) { if (node.current?.kind === 'file') node.notice('bytes:' + await source.currentByteSize(node)); } };\n",
-	);
+	await writeObservationExtension(input.root);
 	await writeFixtureFile(path, "base\n");
 	git("add", "workspace");
 	git("commit", "-qm", "base");
@@ -1889,7 +1919,8 @@ test("local commit review works without GitLab and keeps file reads pinned throu
 	await writeFile(path, "new head\n");
 	git("commit", "-qam", "second");
 	const secondHead = git("rev-parse", "HEAD");
-	await writeFile(path, "dirty checkout different from both pins\n");
+	const dirty = "dirty checkout different from both pins\n";
+	await writeFile(path, dirty);
 
 	const server = await start(input.options);
 	t.after(server.close);
@@ -1911,7 +1942,10 @@ test("local commit review works without GitLab and keeps file reads pinned throu
 	const firstPin = { kind: "git-commits", repository: ".", base, head: firstHead };
 	const first = await analyze();
 	assert.deepEqual(first.comparison, firstPin);
-	assert.equal(first.nodes["readme.md"]?.signals[0]?.message, `bytes:${Buffer.byteLength(firstText)}`);
+	assertObservations(first, "readme.md", "base\n", firstText);
+	const working = await fetch(analysisUrl);
+	assert.equal(working.status, 200);
+	assertObservations((await working.json()) as WorkspaceAnalysis, "readme.md", "new head\n", dirty);
 	const short = await file(3);
 	assert.deepEqual(short.comparison, firstPin);
 	assert.match(short.patch, /\+first 😀/);
@@ -1973,10 +2007,7 @@ test("assembled GitLab MR analysis and files share one private fetch and observe
 	await Promise.all([scratch, bin].map((path) => mkdir(path)));
 	await writeFile(join(input.root, "one.md"), "base\n");
 	await writeFile(join(input.root, otherPath), "base\n");
-	await writeFixtureFile(
-		join(input.root, "docs/forge/workspace/forge-extension/forge-extension.ts"),
-		"export default { api: 1, async annotateNode({node, source}) { if (node.current?.kind === 'file') node.notice('bytes:' + await source.currentByteSize(node)); } };\n",
-	);
+	await writeObservationExtension(input.root);
 	const planPath = "plans/01-Issue/01-Plan/ChunkPlan.md";
 	await writeFixtureFile(join(input.root, planPath), "# Plan\n\n## Files\n\n- CREATE `new.txt`\n  - New content\n");
 	const git = (directory: string, ...args: string[]) =>
@@ -2090,7 +2121,7 @@ process.exit(result.status ?? 1);
 	const body = (await analysis.json()) as WorkspaceAnalysis;
 	assert.deepEqual(body.comparison, expected);
 	assert.equal(body.nodes["already-on-target.md"], undefined);
-	assert.equal(body.nodes["one.md"]?.signals[0]?.message, `bytes:${Buffer.byteLength(historical)}`);
+	assertObservations(body, "one.md", "base\n", historical);
 	assert.equal(body.nodes[otherPath]?.path, otherPath);
 	const stores = await readdir(scratch);
 	assert.equal(stores.length, 1);

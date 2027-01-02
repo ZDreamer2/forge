@@ -10,7 +10,7 @@ selection, while file reads reuse that selection's retained discovery. The commo
 query parser owns URL grammar and returns comparison-domain selection data to app
 injection; components never import app selectors. After discovery, each route
 checks its signal before starting source work.
-Source work (tree materialization, file patches and size probes) registers with
+Source work (tree materialization, file patches and file observations) registers with
 the request owner for abort and drain before disposal. Shared discovery remains
 independently owned; arbitrary authored-handler promises may be abandoned when
 they do not cooperate. `app` owns admission, controllers, shutdown, mounting and
@@ -18,8 +18,10 @@ Host/Origin protection.
 
 `/changes` materializes a tree with line statistics and projects a flat list
 without handlers. Only `/changes/analysis` requests character deltas during
-materialization, before handlers run. Its current-size capability authorizes nodes
-from that same tree. Source diagnostics and synthetic identity are projected beside
+materialization, before handlers run. The request owner drains `withMaterialized`
+and each lazy probe. The scope keeps historical objects available through analysis;
+the route forwards `synthetic` and maps `currentByteSize`, `byteSize` and `readText`
+back to nodes of that same materialized tree. Source diagnostics and synthetic identity are projected beside
 the analyzed nodes; refused entries never enter the tree or handler traversal.
 
 The file route validates literal canonical paths and optional short/all context,

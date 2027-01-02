@@ -222,6 +222,7 @@ export default {
 		`import type {
   AnalysisNode, ForgeExtension, TreeAnnotationContext, TreeAnnotationHook, TreeSourceFacts,
   TreeClassificationContext, TreeClassificationHook,
+  FileSizeObservation, FileTextObservation, FileTextReadOptions, ObservationSide,
 } from '@zdreamer/forge/extension';
 // @ts-expect-error Operational factories are private.
 import type { createTreeAnalyzer } from '@zdreamer/forge/extension';
@@ -259,6 +260,21 @@ export default {
     const node: AnalysisNode = context.node;
     const source: TreeSourceFacts = context.source;
     if (node.current?.kind === 'file') await source.currentByteSize(node);
+    const side: ObservationSide = 'base';
+    const options: FileTextReadOptions = { maxBytes: 128 };
+    const size: FileSizeObservation = await source.byteSize(node, side);
+    const text: FileTextObservation = await source.readText(node, 'current', options);
+    if (!source.synthetic && size.kind === 'bytes' && text.kind === 'text') node.notice(text.content);
+    if (text.kind === 'unavailable' && (text.reason === 'binary' || text.reason === 'encoding' || text.reason === 'budget_exceeded')) {
+      // @ts-expect-error Internal payload accounting is not part of refusals.
+      text.bytes;
+    }
+    // @ts-expect-error Availability is read-only.
+    source.synthetic = false;
+    // @ts-expect-error Only base and current sides exist.
+    source.byteSize(node, 'old');
+    // @ts-expect-error Only base and current sides exist.
+    source.readText(node, 'new');
     context.signal.throwIfAborted();
     node.notice(guide);
     const category: 'code' | 'tests' | 'docs' | 'config' | 'assets' = node.classification.value;

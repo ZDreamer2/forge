@@ -208,6 +208,46 @@ test("MR discovery and file failures expose a stable recoverable envelope and al
 	}
 });
 
+test("lazy MR text failures during annotation return comparison_unavailable without handler attribution", async () => {
+	const tree = createWorkspaceTree({ root, repositories: [{ path: "." }], codebases: [] });
+	tree.insert({ repo: ".", path: "readme.md", kind: "added", current: { kind: "file" } });
+	let reads = 0;
+	const api = routes({
+		discoverComparison: async () => ({
+			materialize: async () => assert.fail("Expected scoped MR analysis"),
+			withMaterialized: async (_, use) =>
+				use({
+					tree,
+					comparison: pin,
+					synthetic: false,
+					currentByteSize: async () => 0,
+					byteSize: async () => assert.fail("Unexpected size probe"),
+					readText: async () => {
+						reads++;
+						throw new GitLabMrError("object unavailable in /private");
+					},
+				}),
+			fileDiff: async () => assert.fail("Unexpected file diff"),
+			fileContent: async () => assert.fail("Unexpected file content"),
+		}),
+		analyze: createTreeAnalyzer({
+			config: { workspace: { guide: root, parents: [] }, guides: [], repositories: [], unavailable: [] },
+			extensions: [
+				{
+					id: "workspace",
+					annotateNode: async ({ node, source }) => {
+						if (node.path === "readme.md") await source.readText(node, "current");
+					},
+				},
+			],
+		}).analyze,
+	});
+	const response = await api.request(analysisPath);
+	assert.equal(reads, 1);
+	assert.equal(response.status, 503);
+	assert.deepEqual(await response.json(), apiError("comparison_unavailable"));
+});
+
 test("MR link resolution requires one URL, projects only selection and sanitizes refusals", async () => {
 	const calls: { url: string; signal: AbortSignal }[] = [];
 	const api = routes({

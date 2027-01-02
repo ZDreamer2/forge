@@ -8,12 +8,22 @@ import {
 	InvalidComparisonSelectionError,
 	SourceForbiddenError,
 } from "../../comparison/index.ts";
-import { createTreeAnalyzer } from "../../tree-analysis/index.ts";
+import { type AnalysisRunOptions, createTreeAnalyzer } from "../../tree-analysis/index.ts";
 import { createWorkspaceTree } from "../../workspace-tree/index.ts";
 import { createWorkspaceRoutes, type WorkspaceRouteDeps } from "../index.ts";
 import { workspaceFileDiff } from "../internal/file-wire.ts";
 import { workspaceAnalysis, workspaceChanges } from "../internal/wire.ts";
 import { withMaterialized } from "./support/materialization.ts";
+
+function projectionOptions(): AnalysisRunOptions {
+	return {
+		signal: new AbortController().signal,
+		synthetic: true,
+		currentByteSize: async () => 0,
+		byteSize: async () => assert.fail("Unexpected size probe"),
+		readText: async () => assert.fail("Unexpected text read"),
+	};
+}
 
 test("identity snapshots repository declarations without collecting or exposing private fields", async () => {
 	const repositories = [
@@ -338,11 +348,10 @@ test("all projections keep root keys distinct from stable IDs, including the wor
 		},
 		extensions: [{ id: "workspace", annotateNode: () => {} }],
 	});
-	const analysis = workspaceAnalysis(
-		root,
-		await analyzer.analyze(tree, { currentByteSize: async () => 0, signal: new AbortController().signal }),
-		{ workspace: [], codebases: {} },
-	);
+	const analysis = workspaceAnalysis(root, await analyzer.analyze(tree, projectionOptions()), {
+		workspace: [],
+		codebases: {},
+	});
 	assert.deepEqual(analysis.codebases, definitions);
 	assert.equal(analysis.nodes["."]?.current?.codebaseRoot, ".");
 	assert.equal(analysis.nodes.nested?.current?.codebaseRoot, "nested");
@@ -430,11 +439,10 @@ test("classification maps one canonical assignment while preserving rename sides
 			},
 		],
 	});
-	const result = workspaceAnalysis(
-		root,
-		await analyzer.analyze(tree, { currentByteSize: async () => 0, signal: new AbortController().signal }),
-		{ workspace: [], codebases: {} },
-	);
+	const result = workspaceAnalysis(root, await analyzer.analyze(tree, projectionOptions()), {
+		workspace: [],
+		codebases: {},
+	});
 	assert.equal(canonicalCalls.length, Object.keys(result.nodes).length);
 	assert.equal(new Set(canonicalCalls).size, canonicalCalls.length);
 	assert.equal(canonicalCalls.includes("old/previous.ts"), false);
@@ -491,11 +499,10 @@ test("analysis wire preserves byte objects and null while light projection omits
 		config: { workspace: { guide: "/guide", parents: [] }, guides: [], repositories: [], unavailable: [] },
 		extensions: [],
 	});
-	const result = workspaceAnalysis(
-		root,
-		await analyzer.analyze(tree, { signal: new AbortController().signal, currentByteSize: async () => 0 }),
-		{ workspace: [], codebases: {} },
-	);
+	const result = workspaceAnalysis(root, await analyzer.analyze(tree, projectionOptions()), {
+		workspace: [],
+		codebases: {},
+	});
 	assert.deepEqual(result.nodes["0.md"]?.markdownBytes, { base: null, current: 0 });
 	assert.equal(result.nodes["1.md"]?.markdownBytes, null);
 	assert.equal("markdownBytes" in (result.nodes["2.md"] ?? {}), false);
@@ -552,6 +559,69 @@ function comparisonRouteDeps(discoverComparison: WorkspaceRouteDeps["discoverCom
 	};
 }
 
+test("analysis keeps lazy observations in scope and closes it before responding", async () => {
+	const root = "/selected";
+	const tree = createWorkspaceTree({ root, repositories: [{ path: "." }], codebases: [] });
+	tree.insert({ repo: ".", path: "a.ts", kind: "modified", base: { kind: "file" }, current: { kind: "file" } });
+	const events: string[] = [];
+	const deps = comparisonRouteDeps(async () => ({
+		materialize: async () => assert.fail("Analysis requires scoped materialization"),
+		withMaterialized: async ({ markdownBytes, signal }, use) => {
+			assert.equal(markdownBytes, true);
+			assert.equal(signal.aborted, false);
+			events.push("open");
+			try {
+				return await use({
+					tree,
+					synthetic: false,
+					currentByteSize: async (node, active) => {
+						assert.equal(active.aborted, false);
+						events.push(`current:${node.path}`);
+						return 3;
+					},
+					byteSize: async (node, side, active) => {
+						assert.equal(active.aborted, false);
+						events.push(`size:${node.path}:${side}`);
+						return { kind: "bytes", bytes: 4 };
+					},
+					readText: async (node, side, options) => {
+						assert.equal(options.signal.aborted, false);
+						events.push(`text:${node.path}:${side}:${options.maxBytes}`);
+						return { kind: "text", content: "new", bytes: 3 };
+					},
+				});
+			} finally {
+				events.push("close");
+			}
+		},
+		fileDiff: async () => ({ kind: "not_changed" }),
+		fileContent: async () => ({ kind: "not_changed" }),
+	}));
+	deps.analyze = createTreeAnalyzer({
+		config: { workspace: { guide: root, parents: [] }, guides: [], repositories: [], unavailable: [] },
+		extensions: [
+			{
+				id: "workspace",
+				annotateNode: async ({ node, source }) => {
+					if (node.path !== "a.ts") return;
+					assert.equal(source.synthetic, false);
+					assert.equal(await source.currentByteSize(node), 3);
+					assert.deepEqual(await source.byteSize(node, "base"), { kind: "bytes", bytes: 4 });
+					assert.deepEqual(await source.readText(node, "current", { maxBytes: 17 }), {
+						kind: "text",
+						content: "new",
+						bytes: 3,
+					});
+					events.push("annotated");
+				},
+			},
+		],
+	}).analyze;
+	const response = await createWorkspaceRoutes(deps).request("/changes/analysis");
+	assert.equal(response.status, 200);
+	assert.deepEqual(events, ["open", "current:a.ts", "size:a.ts:base", "text:a.ts:current:17", "annotated", "close"]);
+});
+
 function chunkPlanQuery(name: string, path?: string) {
 	return new URLSearchParams({
 		comparison: "chunk-plan",
@@ -606,6 +676,7 @@ test("selected file reads skip analysis while concurrent selections keep their o
 	const analyze = deps.analyze;
 	deps.analyze = (...args) => {
 		analyses++;
+		assert.equal(args[1].synthetic, true);
 		return analyze(...args);
 	};
 	const routes = createWorkspaceRoutes(deps);

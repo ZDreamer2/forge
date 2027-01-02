@@ -10,8 +10,8 @@ ChunkPlan previews, pinned GitLab MR versions and local Git commit comparisons.
 `ComparisonSource` is a server-internal contract for a selected source. Discovery
 establishes change membership; its result can materialize a complete tree or read
 one file without materializing unrelated files. `withMaterialized(options, use)`
-keeps both sides available for lazy observations during `use`. The changes and
-analysis routes still use `materialize()` without this scoped capability.
+keeps both sides available for lazy observations during `use`. Analysis runs
+inside this scope; light `/changes` uses `materialize()` without it.
 
 A live discovery can resolve baselines without freezing working bytes. A pinned
 discovery fixes the inputs for each of its reads. The app's typed
@@ -135,9 +135,12 @@ owns the public measurement and availability rules.
 Inside `withMaterialized`, `byteSize(node, side, signal)` and
 `readText(node, side, { signal, maxBytes })` accept only nodes in the original
 materialized tree, including inferred ancestors. Sides are `base` or `current`.
-Absent sides and non-files are explicitly unavailable. Sizes include binary files;
+`synthetic` identifies previews without a file reader. Absent sides and non-files
+are explicitly unavailable. Sizes include binary files;
 text skips Git-classified binaries and rejects NUL bytes and invalid UTF-8. Text
-preserves BOM and line endings and reports the raw byte count. The nonnegative
+preserves BOM and line endings and reports the raw byte count. Post-read `binary`
+and `encoding` refusals also report `bytes` for analysis accounting; a binary
+skip based on statistics reads nothing and omits `bytes`. The nonnegative
 safe-integer cap defaults to and cannot exceed 4 MiB. Oversized files return
 `too_large` with the effective limit, never a partial payload.
 

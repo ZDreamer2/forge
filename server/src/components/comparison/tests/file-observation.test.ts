@@ -18,6 +18,8 @@ test("observation authority is snapshotted and checked before limits and availab
 	const live = await withFileObservations(signal, async (scope) => {
 		const synthetic = scope(materialized);
 		const live = scope(materialized, { size: async () => 1, read: async () => assert.fail("unexpected payload read") });
+		assert.equal(synthetic.synthetic, true);
+		assert.equal(live.synthetic, false);
 		const forged = tree.insert({ repo: ".", path: "later", current: { kind: "file" } });
 		for (const foreign of [forged, { ...node }]) {
 			await assert.rejects(live.currentByteSize(foreign, signal), /not in this materialized/);
@@ -46,6 +48,27 @@ test("observation authority is snapshotted and checked before limits and availab
 		live.readText(node, "current", { signal: AbortSignal.abort(new Error("cancelled")) }),
 		/cancelled/,
 	);
+});
+
+test("decode refusals report the raw payload size", async () => {
+	const tree = createWorkspaceTree({ root: "/workspace", repositories: [{ path: "." }], codebases: [] });
+	const node = tree.insert({ repo: ".", path: "file", current: { kind: "file" } });
+	await withFileObservations(signal, async (scope) => {
+		for (const [payload, reason] of [
+			[Buffer.from("☃\0"), "binary"],
+			[Buffer.from([0xff]), "encoding"],
+		] as const) {
+			const live = scope(
+				{ tree, currentByteSize: async () => payload.length },
+				{ size: async () => payload.length, read: async () => payload },
+			);
+			assert.deepEqual(await live.readText(node, "current", { signal }), {
+				kind: "unavailable",
+				reason,
+				bytes: payload.length,
+			});
+		}
+	});
 });
 
 test("text caps default and clamp to the file limit without excluding empty files", async () => {

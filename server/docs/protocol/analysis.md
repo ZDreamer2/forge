@@ -136,7 +136,13 @@ startup and refresh on restart. Applicable guide load or hook failure returns HT
 The handler identifies the actual failed hook. Retained load errors identify the
 first phase's `#classifyNode`, even when a broken export's hook set is indeterminate.
 Unrelated broken participants do not block analysis. Contradictory owner ordering
-returns `internal_error` without `handler`. Failures return no partial analysis and
-hide raw causes/stacks/module paths. Light `/changes` remains independently available.
+returns `internal_error` without `handler`.
+
+If a lazy source observation fails during analysis, the response omits `handler`
+even when a hook requested the observation. Historical comparisons return HTTP 503
+`comparison_unavailable`; other comparisons return HTTP 500 `internal_error`.
+
+Failures return no partial analysis and hide raw causes, stacks and module paths.
+Light `/changes` remains independently available.
 Shared [deadline, cancellation and effects rules](changes.md#observation-effects-and-lifecycle)
 apply.

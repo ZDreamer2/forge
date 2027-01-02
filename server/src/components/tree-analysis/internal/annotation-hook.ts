@@ -24,8 +24,26 @@ export interface TreeAnnotationContext {
 	readonly source: TreeSourceFacts;
 }
 
-/** Bounded, run-local observations of current workspace content. */
+export type ObservationSide = "base" | "current";
+type UnavailableFile = { readonly kind: "unavailable"; readonly reason: "absent" | "non_file" | "synthetic" };
+export type FileSizeObservation = UnavailableFile | { readonly kind: "bytes"; readonly bytes: number };
+export type FileTextObservation =
+	| UnavailableFile
+	| { readonly kind: "unavailable"; readonly reason: "binary" | "encoding" }
+	| { readonly kind: "unavailable"; readonly reason: "budget_exceeded" }
+	| { readonly kind: "unavailable"; readonly reason: "too_large"; readonly limitBytes: number }
+	| { readonly kind: "text"; readonly content: string; readonly bytes: number };
+export interface FileTextReadOptions {
+	/** Raw bytes, capped at 1 MiB by default and at most. */
+	readonly maxBytes?: number;
+}
+
+/** Run-local observations. Filter by path, kind and statistics before requesting content. */
 export interface TreeSourceFacts {
+	/** Preview nodes represent plans, not readable file contents. */
+	readonly synthetic: boolean;
+	byteSize(node: AnalysisNode, side: ObservationSide): Promise<FileSizeObservation>;
+	readText(node: AnalysisNode, side: ObservationSide, options?: FileTextReadOptions): Promise<FileTextObservation>;
 	/** Byte size of a current regular file in this run, without reading content. */
 	currentByteSize(node: AnalysisNode): Promise<number>;
 }

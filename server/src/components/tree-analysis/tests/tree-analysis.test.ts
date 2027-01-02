@@ -39,7 +39,50 @@ function extension(
 ): AnalysisContribution {
 	return { id, annotateNode };
 }
-const options = () => ({ signal: new AbortController().signal, currentByteSize: async () => 42 });
+const options = () => ({
+	signal: new AbortController().signal,
+	synthetic: false,
+	currentByteSize: async () => 42,
+	byteSize: async () => assert.fail("unexpected size probe"),
+	readText: async () => assert.fail("unexpected text probe"),
+});
+
+test("run closure aborts orphaned and sibling probes; only handler failures get attributed", async () => {
+	const failure = new TypeError("source failed");
+	for (const mode of ["success", "source", "validation"]) {
+		const started = Promise.withResolvers<AbortSignal>();
+		const run = createTreeAnalyzer({
+			config: config(),
+			extensions: [
+				extension(async ({ node, source }) => {
+					if (node.path !== "a.txt") return;
+					assert.equal(source.synthetic, false);
+					void source.byteSize(node, "current");
+					await started.promise;
+					if (mode !== "success") await source.readText(node, "current", { maxBytes: mode === "source" ? 8 : -1 });
+				}),
+			],
+		}).analyze(fixture([{}]), {
+			...options(),
+			byteSize: async (_, side, signal) => {
+				assert.equal(side, "current");
+				started.resolve(signal);
+				return new Promise<never>((_, reject) => signal.addEventListener("abort", () => reject(signal.reason)));
+			},
+			readText: async (_, side, { maxBytes }) => {
+				assert.equal(side, "current");
+				assert.equal(maxBytes, 8);
+				throw failure;
+			},
+		});
+		if (mode === "success") await run;
+		else
+			await assert.rejects(run, (cause) =>
+				mode === "source" ? cause === failure : cause instanceof AnalysisHandlerError,
+			);
+		assert.ok((await started.promise).aborted);
+	}
+});
 
 test("no adopted policies means normal emphasis, no signals or source observations", async () => {
 	const result = await createTreeAnalyzer({ config: config(), extensions: [] }).analyze(
@@ -254,6 +297,7 @@ test("adversarial whole-tree fanout cannot exceed two source probes and cancella
 		],
 	});
 	const run = analyzer.analyze(tree, {
+		...options(),
 		signal: controller.signal,
 		currentByteSize: async () => {
 			const index = count++;

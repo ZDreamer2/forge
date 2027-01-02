@@ -15,7 +15,15 @@ export type {
 	SignalEmphasis,
 	SignalLocation,
 } from "../workspace-tree/index.ts";
-export type { TreeAnnotationContext, TreeAnnotationHook, TreeSourceFacts } from "./internal/annotation-hook.ts";
+export type {
+	FileSizeObservation,
+	FileTextObservation,
+	FileTextReadOptions,
+	ObservationSide,
+	TreeAnnotationContext,
+	TreeAnnotationHook,
+	TreeSourceFacts,
+} from "./internal/annotation-hook.ts";
 export type { TreeClassificationContext, TreeClassificationHook } from "./internal/classification-hook.ts";
 export type { AnalysisRunOptions, TreeAnalyzerDeps } from "./internal/run.ts";
 export { createTreeAnalyzer } from "./internal/run.ts";

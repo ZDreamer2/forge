@@ -78,8 +78,8 @@ test("working observations read bounded regular files on each side without chang
 		}
 		assert.deepEqual(await comparison.byteSize(node("binary"), "current", signal), { kind: "bytes", bytes: 2 });
 		assert.equal(node("late-nul").statistics?.binary, false);
-		assert.deepEqual(await read("late-nul", "current"), { kind: "unavailable", reason: "binary" });
-		assert.deepEqual(await read("invalid", "current"), { kind: "unavailable", reason: "encoding" });
+		assert.deepEqual(await read("late-nul", "current"), { kind: "unavailable", reason: "binary", bytes: 9001 });
+		assert.deepEqual(await read("invalid", "current"), { kind: "unavailable", reason: "encoding", bytes: 1 });
 		return comparison;
 	});
 	const note = scoped.tree.nodes.get("note");

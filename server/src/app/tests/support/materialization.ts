@@ -7,6 +7,7 @@ export const withMaterialized: DiscoveredComparison["withMaterialized"] = async 
 ) {
 	return use({
 		...(await this.materialize(options)),
+		synthetic: true,
 		byteSize: async () => ({ kind: "unavailable", reason: "synthetic" }),
 		readText: async () => ({ kind: "unavailable", reason: "synthetic" }),
 	});

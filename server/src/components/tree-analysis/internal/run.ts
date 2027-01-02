@@ -1,22 +1,18 @@
 import type { WorkspaceConfig } from "../../workspace-config/index.ts";
 import {
 	type AnalysisHandlerIdentity,
-	type AnalysisNode,
 	createAnalysisTree,
 	finalizeAnalysis,
 	type WorkspaceTree,
 } from "../../workspace-tree/index.ts";
 import { createInvocationOrder } from "./invocation-order.ts";
-import { createSourceFacts } from "./source-facts.ts";
+import { createSourceFacts, type SourceOptions } from "./source-facts.ts";
 import { type AnalysisContribution, AnalysisHandlerError, type AnalysisResult } from "./types.ts";
 export interface TreeAnalyzerDeps {
 	readonly config: WorkspaceConfig;
 	readonly extensions: readonly AnalysisContribution[];
 }
-export interface AnalysisRunOptions {
-	readonly signal: AbortSignal;
-	readonly currentByteSize: (node: AnalysisNode, signal: AbortSignal) => Promise<number>;
-}
+export type AnalysisRunOptions = SourceOptions;
 function abortable<T>(pending: Promise<T>, signal: AbortSignal): Promise<T> {
 	return new Promise((resolve, reject) => {
 		const abort = () => reject(signal.reason);
@@ -42,7 +38,7 @@ export function createTreeAnalyzer(deps: TreeAnalyzerDeps) {
 				return current;
 			};
 			const tree = createAnalysisTree(base, { checkActive, currentHandler });
-			const source = createSourceFacts({ tree, signal: options.signal, checkActive, read: options.currentByteSize });
+			const source = createSourceFacts({ ...options, tree, checkActive });
 			const invoked = new Map<string, AnalysisHandlerIdentity>();
 			try {
 				// Annotation can inspect any relative, so classification must finish for
@@ -72,11 +68,12 @@ export function createTreeAnalyzer(deps: TreeAnalyzerDeps) {
 													tree.classify(node, value, reason);
 												},
 											})
-										: extension.annotateNode?.({ node, guide: { id }, signal: options.signal, source });
+										: extension.annotateNode?.({ node, guide: { id }, signal: options.signal, source: source.facts });
 								if (returned) await abortable(Promise.resolve(returned), options.signal);
 								checkActive();
 							} catch (cause) {
 								options.signal.throwIfAborted();
+								if (source.isSourceError(cause)) throw cause;
 								throw new AnalysisHandlerError(identity, cause);
 							} finally {
 								invoking = false;

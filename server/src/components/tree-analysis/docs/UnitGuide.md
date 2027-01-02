@@ -47,10 +47,21 @@ classification, planning/test emphasis and Markdown-warning policies.
 
 ## Source facts and lifecycle
 
-`source.currentByteSize(node)` observes only current regular files belonging to the
-run, without exposing content. Pending, successful and failed observations are cached.
-The capability permits at most two simultaneous observations even if a trusted hook
-fans out across the tree. Cancellation stops queued reads and later effects.
+`source.byteSize(node, side)` and `source.readText(node, side, { maxBytes })`
+observe `base` or `current` regular files in this run. Absent sides, non-files and
+synthetic previews are unavailable. `source.synthetic` lets hooks skip previews;
+`source.currentByteSize(node)` still returns represented sizes for preview files.
+Filter by path, kind and statistics before reading. Text requires UTF-8 without NUL
+and is never truncated. The default and maximum per file are 1 MiB (`too_large`).
+All hooks share 256 uncached text attempts and 16 MiB of raw payload admitted to
+decoding (`budget_exceeded`), including bytes rejected as binary or invalid UTF-8.
+
+The run caches pending, successful and failed probes. A smaller text limit still
+applies to cached content; a larger limit can retry an earlier size refusal.
+At most two probes run together, only one of them a text read so it knows the
+remaining budget. Completion and cancellation abort outstanding probes and clear
+caches. Source failures propagate without hook attribution; invalid capability
+arguments are hook errors.
 
 An applicable retained load error or invocation failure rejects the whole analysis;
 light requests remain usable. Safe guide/hook identities reach clients, while raw

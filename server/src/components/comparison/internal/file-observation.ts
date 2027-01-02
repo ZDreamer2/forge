@@ -36,6 +36,7 @@ export async function withFileObservations<T>(
 		}
 		return {
 			...materialized,
+			synthetic: !reader,
 			async currentByteSize(node, call) {
 				return materialized.currentByteSize(node, validate(node, call));
 			},
@@ -58,7 +59,7 @@ export async function withFileObservations<T>(
 					const decoded = decodeTextContent(bytes);
 					return decoded.kind === "text"
 						? { ...decoded, bytes: bytes.length }
-						: { kind: "unavailable", reason: decoded.reason };
+						: { kind: "unavailable", reason: decoded.reason, bytes: bytes.length };
 				} catch (error) {
 					active.throwIfAborted();
 					if (error instanceof GitOutputLimitError) return { kind: "unavailable", reason: "too_large", limitBytes };

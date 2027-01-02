@@ -47,11 +47,12 @@ type UnavailableFile = { readonly kind: "unavailable"; readonly reason: "absent"
 export type FileSizeObservation = UnavailableFile | { readonly kind: "bytes"; readonly bytes: number };
 export type FileTextObservation =
 	| UnavailableFile
-	| { readonly kind: "unavailable"; readonly reason: "binary" | "encoding" }
+	| { readonly kind: "unavailable"; readonly reason: "binary" | "encoding"; readonly bytes?: number }
 	| { readonly kind: "unavailable"; readonly reason: "too_large"; readonly limitBytes: number }
 	| { readonly kind: "text"; readonly content: string; readonly bytes: number };
 
 export interface ScopedMaterializedComparison extends MaterializedComparison {
+	readonly synthetic: boolean;
 	byteSize(node: TreeNode, side: ObservationSide, signal: AbortSignal): Promise<FileSizeObservation>;
 	readText(
 		node: TreeNode,

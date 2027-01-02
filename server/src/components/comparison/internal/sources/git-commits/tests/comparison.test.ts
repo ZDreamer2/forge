@@ -433,11 +433,15 @@ test("batches both pinned sides and reads bounded payloads lazily in one local s
 			});
 		}
 		assert.equal(node("late-nul").statistics?.binary, false);
-		for (const [path, reason] of [
-			["late-nul", "binary"],
-			["invalid", "encoding"],
+		for (const [path, reason, bytes] of [
+			["late-nul", "binary", 8101],
+			["invalid", "encoding", 1],
 		] as const) {
-			assert.deepEqual(await readText(node(path), "current", { signal: signal() }), { kind: "unavailable", reason });
+			assert.deepEqual(await readText(node(path), "current", { signal: signal() }), {
+				kind: "unavailable",
+				reason,
+				bytes,
+			});
 		}
 		assert.equal(batches, 1);
 		assert.equal(metadata.size, 1);
